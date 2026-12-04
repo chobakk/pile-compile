@@ -1,4 +1,6 @@
 """Main window: sidebar navigation (RTL), top bar with Jalali date, clock and theme toggle, lazily built pages."""
+import logging
+
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
@@ -161,27 +163,46 @@ class MainWindow(QMainWindow):
         poll.start(400)
 
     def _update_result(self, box, manual):
-        from PySide6.QtWidgets import QMessageBox, QProgressDialog
         from app.services import update_service
-        from app.ui.widgets import confirm, error, toast
+        from app.ui.widgets import error, toast
         if "e" in box:
             return manual and error(self, f"اتصال به گیت‌هاب ممکن نشد:\n{box['e']}")
         r = box["r"]
         if not r:
             return manual and toast(self, "برنامه به‌روز است ✓" if settings_service.get("update_repo", config.UPDATE_REPO) else
                                     "اول آدرس مخزن را در تنظیمات وارد کنید")
-        if not confirm(self, f"نسخه جدید {r['version']} آماده است (نسخه فعلی {config.APP_VERSION}).\n\n"
-                             f"{r['notes'][:600]}\n\nدانلود و نصب شود؟ برنامه بسته و دوباره باز می‌شود."):
-            return
-        dlg = QProgressDialog("در حال دانلود نسخه جدید…", None, 0, 100, self)
-        dlg.setWindowModality(Qt.WindowModal)
-        dlg.show()
-        try:
-            update_service.download_and_restart(r["url"], lambda v: (dlg.setValue(v), QApplication.processEvents()))
-        except Exception as e:  # noqa: BLE001 - a failed update leaves the current exe working
-            dlg.close()
-            return error(self, f"به‌روزرسانی انجام نشد:\n{e}")
-        QApplication.quit()
+        if manual:
+            toast(self, f"نسخه {r['version']} در حال دانلود است؛ خودکار نصب می‌شود")
+        import threading
+
+        def get():  # background download; the watcher installs it when it lands
+            try:
+                update_service.download(r["url"])
+            except Exception:  # noqa: BLE001 - a failed download leaves the current exe working; retried next check
+                logging.getLogger("pile").exception("update download failed")
+        threading.Thread(target=get, daemon=True).start()
+
+    def watch_updates(self):
+        """Auto update: every minute, check for a waiting new exe (downloaded or built locally) and install it,
+        but never while a dialog is open (that could be unsaved input). Every 3 hours, check GitHub."""
+        self._update_ticks = 0
+
+        def tick():
+            from app.services import update_service
+            self._update_ticks += 1
+            if self._update_ticks % 180 == 0:
+                self.check_updates()
+            if not update_service.pending() or QApplication.activeModalWidget():
+                return
+            try:
+                update_service.install_and_restart()
+            except Exception:  # noqa: BLE001 - a failed install leaves the current exe working
+                logging.getLogger("pile").exception("update install failed")
+                return
+            QApplication.quit()
+        t = QTimer(self)
+        t.timeout.connect(tick)
+        t.start(60_000)
 
     def _tick(self):
         self.clock.setText(now_str())

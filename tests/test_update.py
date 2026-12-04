@@ -15,3 +15,16 @@ def test_newer_release_found_older_ignored(db, monkeypatch):
     rel["tag_name"] = "v" + config.APP_VERSION
     assert us.check() is None
     assert us._ver("v0.10.0") > us._ver("0.9.9")
+
+
+def test_waiting_new_exe_is_found_only_when_whole(monkeypatch, tmp_path):
+    from app.core import config
+    from app.services import update_service as us
+    monkeypatch.setattr(config, "FROZEN", True)
+    monkeypatch.setattr(us.sys, "executable", str(tmp_path / "PileCompile.exe"))
+    assert us.pending() is None
+    new = tmp_path / "PileCompile.new.exe"
+    new.write_bytes(b"x" * 10)  # partial / broken: never installed
+    assert us.pending() is None
+    new.write_bytes(b"x" * 1_000_000)
+    assert us.pending() == new

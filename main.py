@@ -73,6 +73,13 @@ def main() -> int:
         backup_service.auto_backup_if_due()
     except Exception:  # noqa: BLE001 - a failed auto backup must not block work; it is logged
         logging.getLogger("pile").exception("auto backup failed")
+    from app.services import update_service
+    if update_service.pending():  # a new version is waiting: install it before opening (it restarts by itself)
+        try:
+            update_service.install_and_restart()
+            return 0
+        except Exception:  # noqa: BLE001 - a failed install leaves the current exe working
+            logging.getLogger("pile").exception("update install failed")
     from app.ui.main_window import MainWindow
     win = MainWindow()
     win.show()
@@ -80,6 +87,7 @@ def main() -> int:
         splash.finish(win)
     if "--screenshot" not in sys.argv:
         QTimer.singleShot(3000, win.check_updates)
+        win.watch_updates()
     if "--screenshot" in sys.argv:
         i = sys.argv.index("--screenshot")
         out = sys.argv[i + 1]

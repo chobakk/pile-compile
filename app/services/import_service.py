@@ -251,26 +251,11 @@ class Resolver:
             raise ValueError(f"نام «{name}» با چند نفر مشابه است؛ کد ملی لازم است")
         return None, None
 
-    def get_or_create(self, nid: str, name: str, contractor_id: int | None, job_title: str | None = None) -> Employee:
+    def get_or_create(self, nid: str, name: str, contractor_id: int | None = None, job_title: str | None = None) -> Employee:
+        """Bank people only: other files never create anyone or change anyone's details (user rule)."""
         e, _ = self.find(nid, name)
-        if e:
-            if contractor_id and not e.contractor_id:
-                e.contractor_id = contractor_id
-            if nid and not e.national_id:  # person first seen by name only; now we know the ID
-                e.national_id = nid
-                self.by_nid[nid] = e
-            return e
-        if not nid:
-            raise ValueError(f"«{name}» بدون کد ملی قابل ثبت نیست")
-        parts = (clean_text(name) or "").split(" ", 1)
-        e = Employee(national_id=nid, first_name=parts[0], last_name=parts[1] if len(parts) > 1 else "",
-                     contractor_id=contractor_id, job_title=job_title, name_key=name_key(name),
-                     notes="ایجاد خودکار از فایل اکسل")
-        self.s.add(e)
-        self.s.flush()
-        if nid:
-            self.by_nid[nid] = e
-        self.by_key.setdefault(e.name_key, []).append(e)
+        if not e:
+            raise ValueError(f"«{name}» ({nid}) در بانک اطلاعات پرسنلی نیست")
         return e
 
 
@@ -430,7 +415,8 @@ class _Planner:
             r.errors.append(f"«{name or '?'}» کد ملی ندارد و با هیچ پرسنل ثبت‌شده‌ای تطبیق نشد "
                             "(اول بانک اطلاعات پرسنل را وارد کنید)")
         elif e is None:
-            r.warnings.append("پرسنل جدید با این کد ملی ساخته می‌شود")
+            # every person and all their details come from the personnel bank only (user rule)
+            r.errors.append(f"«{name or '?'}» با کد ملی {nid} در بانک اطلاعات پرسنلی نیست؛ اول به بانک اضافه کنید")
         return e
 
     # --- employees

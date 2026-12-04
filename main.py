@@ -79,7 +79,7 @@ def main() -> int:
             if splash:
                 splash.showMessage("در حال بررسی به‌روزرسانی…", Qt.AlignBottom | Qt.AlignHCenter, Qt.white)
                 QApplication.processEvents()
-            r = update_service.check()
+            r = update_service.check(timeout=15)  # shorter: the splash waits on it
             if r:
                 if splash:
                     splash.showMessage(f"در حال دانلود نسخه {r['version']}…", Qt.AlignBottom | Qt.AlignHCenter, Qt.white)

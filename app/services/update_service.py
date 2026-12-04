@@ -16,14 +16,14 @@ def _ver(tag: str) -> tuple:
     return tuple(int(x) for x in tag.lstrip("vV").split(".") if x.isdigit())
 
 
-def check() -> dict | None:
+def check(timeout: float = 30) -> dict | None:
     """{"version", "url", "notes"} of a newer release, else None. Raises on network errors (caller decides)."""
     repo = (settings_service.get("update_repo", config.UPDATE_REPO) or "").strip()
     if not repo:
         return None
     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
                                  headers={"Accept": "application/vnd.github+json", "User-Agent": "PileCompile-updater"})
-    with urllib.request.urlopen(req, timeout=6) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # this office link can take ~16s to reach GitHub
         rel = json.load(r)
     if _ver(rel.get("tag_name", "")) <= _ver(config.APP_VERSION):
         return None

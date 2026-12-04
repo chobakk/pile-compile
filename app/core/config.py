@@ -1,0 +1,60 @@
+"""Where everything lives. Portable: data sits beside the exe (see docs/decisions.md #2)."""
+import os
+import sys
+from pathlib import Path
+
+APP_NAME = "PILE COMPILE"
+APP_VERSION = "0.2.0"
+DB_FILENAME = "pile-compile.db"
+
+FROZEN = getattr(sys, "frozen", False)
+# Bundled read-only resources (fonts, migrations): inside the exe when frozen, the project otherwise.
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+
+
+def data_dir() -> Path:
+    """Folder holding the live DB, backups, logs and exports. PILE_COMPILE_HOME overrides (tests)."""
+    if os.environ.get("PILE_COMPILE_HOME"):
+        return Path(os.environ["PILE_COMPILE_HOME"])
+    if FROZEN:
+        return Path(sys.executable).resolve().parent
+    return RESOURCE_DIR / "data"
+
+
+def db_path() -> Path:
+    return data_dir() / DB_FILENAME
+
+
+def backups_dir() -> Path:
+    return data_dir() / "backups"
+
+
+def logs_dir() -> Path:
+    return data_dir() / "logs"
+
+
+def exports_dir() -> Path:
+    return data_dir() / "exports"
+
+
+def ensure_dirs() -> None:
+    """Create data folders and prove the folder is writable. Raises PermissionError with a Persian message."""
+    for d in (data_dir(), backups_dir(), logs_dir(), exports_dir()):
+        d.mkdir(parents=True, exist_ok=True)
+    probe = data_dir() / ".write-test"
+    try:
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError as e:
+        raise PermissionError(
+            f"پوشه برنامه قابل نوشتن نیست:\n{data_dir()}\n\n"
+            "برنامه را در پوشه‌ای مثل Desktop یا D:\\PileCompile کپی کنید (نه Program Files و نه فلش قفل‌شده)."
+        ) from e
+
+
+def font_dir() -> Path:
+    return RESOURCE_DIR / "app" / "resources" / "fonts"
+
+
+def migrations_dir() -> Path:
+    return RESOURCE_DIR / "migrations"

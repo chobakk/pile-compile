@@ -1,0 +1,315 @@
+"""Contractor daily reports, per-person piecework, attendance grid, payroll history, dashboard figures.
+Basket, pour and operation quantities are kept apart: they are never added together."""
+from collections import defaultdict
+from datetime import date
+
+from sqlalchemy import func, select
+
+from app.core.database import session_scope
+from app.models import (Advance, Attendance, AuditLog, Contractor, DailyReport, DailyReportLine, Employee, PayrollRecord,
+                        PieceworkEntry, WorkItem)
+from app.services.audit_service import audit, snapshot
+from app.services.employee_service import ValidationError
+from app.utils.jalali import jalali_month_range
+
+DAILY_GROUPS = {"basket": ["basket", "consumption"], "concrete": ["concrete", "concrete_op", "consumption"]}
+
+
+def work_items(groups: list[str] | None = None, per_person: bool | None = None) -> list[WorkItem]:
+    with session_scope() as s:
+        q = select(WorkItem).where(WorkItem.active.is_(True)).order_by(WorkItem.sort)
+        if groups:
+            q = q.where(WorkItem.group.in_(groups))
+        if per_person is not None:
+            q = q.where(WorkItem.per_person.is_(per_person))
+        return list(s.scalars(q))
+
+
+def contractor_kind(c: Contractor) -> str | None:
+    return {"سبد باف": "basket", "بتن ریز": "concrete"}.get((c.workshop_label or "").strip())
+
+
+# ------------------------------------------------------------------ daily reports
+def list_reports(start: date, end: date, contractor_id: int | None = None) -> list[dict]:
+    with session_scope() as s:
+        q = select(DailyReport, Contractor.name).join(Contractor).where(DailyReport.report_date.between(start, end))
+        if contractor_id:
+            q = q.where(DailyReport.contractor_id == contractor_id)
+        out = []
+        for rep, cname in s.execute(q.order_by(DailyReport.report_date.desc(), Contractor.name)):
+            lines = {s.get(WorkItem, l.work_item_id).code: l.quantity for l in rep.lines}
+            out.append({"id": rep.id, "date": rep.report_date, "contractor": cname, "contractor_id": rep.contractor_id,
+                        "headcount": rep.headcount, "transport": rep.transport_count, "lines": lines,
+                        "notes": rep.notes, "problems": rep.problems})
+        return out
+
+
+def get_report(report_id: int) -> dict:
+    with session_scope() as s:
+        rep = s.get(DailyReport, report_id)
+        return {"id": rep.id, "date": rep.report_date, "contractor_id": rep.contractor_id, "headcount": rep.headcount,
+                "transport": rep.transport_count, "notes": rep.notes, "problems": rep.problems,
+                "lines": {l.work_item_id: l.quantity for l in rep.lines}}
+
+
+def save_report(data: dict, report_id: int | None = None) -> int:
+    """data: date, contractor_id, headcount, transport, notes, problems, lines {work_item_id: qty}."""
+    if not data.get("date"):
+        raise ValidationError("تاریخ گزارش الزامی است")
+    if not data.get("contractor_id"):
+        raise ValidationError("پیمانکار را انتخاب کنید")
+    for k in ("headcount", "transport"):
+        if (data.get(k) or 0) < 0:
+            raise ValidationError("تعداد نمی‌تواند منفی باشد")
+    if any(q < 0 for q in data.get("lines", {}).values()):
+        raise ValidationError("مقدار منفی مجاز نیست")
+    with session_scope() as s:
+        dup = s.scalar(select(DailyReport).where(DailyReport.report_date == data["date"],
+                                                 DailyReport.contractor_id == data["contractor_id"],
+                                                 DailyReport.id != (report_id or 0)))
+        if dup:
+            raise ValidationError("برای این پیمانکار در این تاریخ قبلاً گزارش ثبت شده؛ همان را ویرایش کنید")
+        rep = s.get(DailyReport, report_id) if report_id else DailyReport()
+        old = {**snapshot(rep), "lines": {str(l.work_item_id): l.quantity for l in rep.lines}} if report_id else None
+        if not report_id:
+            s.add(rep)
+        rep.report_date, rep.contractor_id = data["date"], data["contractor_id"]
+        rep.headcount, rep.transport_count = data.get("headcount"), data.get("transport")
+        rep.notes, rep.problems = data.get("notes"), data.get("problems")
+        have = {l.work_item_id: l for l in rep.lines}
+        for wid, q in data.get("lines", {}).items():
+            if q:
+                if wid in have:
+                    have[wid].quantity = q
+                else:
+                    rep.lines.append(DailyReportLine(work_item_id=wid, quantity=q))
+            elif wid in have:
+                rep.lines.remove(have[wid])
+        s.flush()
+        new = {**snapshot(rep), "lines": {str(l.work_item_id): l.quantity for l in rep.lines}}
+        audit(s, "update" if old else "create", "production", rep, old, new if old else None,
+              summary=f"گزارش روزانه {data['date']}")
+        return rep.id
+
+
+# ------------------------------------------------------------------ piecework
+def list_piecework(start: date, end: date, employee_id: int | None = None) -> list[dict]:
+    with session_scope() as s:
+        q = (select(PieceworkEntry, Employee, WorkItem).join(Employee).join(WorkItem)
+             .where(PieceworkEntry.work_date.between(start, end)))
+        if employee_id:
+            q = q.where(PieceworkEntry.employee_id == employee_id)
+        return [{"id": p.id, "date": p.work_date, "employee": e.full_name, "national_id": e.national_id,
+                 "employee_id": e.id, "item": w.title, "group": w.group, "quantity": p.quantity, "notes": p.notes}
+                for p, e, w in s.execute(q.order_by(PieceworkEntry.work_date.desc(), Employee.last_name))]
+
+
+def save_piecework(work_date: date, employee_id: int, quantities: dict[int, float], notes: str | None = None) -> None:
+    if not work_date or not employee_id:
+        raise ValidationError("تاریخ و پرسنل الزامی است")
+    if any(q < 0 for q in quantities.values()):
+        raise ValidationError("مقدار منفی مجاز نیست")
+    with session_scope() as s:
+        have = {p.work_item_id: p for p in s.scalars(select(PieceworkEntry).where(
+            PieceworkEntry.work_date == work_date, PieceworkEntry.employee_id == employee_id))}
+        for wid, q in quantities.items():
+            if wid in have:
+                old = have[wid].quantity
+                if q:
+                    have[wid].quantity, have[wid].notes = q, notes
+                else:
+                    s.delete(have[wid])
+                audit(s, "update", "piecework", have[wid], {"quantity": old}, {"quantity": q})
+            elif q:
+                p = PieceworkEntry(work_date=work_date, employee_id=employee_id, work_item_id=wid, quantity=q, notes=notes)
+                s.add(p)
+                s.flush()
+                audit(s, "create", "piecework", p, summary=f"کارکرد کنتراتی {work_date}")
+
+
+# ------------------------------------------------------------------ attendance
+def attendance_month(year: int, month: int, contractor_id: int | None) -> tuple[list[date], list[dict]]:
+    first, last = jalali_month_range(year, month)
+    days = [date.fromordinal(o) for o in range(first.toordinal(), last.toordinal() + 1)]
+    with session_scope() as s:
+        q = select(Employee).order_by(Employee.last_name)
+        if contractor_id:
+            q = q.where(Employee.contractor_id == contractor_id)
+        emps = list(s.scalars(q))
+        marks = defaultdict(dict)
+        for a in s.scalars(select(Attendance).where(Attendance.work_date.between(first, last),
+                                                     Attendance.employee_id.in_([e.id for e in emps]))):
+            marks[a.employee_id][a.work_date] = a.status
+        rows = [{"id": e.id, "name": e.full_name, "national_id": e.national_id, "job": e.job_title,
+                 "marks": marks[e.id]} for e in emps if e.active or marks[e.id]]
+    return days, rows
+
+
+def set_attendance(employee_id: int, work_date: date, status: str | None) -> None:
+    """status None removes the mark. One record per person per day (unique constraint)."""
+    if status not in (None, "present", "absent", "leave", "mission"):
+        raise ValidationError("وضعیت حضور نامعتبر است")
+    with session_scope() as s:
+        a = s.scalar(select(Attendance).where(Attendance.employee_id == employee_id, Attendance.work_date == work_date))
+        old = a.status if a else None
+        if old == status:
+            return
+        if a and status is None:
+            s.delete(a)
+        elif a:
+            a.status = status
+        else:
+            a = Attendance(employee_id=employee_id, work_date=work_date, status=status)
+            s.add(a)
+            s.flush()
+        audit(s, "update", "attendance", a, {"status": old}, {"status": status}, summary=f"حضور {work_date}")
+
+
+def latest_month() -> tuple[int, int] | None:
+    """Jalali (year, month) of the newest report/attendance/piecework date, so screens open on real data."""
+    import jdatetime
+    with session_scope() as s:
+        ds = [s.scalar(select(func.max(c)).where(c <= date.today())) for c in
+              (DailyReport.report_date, Attendance.work_date, PieceworkEntry.work_date)]
+    ds = [d for d in ds if d]
+    if not ds:
+        return None
+    j = jdatetime.date.fromgregorian(date=max(ds))
+    return j.year, j.month
+
+
+# ------------------------------------------------------------------ payroll history
+def payroll_month(year: int, month: int) -> list[dict]:
+    """Payroll history plus the month's advances (مساعده from مالی), which are deducted from the pay (user rule)."""
+    adv = advance_totals(*jalali_month_range(year, month))
+    debt = carried_debt(year, month)
+    with session_scope() as s:
+        q = (select(PayrollRecord, Employee).join(Employee)
+             .where(PayrollRecord.year == year, PayrollRecord.month == month).order_by(Employee.last_name))
+        out = []
+        for p, e in s.execute(q):
+            a = adv.get(e.id, 0) or (p.advance or 0)
+            d = debt.get(e.id, 0)
+            net = (p.final_pay or 0) - a - d
+            out.append({"name": e.full_name, "national_id": e.national_id, "job": e.job_title, **{
+                k: getattr(p, k) for k in ("daily_wage", "attendance_days", "contract_days", "disciplinary_h",
+                                           "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "final_hours",
+                                           "piecework_amount", "final_pay", "source")},
+                "advance": a, "debt": d, "net_pay": net, "_color": "bad" if net < 0 else None})
+        return out
+
+
+def carried_debt(year: int, month: int) -> dict[int, int]:
+    """Debt each person brings into (year, month): a negative net pay (advances > pay) moves to the next month
+    (user rule "yes carry"); a positive net is paid out and carries nothing."""
+    import jdatetime
+    start = jalali_month_range(year, month)[0]
+    per = {}  # (employee_id, (y, m)) -> pay minus advances
+    with session_scope() as s:
+        for eid, y, m, pay, own in s.execute(select(PayrollRecord.employee_id, PayrollRecord.year, PayrollRecord.month,
+                                                    PayrollRecord.final_pay, PayrollRecord.advance)
+                                             .where((PayrollRecord.year * 100 + PayrollRecord.month) < year * 100 + month)):
+            per[(eid, (y, m))] = (pay or 0, own or 0)
+        adv = {}
+        for eid, d, amt in s.execute(select(Advance.employee_id, Advance.paid_on, Advance.amount)
+                                     .where(Advance.paid_on < start)):
+            j = jdatetime.date.fromgregorian(date=d)
+            adv[(eid, (j.year, j.month))] = adv.get((eid, (j.year, j.month)), 0) + amt
+    debt = {}
+    for key in sorted(set(per) | set(adv), key=lambda k: k[1]):
+        pay, own = per.get(key, (0, 0))
+        net = pay - (adv.get(key) or own) - debt.get(key[0], 0)
+        debt[key[0]] = -net if net < 0 else 0
+    return {k: v for k, v in debt.items() if v}
+
+
+# ------------------------------------------------------------------ advances (مساعده)
+def latest_advance_month() -> tuple[int, int] | None:
+    import jdatetime
+    with session_scope() as s:
+        d = s.scalar(select(func.max(Advance.paid_on)).where(Advance.paid_on <= date.today()))
+    return (jdatetime.date.fromgregorian(date=d).year, jdatetime.date.fromgregorian(date=d).month) if d else None
+
+
+def advance_totals(start: date, end: date) -> dict[int, int]:
+    with session_scope() as s:
+        return dict(s.execute(select(Advance.employee_id, func.sum(Advance.amount))
+                              .where(Advance.paid_on.between(start, end)).group_by(Advance.employee_id)).all())
+
+
+def list_advances(start: date, end: date) -> list[dict]:
+    with session_scope() as s:
+        q = (select(Advance, Employee).join(Employee).where(Advance.paid_on.between(start, end))
+             .order_by(Advance.paid_on.desc()))
+        return [{"id": a.id, "date": a.paid_on, "name": e.full_name, "national_id": e.national_id, "job": e.job_title,
+                 "amount": a.amount, "account": a.account, "receipt": a.receipt, "notes": a.notes} for a, e in s.execute(q)]
+
+
+def save_advance(paid_on: date, employee_id: int, amount: int, account: str | None = None,
+                 notes: str | None = None) -> None:
+    if not paid_on or not employee_id:
+        raise ValidationError("تاریخ و پرسنل الزامی است")
+    if not amount or amount <= 0:
+        raise ValidationError("مبلغ باید بیشتر از صفر باشد")
+    with session_scope() as s:
+        a = Advance(paid_on=paid_on, employee_id=employee_id, amount=int(amount), account=account, notes=notes)
+        s.add(a)
+        s.flush()
+        audit(s, "create", "advances", a, summary=f"مساعده {int(amount):,} ریال")
+
+
+def payroll_months() -> list[tuple[int, int]]:
+    with session_scope() as s:
+        return list(s.execute(select(PayrollRecord.year, PayrollRecord.month).distinct()
+                              .order_by(PayrollRecord.year.desc(), PayrollRecord.month.desc())))
+
+
+# ------------------------------------------------------------------ dashboard
+def dashboard(start: date, end: date) -> dict:
+    """All figures from the database for [start, end]. Keys say what each number is."""
+    with session_scope() as s:
+        def qty(prefix):
+            return dict(s.execute(select(WorkItem.code, func.sum(DailyReportLine.quantity))
+                                  .join(DailyReportLine).join(DailyReport)
+                                  .where(DailyReport.report_date.between(start, end), WorkItem.code.like(prefix + "%"))
+                                  .group_by(WorkItem.code)).all())
+        pours, baskets = qty("pour_"), qty("basket_")
+        heads = dict(s.execute(select(Contractor.name, func.sum(DailyReport.headcount)).join(DailyReport)
+                               .where(DailyReport.report_date.between(start, end)).group_by(Contractor.name)).all())
+        transport = s.scalar(select(func.sum(DailyReport.transport_count)).where(DailyReport.report_date.between(start, end))) or 0
+        present = s.scalar(select(func.count(Attendance.id)).where(Attendance.work_date.between(start, end),
+                                                                   Attendance.status == "present")) or 0
+        workforce = dict(s.execute(select(Contractor.name, func.count(Employee.id)).join(Employee)
+                                   .where(Employee.active.is_(True)).group_by(Contractor.name)).all())
+        active = s.scalar(select(func.count(Employee.id)).where(Employee.active.is_(True))) or 0
+        # monthly series (by Jalali month) of pours, for the chart
+        series = defaultdict(lambda: defaultdict(float))
+        for d, code, q in s.execute(select(DailyReport.report_date, WorkItem.code, DailyReportLine.quantity)
+                                    .join(DailyReportLine, DailyReportLine.report_id == DailyReport.id)
+                                    .join(WorkItem).where(WorkItem.code.like("pour_%"),
+                                                          DailyReport.report_date.between(start, end))):
+            import jdatetime
+            j = jdatetime.date.fromgregorian(date=d)
+            series[(j.year, j.month)][code] += q
+        # people present per day, last 30 days of the range (for the attendance trend chart)
+        last = min(end, date.today())
+        first30 = date.fromordinal(last.toordinal() - 29)
+        per_day = dict(s.execute(select(Attendance.work_date, func.count(Attendance.id))
+                                 .where(Attendance.work_date.between(max(start, first30), last),
+                                        Attendance.status == "present").group_by(Attendance.work_date)).all())
+        # piecework: people with the most working days in the range (quantities mix units, so count days)
+        top = s.execute(select(Employee.first_name, Employee.last_name, Employee.job_title,
+                               func.count(func.distinct(PieceworkEntry.work_date)).label("n"))
+                        .join(PieceworkEntry).where(PieceworkEntry.work_date.between(start, end))
+                        .group_by(Employee.id).order_by(func.count(func.distinct(PieceworkEntry.work_date)).desc())
+                        .limit(6)).all()
+        today_present = s.scalar(select(func.count(Attendance.id)).where(Attendance.work_date == date.today(),
+                                                                          Attendance.status == "present")) or 0
+        recent = [(a.at, a.summary or f"{a.action} {a.module}") for a in
+                  s.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(12))]
+    return {"pours": pours, "baskets": baskets, "headcount_days": heads, "transport": transport,
+            "present_person_days": present, "workforce": workforce, "active_employees": active,
+            "monthly_pours": {k: dict(v) for k, v in sorted(series.items())}, "recent": recent,
+            "present_per_day": [(date.fromordinal(o), per_day.get(date.fromordinal(o), 0))
+                                for o in range(max(start, first30).toordinal(), last.toordinal() + 1)],
+            "top_piecework": [(f"{a} {b}", job, n) for a, b, job, n in top], "today_present": today_present}

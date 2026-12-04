@@ -1,0 +1,22 @@
+# Real company data never goes to GitHub (names, national IDs, bank cards)
+*.db
+*.db-*
+*.pcbackup
+data/
+dist/
+build/
+buildpytest-tmp/
+backups/
+logs/
+exports/
+app/resources/templates/
+docs/findings-from-excel.md
+docs/open-questions.md
+*.xlsx
+*.xls
+*.mdb
+# Python / tools
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

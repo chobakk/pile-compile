@@ -139,6 +139,18 @@ def _short(w) -> str:
     return {"tip": "نوک", "mid": "میانی", "hammer": "چکش‌خور"}.get(parts[-1]) or         w.title.replace("برش ", "").replace("مونتاژ باکس ", "").replace("فول جوش باکس ", "")
 
 
+def _parse_num(text: str) -> float | int:
+    """A typed cell: Persian or English digits, thousands separators allowed; empty = 0."""
+    text = en_digits(text.strip()).replace(",", "").replace("٬", "")
+    try:
+        val = float(text) if text else 0
+    except ValueError:
+        raise ValueError("فقط عدد وارد کنید") from None
+    if val < 0:
+        raise ValueError("مقدار منفی مجاز نیست")
+    return int(val) if val == int(val) else val
+
+
 def _sheet_cols(items, edit=False):
     """Counts only: money is shown in «کارکرد و حقوق»."""
     return [Col(f"q_{w.code}", _short(w), "num", True, edit=edit) for w in items]
@@ -201,17 +213,7 @@ class ProductionPage(QWidget):
             raise ValueError("پیمانکار این بخش تعریف نشده")
         rep = ps.get_report(row["id"]) if row.get("id") else {"date": row["date"], "contractor_id": self.cids[kind],
                                                                "lines": {}}
-        text = en_digits(text.strip()).replace(",", "").replace("٬", "")
-        if key == "notes":
-            val = text or None
-        else:
-            try:
-                val = float(text) if text else 0
-            except ValueError:
-                raise ValueError("فقط عدد وارد کنید") from None
-            if val < 0:
-                raise ValueError("مقدار منفی مجاز نیست")
-            val = int(val) if val == int(val) else val
+        val = (text.strip() or None) if key == "notes" else _parse_num(text)
         if not val and not row.get("id"):
             return {}  # clearing a cell of a day with no report: nothing to save
         out = {key: val or None}
@@ -287,31 +289,36 @@ class PieceworkDialog(QDialog):
 
 
 class PieceworkPage(QWidget):
-    title, subtitle = "تولید پرسنل", "برش، خاموت، فول جوش، مونتاژ و «کل»؛ فقط تعداد – مبلغ در «کارکرد و حقوق»"
+    title, subtitle = "تولید پرسنل", "«ردیف جدید» بزنید، نفر و تاریخ را انتخاب کنید و عددها را در خانه‌ها بنویسید؛ خودکار ذخیره می‌شود"
 
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 24)
         bar = _month_bar(self)
-        add = button("ثبت / ویرایش تولید", "plus", "Primary")
-        add.clicked.connect(lambda: self.open(self.tabs.currentWidget().current()))
+        form = button("فرم کامل", "form-select")
+        form.clicked.connect(lambda: self.open(self.tabs.currentWidget().current()))
+        add = button("ردیف جدید", "plus", "Primary")
+        add.clicked.connect(self.new_row)
+        bar.addWidget(form)
         bar.addWidget(add)
         lay.addLayout(bar)
         self.tabs = QTabWidget()
-        self.tables = {}
+        self.tables, self.item_ids = {}, {}
         sheets = ps.personnel_sheets(date.today(), date.today())
-        icons = {"آمار برش": "content-cut", "آمار کلی خاموت": "vector-square", "آمار فول جوش": "fire",
-                 "مونتاژ": "puzzle", "کل": "sigma"}
+        icons = {"برش": "content-cut", "خاموت": "vector-square", "فول جوش": "fire", "مونتاژ": "puzzle", "کل": "sigma"}
         for title, sh in sheets.items():
             if title == "کل":
                 cols = [Col("national_id", "کد ملی", "nid"), Col("name", "نام و نام خانوادگی", width=190)]
-                cols += [Col(f"q_{g}", t.replace("آمار ", "").replace("کلی ", ""), "num", True) for t, g in ps.PERSON_SHEETS]
+                cols += [Col(f"q_{g}", t, "num", True) for t, g in ps.PERSON_SHEETS]
             else:
                 cols = [Col("name", "نام و نام خانوادگی", width=190), Col("national_id", "کد ملی", "nid"),
-                        Col("date", "تاریخ", "date")] + _sheet_cols(sh["items"]) + [Col("notes", "توضیحات")]
-            tbl = DataTable(cols, f"{title}", ("hammer-wrench", "تولیدی در این ماه ثبت نشده", ""))
+                        Col("date", "تاریخ", "date")] + _sheet_cols(sh["items"], edit=True) + [Col("notes", "توضیحات", edit=True)]
+                self.item_ids.update({w.code: w.id for w in sh["items"]})
+            tbl = DataTable(cols, f"{title}", ("hammer-wrench", "تولیدی در این ماه ثبت نشده", "«ردیف جدید» بزنید"))
             tbl.activated.connect(self.open)
+            if title != "کل":
+                tbl.editable(self.save_cell)
             self.tables[title] = tbl
             self.tabs.addTab(tbl, theme.icon(icons.get(title, "table")), title)
         card = Card()
@@ -323,6 +330,54 @@ class PieceworkPage(QWidget):
         sheets = ps.personnel_sheets(*jalali_month_range(*self.month.value()))
         for title, tbl in self.tables.items():
             tbl.set_rows(sheets[title]["rows"])
+
+    def new_row(self):
+        """Pick person and date, then an empty row appears on top of this tab ready for typing numbers."""
+        tbl = self.tabs.currentWidget()
+        if self.tabs.tabText(self.tabs.currentIndex()) == "کل":
+            return error(self, "یکی از برگه‌های برش، خاموت، فول جوش یا مونتاژ را انتخاب کنید")
+        dlg = QDialog(self)
+        dlg.setWindowTitle("ردیف جدید")
+        f = QFormLayout(dlg)
+        day = JalaliDateEdit(getattr(self, "_last_day", None) or date.today())
+        emp = combo([(f"{e.full_name} – {e.national_id}", e.id) for e in es.list_employees() if e.active])
+        emp.setEditable(True)
+        emp.setCurrentIndex(-1)
+        f.addRow("تاریخ", day)
+        f.addRow("پرسنل", emp)
+        f.addRow(_buttons(dlg, dlg.accept))
+        if not dlg.exec():
+            return
+        try:
+            d = day.date()
+        except ValueError as e:
+            return error(self, e)
+        if not emp.currentData():
+            return error(self, "پرسنل را انتخاب کنید")
+        self._last_day = d
+        rows = tbl.model.rows
+        i = next((i for i, r in enumerate(rows) if r.get("employee_id") == emp.currentData() and r.get("date") == d), None)
+        if i is None:
+            e = next(x for x in es.list_employees() if x.id == emp.currentData())
+            rows = [{"name": e.full_name, "national_id": e.national_id, "date": d, "employee_id": e.id,
+                     "_avatar": e.full_name, "notes": None}] + rows
+            tbl.set_rows(rows)
+            i = 0
+        first = next(c for c, col in enumerate(tbl.cols) if col.edit)
+        tbl.view.setCurrentIndex(tbl.proxy.mapFromSource(tbl.model.index(i, first)))
+        tbl.view.setFocus()
+
+    def save_cell(self, row, key, text) -> dict:
+        """One typed cell → that person's piecework for that day."""
+        if key == "notes":
+            q = {self.item_ids[k[2:]]: v for k, v in row.items() if k.startswith("q_") and v}
+            if not q:
+                raise ValueError("اول عدد کار را وارد کنید، بعد توضیحات")
+            ps.save_piecework(row["date"], row["employee_id"], q, text.strip() or None)
+            return {"notes": text.strip() or None}
+        val = _parse_num(text)
+        ps.save_piecework(row["date"], row["employee_id"], {self.item_ids[key[2:]]: val}, row.get("notes"))
+        return {key: val or None}
 
     def open(self, row):
         eid = row.get("employee_id") if row else None

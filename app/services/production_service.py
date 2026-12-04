@@ -449,7 +449,7 @@ def _value(tab, item: WorkItem, d: date, qty) -> int | None:
     return round(qty * _length(item, basis) * unit)
 
 
-PERSON_SHEETS = [("آمار برش", "rebar_cut"), ("آمار کلی خاموت", "stirrup"), ("آمار فول جوش", "box_weld"), ("مونتاژ", "box_assembly")]
+PERSON_SHEETS = [("برش", "rebar_cut"), ("خاموت", "stirrup"), ("فول جوش", "box_weld"), ("مونتاژ", "box_assembly")]
 
 
 def personnel_sheets(start: date, end: date) -> dict:

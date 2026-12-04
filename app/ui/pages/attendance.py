@@ -13,7 +13,7 @@ from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, KpiCard, butto
                              toast)
 from app.utils.formatting import num
 from app.utils.jalali import jalali_month_range
-from app.utils.jalali import MONTHS, WEEKDAYS, fa
+from app.utils.jalali import MONTHS, WEEKDAYS, fa, to_jalali_str
 
 CYCLE = [None, "present", "absent", "leave", "mission"]
 MARK = {"present": ("۱", "good"), "absent": ("۰", "bad"), "leave": ("م", "warn"), "mission": ("ع", "info")}
@@ -212,18 +212,25 @@ class PayrollPage(QWidget):
         sl = QVBoxLayout(staff)
         sl.setContentsMargins(0, 8, 0, 0)
         note = QLabel("فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · "
-                      "خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود")
+                      "حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی · "
+                      "خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود · "
+                      "ماه‌های بعد از آخرین فایل «کارکرد» را برنامه خودش حساب می‌کند؛ روز کنتراتی، کسورات و اضافه‌کار را "
+                      "در جدول تایپ کنید")
         note.setObjectName("Muted")
         note.setWordWrap(True)
         sl.addWidget(note)
         self.table = DataTable([Col("national_id", "کد ملی", "nid"), Col("name", "نام"), Col("job", "سمت"),
                                 Col("daily_wage", "مزد روزانه", "money"), Col("attendance_days", "روز حضور", "num", True),
-                                Col("contract_days", "روز کنتراتی", "num", True),
-                                Col("incentive_ot_h", "اضافه‌کار تشویقی", "num"), Col("final_hours", "ساعت نهایی", "num", True),
+                                Col("contract_days", "روز کنتراتی", "num", True, edit=True),
+                                Col("disciplinary_h", "کسر انضباطی (ساعت)", "num", edit=True),
+                                Col("hourly_deduction_h", "کسر ساعتی", "num", edit=True),
+                                Col("incentive_ot_h", "اضافه‌کار تشویقی", "num", edit=True),
+                                Col("hourly_ot_h", "اضافه‌کار ساعتی", "num", edit=True),
+                                Col("final_hours", "ساعت نهایی", "num", True),
                                 Col("piecework_amount", "کنتراتی", "money", True), Col("final_pay", "حقوق نهایی", "money", True),
                                 Col("advance", "مساعده ماه", "money", True), Col("debt", "بدهی ماه قبل", "money", True), Col("net_pay", "خالص پرداختی", "money", True)],
-                               "کارکرد و حقوق", ("cash-multiple", "سابقه‌ای برای این ماه نیست",
-                                                 "فایل «کارکرد» ماه را از بخش ورود اطلاعات وارد کنید"))
+                               "کارکرد و حقوق", ("cash-multiple", "حضور یا تولیدی برای این ماه ثبت نشده", ""))
+        self.table.editable(self.save_cell)
         sl.addWidget(self.table)
         self.tabs.addTab(staff, theme.icon("account-hard-hat"), "حقوق پرسنل")
         self.contractors = []
@@ -249,6 +256,13 @@ class PayrollPage(QWidget):
         for w in self.contractors:
             w.refresh(y, m)
         self.piece.set_rows(ps.personnel_sheets(*jalali_month_range(y, m))["کل"]["rows"])
+
+    def save_cell(self, row, key, text) -> dict:
+        """Typed hours / contract days → saved, the month recalculated, this row refreshed."""
+        from app.ui.pages.production import _parse_num
+        y, m = self.month.value()
+        ps.set_payroll_input(row["employee_id"], y, m, key, _parse_num(text) if text.strip() else None)
+        return next(r for r in ps.payroll_month(y, m) if r["employee_id"] == row["employee_id"])
 
 
 class PayDayPage(QWidget):
@@ -451,3 +465,188 @@ class AdvancesPage(QWidget):
         if AdvanceDialog(self).exec():
             self.refresh()
             toast(self, "مساعده ثبت شد ✓")
+
+
+NOTE = {"absent": "غایب", "leave": "مرخصی", "mission": "مأموریت"}
+
+
+MAIN_CONTRACTOR = "محمودیان"
+# shortcut: contractor names hard-coded; move to a contractor setting if this list starts changing
+LUNCH_OPT_IN = {"خوشرو"}  # ناهار only when the person asks (ticked on the form page); everyone else present gets lunch
+
+
+def _main_id():
+    return next((c.id for c in es.contractors(False) if c.name == MAIN_CONTRACTOR), None)
+
+
+def _opt_in_ids() -> set:
+    return {c.id for c in es.contractors(False) if c.name in LUNCH_OPT_IN}
+
+
+def has_lunch(r: dict, day, opt_in: set) -> bool:
+    return r["marks"].get(day) == "present" and (r["contractor_id"] not in opt_in or day in r["lunch"])
+
+
+def daily_form_html(day, rows: list[dict]) -> str:
+    """Same layout as the «آمار روزانه پیمانکاری» Excel sheet: page 1 محمودیان, page 2 the other contractors,
+    ردیف continues across pages. rows: attendance_month rows (all contractors); only people marked on `day`."""
+    import html
+    e = lambda v: html.escape(str(v or ""))  # noqa: E731
+    main, opt_in = _main_id(), _opt_in_ids()
+    here = [r for r in rows if r["marks"].get(day)]
+    pages = [sorted((r for r in here if r["contractor_id"] == main), key=lambda r: r["id"]),
+             sorted((r for r in here if r["contractor_id"] != main), key=lambda r: (r["contractor_id"] or 0, r["id"]))]
+    td = "style='border:1px solid #000;padding:7px;text-align:center;vertical-align:middle;font-weight:bold'"
+    green = "style='border:1px solid #000;padding:7px;text-align:center;vertical-align:middle;font-weight:bold;background:#A9D08E'"
+    cols = (("ردیف", 4), ("نام و نام خانوادگی", 20), ("شماره ملی", 13), ("سمت", 11), ("از ساعت", 6),
+            ("الی ساعت", 6), ("تعداد حضور", 7), ("تعداد ناهار", 8), ("توضیحات", 25))
+    heads = "".join(f"<td {green} width='{w}%'>{h}</td>" for h, w in cols)
+    sign = "".join(f"<td {td} colspan='{c}' height='110' valign='top'>{t}<br><br>امضا :</td>"
+                   for t, c in (("پیمانکار", 2), ("واحد اجرایی", 2), ("مدیریت کارگاه", 5)))
+    out, n = [], 0
+    for i, page in enumerate(p for p in pages if p):
+        present = sum(1 for r in page if r["marks"][day] == "present")
+        lunches = sum(1 for r in page if has_lunch(r, day, opt_in))
+        body = ""
+        for r in page:
+            n += 1
+            one = fa(1) if r["marks"][day] == "present" else ""
+            eat = fa(1) if has_lunch(r, day, opt_in) else ""
+            cells = (fa(n), e(r["name"]), fa(r["national_id"]), e(r["job"]), "", "", one, eat, NOTE.get(r["marks"][day], ""))
+            body += "<tr>" + "".join(f"<td {td} width='{w}%'>{v}</td>" for v, (_, w) in zip(cells, cols)) + "</tr>"
+        brk = "page-break-before:always;" if i else ""
+        out.append(
+            f"<table dir='rtl' width='100%' border='2' cellspacing='0' style='{brk}border-collapse:collapse;font-size:9pt'>"
+            f"<tr><td {td} colspan='2'><img src='logo' width='170'></td>"
+            f"<td {td}>آمار روزانه پیمانکاری<br>{MAIN_CONTRACTOR}</td>"
+            f"<td {td} colspan='2'>تعداد شام</td><td {td} colspan='2'>تعداد حضور &nbsp; {fa(present)}</td>"
+            f"<td {td}>تعداد ناهار &nbsp; {fa(lunches)}</td><td {td}>تاریخ : &nbsp; {fa(to_jalali_str(day))}</td></tr>"
+            f"<tr>{heads}</tr>{body}<tr>{sign}</tr></table>")
+    return _flip_rows(f"<div dir='rtl'>{''.join(out)}</div>")
+
+
+def _flip_rows(h: str) -> str:
+    """Qt rich text ignores dir='rtl' on tables, so reverse each row's cells: ردیف and the logo land on the right."""
+    import re
+    return re.sub(r"<tr>(.*?)</tr>", lambda m: "<tr>" + "".join(reversed(re.findall(r"<td.*?</td>", m[1], re.S))) + "</tr>",
+                  h, flags=re.S)
+
+
+def _rtl(doc):
+    from PySide6.QtGui import QTextOption
+    opt = doc.defaultTextOption()
+    opt.setTextDirection(Qt.RightToLeft)
+    doc.setDefaultTextOption(opt)
+
+
+def write_daily_form_pdf(path, day, rows: list[dict]):
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QFont, QImage, QPageLayout, QPageSize, QPdfWriter, QTextDocument
+    from app.core import config
+    doc = QTextDocument()
+    doc.setDefaultFont(QFont("Vazirmatn", 9))
+    _rtl(doc)
+    doc.addResource(QTextDocument.ImageResource, QUrl("logo"), QImage(str(config.RESOURCE_DIR / "app" / "resources" / "logo.jpg")))
+    doc.setHtml(daily_form_html(day, rows))
+    w = QPdfWriter(str(path))
+    w.setPageSize(QPageSize(QPageSize.A4))
+    w.setPageOrientation(QPageLayout.Portrait)
+    w.setResolution(120)
+    w.setTitle(f"آمار روزانه {to_jalali_str(day)}")
+    doc.setPageSize(w.pageLayout().paintRectPixels(w.resolution()).size().toSizeF())
+    doc.print_(w)
+    return path
+
+
+class DailyFormPage(QWidget):
+    print_portrait = True
+    title, subtitle = "فرم آمار روزانه", "از حضور و غیاب همان روز پر می‌شود: صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران"
+
+    def __init__(self):
+        super().__init__()
+        from PySide6.QtWidgets import QTextBrowser
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 18, 24, 24)
+        bar = QHBoxLayout()
+        self.day = JalaliDateEdit()
+        self.day.changed.connect(self.refresh)
+        pdf = button("PDF برای چاپ", "file-pdf-box", "Primary")
+        pdf.clicked.connect(self.export_pdf)
+        for w in (QLabel("تاریخ:"), self.day):
+            bar.addWidget(w)
+        bar.addStretch()
+        bar.addWidget(pdf)
+        lay.addLayout(bar)
+        self.setLayoutDirection(Qt.RightToLeft)
+        self.view = QTextBrowser()
+        self.view.setLayoutDirection(Qt.RightToLeft)
+        self.view.setStyleSheet("background:white;color:black")
+        _rtl(self.view.document())
+        from PySide6.QtWidgets import QListWidget
+        side = Card()
+        side.lay.addWidget(QLabel("ناهار " + "، ".join(sorted(LUNCH_OPT_IN)) + " (فقط درخواستی)"))
+        self.lunch = QListWidget()
+        self.lunch.itemChanged.connect(self.toggle_lunch)
+        side.lay.addWidget(self.lunch)
+        side.setMaximumWidth(260)
+        row = QHBoxLayout()
+        row.addWidget(side)
+        row.addWidget(self.view, 1)
+        lay.addLayout(row, 1)
+        self.refresh()
+
+    def _data(self):
+        d = self.day.date()
+        j = jdatetime.date.fromgregorian(date=d)
+        return d, ps.attendance_month(j.year, j.month, None)[1]
+
+    def refresh(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QImage, QTextDocument
+        from app.core import config
+        try:
+            d, rows = self._data()
+        except ValueError:
+            return
+        doc = self.view.document()
+        doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl("logo"), QImage(str(config.RESOURCE_DIR / "app" / "resources" / "logo.jpg")))
+        self.view.setHtml(daily_form_html(d, rows) if any(r["marks"].get(d) for r in rows)
+                          else "<p dir='rtl' style='color:#666'>برای این روز حضور و غیابی ثبت نشده است.</p>")
+        from PySide6.QtWidgets import QListWidgetItem
+        opt_in = _opt_in_ids()
+        self.lunch.blockSignals(True)
+        self.lunch.clear()
+        for r in sorted(rows, key=lambda r: r["id"]):
+            if r["contractor_id"] in opt_in and r["marks"].get(d) == "present":
+                it = QListWidgetItem(r["name"])
+                it.setData(Qt.UserRole, r["id"])
+                it.setCheckState(Qt.Checked if d in r["lunch"] else Qt.Unchecked)
+                self.lunch.addItem(it)
+        self.lunch.blockSignals(False)
+
+    def toggle_lunch(self, it):
+        try:
+            ps.set_lunch(it.data(Qt.UserRole), self.day.date(), it.checkState() == Qt.Checked)
+        except ValueError as ex:
+            return error(self, ex)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self.refresh)  # not inside itemChanged: refresh clears the list
+
+    def export_pdf(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtWidgets import QFileDialog
+        from app.core import config
+        try:
+            d, rows = self._data()
+        except ValueError as ex:
+            return error(self, ex)
+        name = f"آمار روزانه {to_jalali_str(d).replace('/', '-')}.pdf"
+        path, _ = QFileDialog.getSaveFileName(self, "ذخیره", str(config.exports_dir() / name), "PDF (*.pdf)")
+        if not path:
+            return
+        try:
+            write_daily_form_pdf(path, d, rows)
+        except OSError as ex:
+            return error(self, f"ذخیره نشد (فایل باز است؟):\n{ex}")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))

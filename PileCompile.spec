@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_data_files
 
-datas = [('app/resources/fonts', 'app/resources/fonts'), ('migrations', 'migrations'), ('app/resources/icon.png', 'app/resources')]
+datas = [('app/resources/fonts', 'app/resources/fonts'), ('migrations', 'migrations'), ('app/resources/icon.png', 'app/resources'), ('app/resources/logo.jpg', 'app/resources')]
 datas += collect_data_files('qtawesome')
 
 

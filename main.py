@@ -74,6 +74,19 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - a failed auto backup must not block work; it is logged
         logging.getLogger("pile").exception("auto backup failed")
     from app.services import update_service
+    if config.FROZEN and not update_service.pending():  # startup check: a newer release is downloaded before opening
+        try:
+            if splash:
+                splash.showMessage("در حال بررسی به‌روزرسانی…", Qt.AlignBottom | Qt.AlignHCenter, Qt.white)
+                QApplication.processEvents()
+            r = update_service.check()
+            if r:
+                if splash:
+                    splash.showMessage(f"در حال دانلود نسخه {r['version']}…", Qt.AlignBottom | Qt.AlignHCenter, Qt.white)
+                    QApplication.processEvents()
+                update_service.download(r["url"])
+        except Exception:  # noqa: BLE001 - offline or a failed download: just open the current version
+            logging.getLogger("pile").warning("startup update check skipped", exc_info=True)
     if update_service.pending():  # a new version is waiting: install it before opening (it restarts by itself)
         try:
             update_service.install_and_restart()
@@ -86,8 +99,7 @@ def main() -> int:
     if splash:
         splash.finish(win)
     if "--screenshot" not in sys.argv:
-        QTimer.singleShot(3000, win.check_updates)
-        win.watch_updates()
+        win.watch_updates()  # startup already checked; then GitHub every hour in the background
     if "--screenshot" in sys.argv:
         i = sys.argv.index("--screenshot")
         out = sys.argv[i + 1]

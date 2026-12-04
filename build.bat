@@ -17,8 +17,9 @@ cd /d "%~dp0"
 if errorlevel 1 (echo Build failed & exit /b 1)
 rem Install: the live app and its database live in E:\app (DB sits next to the exe).
 if not exist E:\app mkdir E:\app
-rem First install copies the exe; after that it lands as PileCompile.new.exe and the app installs it by itself
-rem (within a minute if it is open, otherwise on next start).
-if not exist E:\app\PileCompile.exe (copy /y dist\PileCompile.exe E:\app\ >nul) else (copy /y dist\PileCompile.exe E:\app\PileCompile.new.exe >nul)
+rem First install copies the exe; after that it is staged as %LOCALAPPDATA%\PileCompile\PileCompile.new.exe and the
+rem app installs it by itself (within a minute if open, otherwise on next start). E:\app keeps only the exe + DB.
+if not exist "%LOCALAPPDATA%\PileCompile" mkdir "%LOCALAPPDATA%\PileCompile"
+if not exist E:\app\PileCompile.exe (copy /y dist\PileCompile.exe E:\app\ >nul) else (copy /y dist\PileCompile.exe "%LOCALAPPDATA%\PileCompile\PileCompile.new.exe" >nul)
 if errorlevel 1 (echo Copy to E:\app failed & exit /b 1)
 echo Installed to E:\app

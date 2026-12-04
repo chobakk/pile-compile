@@ -58,6 +58,7 @@ class Attendance(Base, Timestamps):
     employee_id: Mapped[int] = mapped_column(ForeignKey("employee.id"), index=True)
     status: Mapped[str] = mapped_column(String(10), default="present")
     notes: Mapped[str | None] = mapped_column(Text)
+    lunch: Mapped[bool] = mapped_column(Boolean, default=False)  # ناهار asked for (only matters for LUNCH_OPT_IN contractors)
 
 
 class Price(Base):

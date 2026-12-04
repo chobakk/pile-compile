@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.models import (Advance, Attendance, AuditLog, Contractor, DailyReport, DailyReportLine, Employee, PayrollRecord,
-                        PieceworkEntry, Price, WorkItem)
+                        PieceworkEntry, Price, WageRate, WorkItem)
 from app.services.audit_service import audit, snapshot
 from app.services.employee_service import ValidationError
 from app.utils.jalali import jalali_month_range
@@ -138,12 +138,14 @@ def attendance_month(year: int, month: int, contractor_id: int | None) -> tuple[
         if contractor_id:
             q = q.where(Employee.contractor_id == contractor_id)
         emps = list(s.scalars(q))
-        marks = defaultdict(dict)
+        marks, lunch = defaultdict(dict), defaultdict(set)
         for a in s.scalars(select(Attendance).where(Attendance.work_date.between(first, last),
                                                      Attendance.employee_id.in_([e.id for e in emps]))):
             marks[a.employee_id][a.work_date] = a.status
+            if a.lunch:
+                lunch[a.employee_id].add(a.work_date)
         rows = [{"id": e.id, "name": e.full_name, "national_id": e.national_id, "job": e.job_title,
-                 "marks": marks[e.id]} for e in emps if e.active or marks[e.id]]
+                 "contractor_id": e.contractor_id, "marks": marks[e.id], "lunch": lunch[e.id]} for e in emps if e.active or marks[e.id]]
     return days, rows
 
 
@@ -165,6 +167,17 @@ def set_attendance(employee_id: int, work_date: date, status: str | None) -> Non
             s.add(a)
             s.flush()
         audit(s, "update", "attendance", a, {"status": old}, {"status": status}, summary=f"حضور {work_date}")
+
+
+def set_lunch(employee_id: int, work_date: date, on: bool) -> None:
+    """ناهار on request (خوشرو). Needs an attendance mark that day."""
+    with session_scope() as s:
+        a = s.scalar(select(Attendance).where(Attendance.employee_id == employee_id, Attendance.work_date == work_date))
+        if not a:
+            raise ValidationError("برای این روز حضور ثبت نشده است")
+        if a.lunch != on:
+            audit(s, "update", "attendance", a, {"lunch": a.lunch}, {"lunch": on}, summary=f"ناهار {work_date}")
+            a.lunch = on
 
 
 def latest_month() -> tuple[int, int] | None:
@@ -191,8 +204,113 @@ def service_price() -> int:
     return int(settings_service.get("service_price", 10_000_000) or 0)  # rial; 10M per service in the Khoshro file
 
 
+# ------------------------------------------------------------------ payroll calculated in the app
+# Months with an imported «کارکرد» file keep the sheet's numbers (already paid). Every later month is calculated here
+# (user 1405/09/14: "do all calculations in app"), with the formula of the کارکرد files.
+PAY_INPUTS = ("contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h")
+MANUAL_CDAYS = "روز کنتراتی دستی"  # notes marker: the user typed contract days, don't recount them
+FIXED_PAY = {"1741869137": 750_000_000}  # مصطفی داودی: fixed monthly pay in every کارکرد file 1405/02–07
+
+
+def _next(y: int, m: int) -> tuple[int, int]:
+    return (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def _app_months(until: tuple[int, int]) -> list[tuple[int, int]]:
+    """Months to calculate: after the last imported payroll month, up to `until` and never past this month."""
+    import jdatetime
+    t = jdatetime.date.today()
+    until = min(until, (t.year, t.month))
+    with session_scope() as s:
+        last = s.execute(select(PayrollRecord.year, PayrollRecord.month).where(PayrollRecord.source == "import")
+                         .order_by(PayrollRecord.year.desc(), PayrollRecord.month.desc()).limit(1)).first()
+        if not last:
+            first = s.scalar(select(func.min(Attendance.work_date)))
+            if not first:
+                return []
+            j = jdatetime.date.fromgregorian(date=first)
+            last = (j.year, j.month - 1) if j.month > 1 else (j.year - 1, 12)
+    out, ym = [], _next(*last)
+    while ym <= until:
+        out.append(ym)
+        ym = _next(*ym)
+    return out
+
+
+def _calc(r: PayrollRecord, nid: str) -> None:
+    """کارکرد formula: hours = (present − contract days) × 10 − deductions + overtime; pay = hours × wage/10 + piecework."""
+    g = lambda k: getattr(r, k) or 0
+    r.final_hours = (g("attendance_days") - g("contract_days")) * 10 - g("disciplinary_h") - g("hourly_deduction_h") \
+        + g("incentive_ot_h") + g("hourly_ot_h")
+    if nid in FIXED_PAY:
+        r.final_pay = FIXED_PAY[nid]
+    else:
+        r.final_pay = round(r.final_hours * r.daily_wage / 10) + g("piecework_amount") if r.daily_wage else None
+
+
+def compute_payroll(year: int, month: int) -> None:
+    """Write (or refresh) the month's payroll rows (source «app») for محمودیان's people from attendance, piecework,
+    wages and prices. Hour adjustments and typed contract days are kept; everything else is recalculated."""
+    a, b = jalali_month_range(year, month)
+    kol = {r["national_id"]: r["total"] for r in personnel_sheets(a, b)["کل"]["rows"]}
+    with session_scope() as s:
+        if s.scalar(select(func.count()).where(PayrollRecord.year == year, PayrollRecord.month == month,
+                                               PayrollRecord.source == "import")):
+            return
+        mah = s.scalar(select(Contractor.id).where(Contractor.workshop_label == "محمودیان"))
+        present = dict(s.execute(select(Attendance.employee_id, func.count()).where(
+            Attendance.work_date.between(a, b), Attendance.status == "present").group_by(Attendance.employee_id)).all())
+        # contract days: piecework days the person is marked present (never more than present days)
+        pdays = dict(s.execute(select(PieceworkEntry.employee_id, func.count(func.distinct(PieceworkEntry.work_date)))
+                               .join(Attendance, (Attendance.employee_id == PieceworkEntry.employee_id)
+                                     & (Attendance.work_date == PieceworkEntry.work_date) & (Attendance.status == "present"))
+                               .where(PieceworkEntry.work_date.between(a, b)).group_by(PieceworkEntry.employee_id)).all())
+        pdays |= {k: 0 for k in s.scalars(select(PieceworkEntry.employee_id).where(
+            PieceworkEntry.work_date.between(a, b))) if k not in pdays}  # piecework only: still on the payroll
+        have = {r.employee_id: r for r in s.scalars(select(PayrollRecord).where(
+            PayrollRecord.year == year, PayrollRecord.month == month))}
+        ids = (set(present) | set(pdays) | set(have))
+        for e in s.scalars(select(Employee).where(Employee.id.in_(ids), Employee.contractor_id == mah)):
+            r = have.get(e.id) or PayrollRecord(employee_id=e.id, year=year, month=month, source="app")
+            if r.id is None:
+                s.add(r)
+            r.daily_wage = s.scalar(select(WageRate.daily_wage).where(
+                WageRate.employee_id == e.id, WageRate.effective_from <= b,
+                (WageRate.effective_to.is_(None)) | (WageRate.effective_to >= a)).order_by(WageRate.effective_from.desc()))
+            r.attendance_days = present.get(e.id, 0)
+            if r.notes != MANUAL_CDAYS:
+                r.contract_days = pdays.get(e.id, 0)
+            r.piecework_amount = kol.get(e.national_id, 0)
+            _calc(r, e.national_id)
+
+
+def ensure_payroll(until: tuple[int, int]) -> None:
+    for ym in _app_months(until):
+        compute_payroll(*ym)
+
+
+def set_payroll_input(employee_id: int, year: int, month: int, key: str, value: float | None) -> None:
+    """A typed hour adjustment or contract days on a calculated month. Empty contract days = count them again."""
+    if key not in PAY_INPUTS:
+        raise ValidationError("این ستون قابل ویرایش نیست")
+    if value is not None and value < 0:
+        raise ValidationError("مقدار منفی مجاز نیست")
+    with session_scope() as s:
+        r = s.scalar(select(PayrollRecord).where(PayrollRecord.employee_id == employee_id, PayrollRecord.year == year,
+                                                 PayrollRecord.month == month))
+        if not r or r.source == "import":
+            raise ValidationError("حقوق این ماه از فایل «کارکرد» وارد شده و پرداخت شده است؛ قابل ویرایش نیست")
+        old = getattr(r, key)
+        setattr(r, key, value or 0)
+        if key == "contract_days":
+            r.notes = MANUAL_CDAYS if value is not None else None
+        audit(s, "update", "payroll", r, {key: old}, {key: value}, summary=f"کارکرد {year}/{month:02d}")
+    compute_payroll(year, month)
+
+
 def payroll_month(year: int, month: int) -> list[dict]:
     """Payroll history plus the month's advances (مساعده from مالی), which are deducted from the pay (user rule)."""
+    ensure_payroll((year, month))
     adv = advance_totals(*jalali_month_range(year, month))
     debt = carried_debt(year, month)
     with session_scope() as s:
@@ -203,11 +321,16 @@ def payroll_month(year: int, month: int) -> list[dict]:
             a = adv.get(e.id, 0) or (p.advance or 0)
             d = debt.get(e.id, 0)
             net = (p.final_pay or 0) - a - d
-            out.append({"name": e.full_name, "national_id": e.national_id, "job": e.job_title, **{
+            row = {"employee_id": e.id, "name": e.full_name, "national_id": e.national_id, "job": e.job_title, **{
                 k: getattr(p, k) for k in ("daily_wage", "attendance_days", "contract_days", "disciplinary_h",
                                            "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "final_hours",
                                            "piecework_amount", "final_pay", "source")},
-                "advance": a, "debt": d, "net_pay": net, "_color": "bad" if net < 0 else None})
+                "advance": a, "debt": d, "net_pay": net, "_color": "bad" if net < 0 else None}
+            if p.source == "app" and p.final_pay is None:
+                row.update(_color="warn", _tip="مزد روزانه این نفر ثبت نشده؛ حقوق حساب نشد (از صفحه مزد وارد کنید)")
+            elif p.notes == MANUAL_CDAYS:
+                row["_tip"] = "روز کنتراتی دستی وارد شده؛ برای شمارش خودکار خانه را خالی کنید"
+            out.append(row)
         return out
 
 
@@ -215,6 +338,7 @@ def carried_debt(year: int, month: int) -> dict[int, int]:
     """Debt each person brings into (year, month): a negative net pay (advances > pay) moves to the next month
     (user rule "yes carry"); a positive net is paid out and carries nothing."""
     import jdatetime
+    ensure_payroll((year, month - 1) if month > 1 else (year - 1, 12))
     start = jalali_month_range(year, month)[0]
     per = {}  # (employee_id, (y, m)) -> pay minus advances
     with session_scope() as s:
@@ -335,6 +459,7 @@ def save_advance(paid_on: date, employee_id: int, amount: int, account: str | No
 
 
 def payroll_months() -> list[tuple[int, int]]:
+    ensure_payroll((9999, 12))
     with session_scope() as s:
         return list(s.execute(select(PayrollRecord.year, PayrollRecord.month).distinct()
                               .order_by(PayrollRecord.year.desc(), PayrollRecord.month.desc())))
@@ -516,6 +641,23 @@ def _value(tab, item: WorkItem, d: date, qty) -> int | None:
 PERSON_SHEETS = [("برش", "rebar_cut"), ("خاموت", "stirrup"), ("فول جوش", "box_weld"), ("مونتاژ", "box_assembly")]
 
 
+def _share_cut(entries: list[tuple]) -> list[tuple]:
+    """برش is crew work, for pay only: on a day, each item's quantity is summed over everyone who cut that day and
+    split evenly between them. entries: (item, employee, date, qty, notes) -> (..., pay_qty); qty stays as entered.
+    Other groups pay what was entered."""
+    out, tot, own, crew = [], defaultdict(float), {}, defaultdict(dict)
+    for w, e, d, qty, notes in entries:
+        if w.group != "rebar_cut":
+            out.append((w, e, d, qty, notes, qty))
+            continue
+        tot[(d, w)] += qty or 0
+        own[(d, w, e.id)] = (qty, notes)
+        crew[d][e.id] = e
+    for (d, w), t in tot.items():
+        out += [(w, e, d, *own.get((d, w, e.id), (0, None)), t / len(crew[d])) for e in crew[d].values()]
+    return sorted(out, key=lambda x: (x[2], x[1].last_name or ""))
+
+
 def personnel_sheets(start: date, end: date) -> dict:
     """Like «آمار روزانه پرسنل <ماه>.xlsx»: per sheet one row per person per day, quantity and money per item, total;
     plus «کل»: each person's month total per sheet."""
@@ -526,23 +668,23 @@ def personnel_sheets(start: date, end: date) -> dict:
              .order_by(PieceworkEntry.work_date, Employee.last_name))
         rows = defaultdict(dict)  # (group, emp, date) -> row
         kol = {}
-        for p, e in s.execute(q):
-            w = items.get(p.work_item_id)
-            if not w:
-                continue
-            r = rows[(w.group, e.id, p.work_date)]
+        entries = [(items[p.work_item_id], e, p.work_date, p.quantity, p.notes)
+                   for p, e in s.execute(q) if p.work_item_id in items]
+        for w, e, d, qty, notes, pay_qty in _share_cut(entries):
+            r = rows[(w.group, e.id, d)]
             if not r:
-                r.update(name=e.full_name, national_id=e.national_id, date=p.work_date, employee_id=e.id, total=0,
+                r.update(name=e.full_name, national_id=e.national_id, date=d, employee_id=e.id, total=0,
                          _avatar=e.full_name, notes=None)
-            money = _value(tab, w, p.work_date, p.quantity)
-            r[f"q_{w.code}"] = (r.get(f"q_{w.code}") or 0) + (p.quantity or 0)
+            money = _value(tab, w, d, pay_qty)
+            if qty:  # a crew member who didn't enter this item keeps a blank cell
+                r[f"q_{w.code}"] = (r.get(f"q_{w.code}") or 0) + qty
             r[f"m_{w.code}"] = (r.get(f"m_{w.code}") or 0) + (money or 0)
             r["total"] += money or 0
-            r["notes"] = r["notes"] or p.notes
+            r["notes"] = r["notes"] or notes
             k = kol.setdefault(e.id, {"name": e.full_name, "national_id": e.national_id, "total": 0, "_avatar": e.full_name,
                                       **{g: 0 for _, g in PERSON_SHEETS}})
             k[w.group] += money or 0
-            k[f"q_{w.group}"] = k.get(f"q_{w.group}", 0) + (p.quantity or 0)
+            k[f"q_{w.group}"] = k.get(f"q_{w.group}", 0) + (qty or 0)
             k["total"] += money or 0
     sheets = {title: {"items": [w for w in sorted(items.values(), key=lambda w: w.sort) if w.group == g],
                       "rows": [r for (gg, _, _), r in rows.items() if gg == g]} for title, g in PERSON_SHEETS}
@@ -667,6 +809,7 @@ def pay_day(start: tuple[int, int], end: tuple[int, int]) -> tuple[list[tuple[in
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     if not months:
         return [], []
+    ensure_payroll(months[-1])
     debt = carried_debt(*months[0])
     adv = advance_totals(jalali_month_range(*months[0])[0], jalali_month_range(*months[-1])[1])
     with session_scope() as s:

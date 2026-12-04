@@ -170,7 +170,7 @@ class SettingsPage(QWidget):
         a = Card("محل اطلاعات (قابل حمل)", "folder")
         info = QLabel(fa(f"فایل دیتابیس: {config.db_path()}<br>پوشه پشتیبان‌ها: {config.backups_dir()}<br>"
                          f"پوشه گزارش خطا: {config.logs_dir()}<br>پوشه خروجی اکسل: {config.exports_dir()}<br><br>"
-                         "برای انتقال کامل برنامه، کل پوشه برنامه (فایل exe و pile-compile.db کنار آن) را کپی کنید."))
+                         "پوشه برنامه فقط PileCompile.exe و pile-compile.db دارد؛ برای انتقال همین دو فایل را کپی کنید."))
         info.setWordWrap(True)
         info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         a.lay.addWidget(info)

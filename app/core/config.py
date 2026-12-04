@@ -16,7 +16,7 @@ LOGO = RESOURCE_DIR / "app" / "resources" / "logo.jpg"  # Ehdas logo, packed int
 
 
 def data_dir() -> Path:
-    """Folder holding the live DB, backups, logs and exports. PILE_COMPILE_HOME overrides (tests)."""
+    """Folder holding the live DB (beside the exe). PILE_COMPILE_HOME overrides (tests)."""
     if os.environ.get("PILE_COMPILE_HOME"):
         return Path(os.environ["PILE_COMPILE_HOME"])
     if FROZEN:
@@ -28,21 +28,30 @@ def db_path() -> Path:
     return data_dir() / DB_FILENAME
 
 
+def work_dir() -> Path:
+    """Backups, logs and staged updates: kept out of the exe folder (which holds only the exe and the DB)."""
+    if FROZEN and not os.environ.get("PILE_COMPILE_HOME"):
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PileCompile"
+    return data_dir()
+
+
 def backups_dir() -> Path:
-    return data_dir() / "backups"
+    return work_dir() / "backups"
 
 
 def logs_dir() -> Path:
-    return data_dir() / "logs"
+    return work_dir() / "logs"
 
 
 def exports_dir() -> Path:
-    return data_dir() / "exports"
+    """Default folder offered in save dialogs; never created by the app."""
+    docs = Path.home() / "Documents"
+    return docs if docs.is_dir() else Path.home()
 
 
 def ensure_dirs() -> None:
     """Create data folders and prove the folder is writable. Raises PermissionError with a Persian message."""
-    for d in (data_dir(), backups_dir(), logs_dir(), exports_dir()):
+    for d in (data_dir(), backups_dir(), logs_dir()):
         d.mkdir(parents=True, exist_ok=True)
     probe = data_dir() / ".write-test"
     try:

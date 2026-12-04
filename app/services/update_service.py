@@ -1,4 +1,4 @@
-"""Automatic updates. A new version is a «PileCompile.new.exe» beside the exe: downloaded from GitHub Releases
+"""Automatic updates. A new version is a «PileCompile.new.exe» in config.work_dir(): downloaded from GitHub Releases
 (latest tag compared with APP_VERSION) or dropped there by build.bat. It is swapped in by a small batch file once
 this process exits, and the app restarts. The DB beside the exe is never touched (it is backed up first)."""
 import json
@@ -37,11 +37,15 @@ def _exe() -> Path:
     return Path(sys.executable).resolve()
 
 
+def _staged(suffix: str) -> Path:
+    return config.work_dir() / (_exe().stem + suffix)
+
+
 def pending() -> Path | None:
     """A downloaded or locally built new exe waiting to be installed (frozen app only)."""
     if not config.FROZEN:
         return None
-    new = _exe().with_name(_exe().stem + ".new.exe")
+    new = _staged(".new.exe")
     return new if new.exists() and new.stat().st_size >= 1_000_000 else None
 
 
@@ -50,15 +54,16 @@ def download(url: str) -> None:
     if not config.FROZEN:
         raise RuntimeError("به‌روزرسانی فقط در نسخه exe کار می‌کند")
     exe = _exe()
-    part = exe.with_name(exe.stem + ".download")
+    part = _staged(".download")
+    part.parent.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "PileCompile-updater"}),
                                 timeout=30) as r, open(part, "wb") as f:
         while chunk := r.read(256 * 1024):
             f.write(chunk)
     if part.stat().st_size < 1_000_000:  # a broken/HTML download must never replace the working exe
-        part.replace(exe.with_name(exe.stem + ".bad-download"))
+        part.replace(_staged(".bad-download"))
         raise RuntimeError("فایل دانلود شده ناقص است")
-    part.replace(exe.with_name(exe.stem + ".new.exe"))
+    part.replace(_staged(".new.exe"))
 
 
 def install_and_restart() -> None:
@@ -69,14 +74,15 @@ def install_and_restart() -> None:
     exe = _exe()
     from app.services import backup_service
     backup_service.create_backup(kind="pre_update")
-    old = exe.with_name(exe.stem + ".old.exe")
-    bat = exe.with_name("_update.bat")
-    # wait for this exe to unlock, keep the previous exe as .old.exe (rollback), start the new one
+    old = _staged(".old.exe")
+    bat = _staged("-update.bat")
+    # wait for this exe to unlock, keep the previous exe as .old.exe in work_dir (rollback), start the new one,
+    # then the batch file deletes itself: the exe folder keeps only the exe and the DB
     bat.write_text(f'@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n'
                    f'move /y "{exe}" "{old}" >nul 2>&1 || goto wait\r\n'
-                   f'move /y "{new}" "{exe}" >nul\r\nstart "" "{exe}"\r\n', encoding="utf-8", newline="")
+                   f'move /y "{new}" "{exe}" >nul\r\nstart "" "{exe}"\r\n(goto) 2>nul & del "%~f0"\r\n', encoding="utf-8", newline="")
     # the new exe must not inherit this one-file exe's unpack folder (deleted when we exit → "Failed to load Python DLL")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                     cwd=str(exe.parent), close_fds=True, env=env)
+                     cwd=str(bat.parent), close_fds=True, env=env)

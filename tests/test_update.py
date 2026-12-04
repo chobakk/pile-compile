@@ -21,10 +21,23 @@ def test_waiting_new_exe_is_found_only_when_whole(monkeypatch, tmp_path):
     from app.core import config
     from app.services import update_service as us
     monkeypatch.setattr(config, "FROZEN", True)
-    monkeypatch.setattr(us.sys, "executable", str(tmp_path / "PileCompile.exe"))
+    monkeypatch.setenv("PILE_COMPILE_HOME", str(tmp_path))  # work_dir(), where updates are staged
+    monkeypatch.setattr(us.sys, "executable", str(tmp_path / "app" / "PileCompile.exe"))
     assert us.pending() is None
-    new = tmp_path / "PileCompile.new.exe"
+    new = tmp_path / "PileCompile.new.exe"  # work_dir() == PILE_COMPILE_HOME in tests
     new.write_bytes(b"x" * 10)  # partial / broken: never installed
     assert us.pending() is None
     new.write_bytes(b"x" * 1_000_000)
     assert us.pending() == new
+
+
+def test_frozen_app_folder_holds_only_exe_and_db(monkeypatch, tmp_path):
+    from app.core import config
+    monkeypatch.setattr(config, "FROZEN", True)
+    monkeypatch.delenv("PILE_COMPILE_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(config.sys, "executable", str(tmp_path / "app" / "PileCompile.exe"))
+    app = tmp_path / "app"
+    assert config.db_path().parent == app
+    for d in (config.backups_dir(), config.logs_dir(), config.work_dir()):
+        assert app not in d.parents and d != app

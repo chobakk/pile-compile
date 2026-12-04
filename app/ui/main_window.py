@@ -14,7 +14,7 @@ from app.utils.jalali import today_jalali_long
 
 
 def _pages():
-    from app.ui.pages.attendance import AdvancesPage, AttendancePage, PayDayPage, PayrollPage
+    from app.ui.pages.attendance import AdvancesPage, AttendancePage, DailyFormPage, PayDayPage, PayrollPage
     from app.ui.pages.checks import ChecksPage
     from app.ui.pages.dashboard import DashboardPage
     from app.ui.pages.employees import ContractorsPage, EmployeesPage
@@ -28,6 +28,7 @@ def _pages():
             ("chart-timeline-variant", "#F43F5E", ProjectControlPage),
             "تولید و نیرو",
             ("pillar", "#F97316", ProductionPage), ("calendar-check", "#22C55E", AttendancePage),
+            ("file-document-outline", "#60A5FA", DailyFormPage),
             ("hammer-wrench", "#38BDF8", PieceworkPage), ("account-hard-hat", "#A78BFA", EmployeesPage),
             ("domain", "#2DD4BF", ContractorsPage),
             "مالی",
@@ -191,13 +192,13 @@ class MainWindow(QMainWindow):
 
     def watch_updates(self):
         """Auto update: every minute, check for a waiting new exe (downloaded or built locally) and install it,
-        but never while a dialog is open (that could be unsaved input). Every 3 hours, check GitHub."""
+        but never while a dialog is open (that could be unsaved input). Every hour, check GitHub."""
         self._update_ticks = 0
 
         def tick():
             from app.services import update_service
             self._update_ticks += 1
-            if self._update_ticks % 180 == 0:
+            if self._update_ticks % 60 == 0:
                 self.check_updates()
             if not update_service.pending() or QApplication.activeModalWidget():
                 return

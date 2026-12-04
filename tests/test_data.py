@@ -266,3 +266,34 @@ def test_project_day_counts_only_days_with_piles(db):
     m = r["machines"][0]
     pj.save_day(date(2026, 10, 3), machine_id=m["id"], active=0)
     assert pj.day_report(date(2026, 10, 9))["machines"][0]["active"] == 0  # carries forward to later days
+
+
+def test_payroll_calculated_in_app_after_last_import(db):
+    from app.core.database import session_scope
+    from app.models import Contractor, PayrollRecord, WageRate, WorkItem
+    from app.services import production_service as ps
+    from app.utils.jalali import jalali_month_range
+    from sqlalchemy import select
+    eid = _emp().id
+    a, _ = jalali_month_range(1405, 8)
+    with session_scope() as s:
+        from app.models import Employee
+        s.get(Employee, eid).contractor_id = s.scalar(select(Contractor.id).where(Contractor.workshop_label == "محمودیان"))
+        s.add(PayrollRecord(employee_id=eid, year=1405, month=7, final_pay=1, daily_wage=1))  # imported (paid) month
+        s.add(WageRate(employee_id=eid, daily_wage=20_000_000, effective_from=jalali_month_range(1405, 2)[0]))
+        stir = s.scalar(select(WorkItem.id).where(WorkItem.code == "stirrup_8"))
+    ps.set_price(stir, 15_000, jalali_month_range(1405, 1)[0])
+    for i in range(5):
+        ps.set_attendance(eid, date.fromordinal(a.toordinal() + i), "present")
+    ps.save_piecework(a, eid, {stir: 100})  # 1 contract day, 1,500,000 rial
+    r = next(r for r in ps.payroll_month(1405, 8) if r["employee_id"] == eid)
+    assert (r["attendance_days"], r["contract_days"], r["final_hours"]) == (5, 1, 40)
+    assert r["final_pay"] == 40 * 2_000_000 + 1_500_000 and r["source"] == "app"
+    ps.set_payroll_input(eid, 1405, 8, "incentive_ot_h", 5)
+    ps.set_payroll_input(eid, 1405, 8, "contract_days", 0)  # typed: kept, not recounted
+    r = next(r for r in ps.payroll_month(1405, 8) if r["employee_id"] == eid)
+    assert r["final_hours"] == 55 and r["final_pay"] == 55 * 2_000_000 + 1_500_000
+    assert next(r for r in ps.payroll_month(1405, 7) if r["employee_id"] == eid)["final_pay"] == 1  # import untouched
+    import pytest
+    with pytest.raises(ValueError):
+        ps.set_payroll_input(eid, 1405, 7, "incentive_ot_h", 5)

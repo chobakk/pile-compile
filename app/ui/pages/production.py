@@ -182,7 +182,6 @@ class ProductionPage(QWidget):
                 cols.append(Col("transport", "تعداد سرویس", "num", True, edit=True))
             main = [w for w in items if w.group in ("basket", "concrete")]
             cols += _sheet_cols(main, edit=True)
-            cols += [Col(f"q_{w.code}", w.title, "num", True, edit=True) for w in items if w.group == "concrete_op"]
             cols.append(Col("notes", "توضیحات", edit=True))
             tbl = DataTable(cols, title.split(" –")[0], ("clipboard-text-off", "گزارشی در این ماه نیست",
                                                        "«گزارش جدید» بزنید یا از اکسل وارد کنید"))

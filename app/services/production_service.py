@@ -12,7 +12,7 @@ from app.services.audit_service import audit, snapshot
 from app.services.employee_service import ValidationError
 from app.utils.jalali import jalali_month_range
 
-DAILY_GROUPS = {"basket": ["basket", "consumption"], "concrete": ["concrete", "concrete_op", "consumption"]}
+DAILY_GROUPS = {"basket": ["basket", "consumption"], "concrete": ["concrete", "consumption"]}
 
 
 def work_items(groups: list[str] | None = None, per_person: bool | None = None) -> list[WorkItem]:
@@ -554,7 +554,7 @@ def contractor_sheet(start: date, end: date, kind: str) -> tuple[list[WorkItem],
     """Like «امار کلی پیمانکاری <ماه>.xlsx» «سبد بافی» / «بتن ریزی»: per day count and money per part/length,
     services (basket only) and the day's total."""
     tab = _price_table()
-    groups = {"basket": ["basket"], "concrete": ["concrete", "concrete_op"]}[kind]
+    groups = {"basket": ["basket"], "concrete": ["concrete"]}[kind]
     with session_scope() as s:
         items = list(s.scalars(select(WorkItem).where(WorkItem.group.in_(groups), WorkItem.active.is_(True))
                                .order_by(WorkItem.sort)))
@@ -585,7 +585,7 @@ def contractor_pay(start: date, end: date, kind: str) -> list[dict]:
     """کارکرد پیمانکار: what was done in the period, at which price, and how much it comes to.
     One row per item and price (a price change mid-month gives two rows); services (basket only) last."""
     tab = _price_table()
-    groups = {"basket": ["basket"], "concrete": ["concrete", "concrete_op"]}[kind]
+    groups = {"basket": ["basket"], "concrete": ["concrete"]}[kind]
     acc = {}
     with session_scope() as s:
         cids = [c.id for c in s.scalars(select(Contractor)) if contractor_kind(c) == kind]
@@ -630,7 +630,6 @@ def contractor_summary(kind: str, year: int, upto: int) -> tuple[list[tuple[int,
     if not months:
         return [], []
     main = [w for w in items if w.group in ("basket", "concrete")]
-    ops = [w for w in items if w.group == "concrete_op"]
 
     def row(label, f, money=False):
         r = {"label": label, **{f"m{i}": f(rows) for i, rows in enumerate(sheets)}}
@@ -648,15 +647,11 @@ def contractor_summary(kind: str, year: int, upto: int) -> tuple[list[tuple[int,
     out = [row(f"پارت {w.code.split('_')[1][1]} – {w.code.split('_')[2]} متری", qsum(w.code)) for w in main]
     out.append(row("متراژ کل (متر)", lambda rows: sum((r.get(f"q_{w.code}") or 0) * int(w.code.rsplit("_", 1)[1])
                                                      for r in rows for w in main)))
-    out += [r for r in (row(w.title, qsum(w.code)) for w in ops) if r["total"]]
     out.append(row("نفر روز", lambda rows: sum(r.get("headcount") or 0 for r in rows)))
     if kind == "basket":
         out.append(row("تعداد سرویس", lambda rows: sum(r.get("transport") or 0 for r in rows)))
     for length in sorted({w.code.rsplit("_", 1)[1] for w in main}):
         out.append(row(f"مبلغ {length} متری", msum([w.code for w in main if w.code.endswith(f"_{length}")]), True))
-    op_money = row("مبلغ عملیات", msum([w.code for w in ops]), True)
-    if op_money["total"]:
-        out.append(op_money)
     if kind == "basket":
         out.append(row("هزینه سرویس", lambda rows: sum(r.get("service_cost") or 0 for r in rows), True))
     out.append(row("جمع کل (ریال)", lambda rows: sum(r["total"] for r in rows), True))

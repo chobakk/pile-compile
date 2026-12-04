@@ -18,7 +18,7 @@ DATE_FIELDS = [("birth_date", "تاریخ تولد"), ("hire_date", "تاریخ 
 
 
 class EmployeeDialog(QDialog):
-    def __init__(self, parent, emp=None):
+    def __init__(self, parent, emp=None, contractor_id=None):
         super().__init__(parent)
         self.emp = emp
         self.setWindowTitle("ویرایش پرسنل" if emp else "پرسنل جدید")
@@ -41,7 +41,7 @@ class EmployeeDialog(QDialog):
         r += 2
         self.contractor = combo([(f"{c.name} ({c.workshop_label})" if c.workshop_label and c.workshop_label != c.name
                                   else c.name, c.id) for c in es.contractor_choices_for_employee()], "—")
-        set_combo(self.contractor, emp.contractor_id if emp else None)
+        set_combo(self.contractor, emp.contractor_id if emp else contractor_id)
         self.children = QSpinBox()
         self.children.setRange(0, 20)
         self.children.setValue((emp.children or 0) if emp else 0)

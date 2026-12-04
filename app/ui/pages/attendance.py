@@ -30,6 +30,9 @@ class AttendancePage(QWidget):
         legend = QLabel("   ".join(f"<span style='color:{theme.colors()[c]}'>■</span> {t}" for t, c in
                                    [("حاضر", "good"), ("غایب", "bad"), ("مرخصی", "warn"), ("مأموریت", "info")]))
         bar.addWidget(legend)
+        add = button("افزودن نفر", "account-plus", "Primary")
+        add.clicked.connect(self.add_person)
+        bar.addWidget(add)
         for text, ic, fn in (("PDF", "file-pdf-box", self.export_pdf), ("خروجی اکسل", "microsoft-excel", self.export_xlsx)):
             b = button(text, ic)
             b.clicked.connect(fn)
@@ -72,6 +75,13 @@ class AttendancePage(QWidget):
         g.setColumnWidth(len(self.days) + 2, 80)
         present = sum(1 for row in self.rows for v in row["marks"].values() if v == "present")
         self.summary.setText(fa(f"{len(self.rows)} نفر   ·   {present} نفر-روز حضور در این ماه"))
+
+    def add_person(self):
+        """New person straight into the list (under the chosen contractor); saved in the personnel bank too."""
+        from app.ui.pages.employees import EmployeeDialog
+        if EmployeeDialog(self, contractor_id=self.contractor.currentData()).exec():
+            self.refresh()
+            toast(self, "نفر جدید به لیست اضافه شد ✓")
 
     def _export_path(self, ext):
         from pathlib import Path

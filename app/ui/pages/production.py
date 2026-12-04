@@ -1,5 +1,5 @@
 """تولید پیمانکاری (سبد بافی خوشرو / بتن ریزی دورقی) و تولید پرسنل؛ شکل جدول‌ها مثل فایل‌های اکسل شرکت."""
-from datetime import date
+from datetime import date, timedelta
 
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
@@ -8,7 +8,7 @@ from app.services import employee_service as es
 from app.services import production_service as ps
 from app.ui import theme
 from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, MonthPicker, button, combo, error, set_combo, toast)
-from app.utils.jalali import jalali_month_range
+from app.utils.jalali import en_digits, jalali_month_range
 
 GROUP_TITLES = {"basket": "سبدبافی (عدد)", "concrete": "بتن‌ریزی (عدد شمع)", "concrete_op": "عملیات",
                 "consumption": "مصرف مصالح", "rebar_cut": "برش میلگرد (بندل)", "stirrup": "خاموت", "box_weld": "فول جوش باکس",
@@ -52,10 +52,10 @@ def _item_boxes(items, values: dict) -> tuple[QHBoxLayout, dict]:
 
 
 class ReportDialog(QDialog):
-    def __init__(self, parent, report_id=None, contractor_id=None):
+    def __init__(self, parent, report_id=None, contractor_id=None, day=None):
         super().__init__(parent)
         self.report_id = report_id
-        rep = ps.get_report(report_id) if report_id else {"lines": {}, "contractor_id": contractor_id}
+        rep = ps.get_report(report_id) if report_id else {"lines": {}, "contractor_id": contractor_id, "date": day}
         self.setWindowTitle("گزارش روزانه پیمانکار")
         self.setMinimumWidth(900)
         lay = QVBoxLayout(self)
@@ -139,13 +139,13 @@ def _short(w) -> str:
     return {"tip": "نوک", "mid": "میانی", "hammer": "چکش‌خور"}.get(parts[-1]) or         w.title.replace("برش ", "").replace("مونتاژ باکس ", "").replace("فول جوش باکس ", "")
 
 
-def _sheet_cols(items):
+def _sheet_cols(items, edit=False):
     """Counts only: money is shown in «کارکرد و حقوق»."""
-    return [Col(f"q_{w.code}", _short(w), "num", True) for w in items]
+    return [Col(f"q_{w.code}", _short(w), "num", True, edit=edit) for w in items]
 
 
 class ProductionPage(QWidget):
-    title, subtitle = "تولید پیمانکاری", "سبد بافی (خوشرو) و بتن ریزی (دورقی)، تعداد هر روز؛ مبلغ در «کارکرد و حقوق»"
+    title, subtitle = "تولید پیمانکاری", "روی هر خانه کلیک کنید و عدد را بنویسید؛ خودکار ذخیره می‌شود · مبلغ در «کارکرد و حقوق»"
 
     def __init__(self):
         super().__init__()
@@ -160,19 +160,22 @@ class ProductionPage(QWidget):
         bar.addWidget(add)
         lay.addLayout(bar)
         self.tabs = QTabWidget()
-        self.tables = {}
+        self.tables, self.item_ids, self.cids = {}, {}, {}
         for kind, title, icon_name in (("basket", "سبد بافی – خوشرو", "basket"), ("concrete", "بتن ریزی – دورقی", "pillar")):
             items, _ = ps.contractor_sheet(date.today(), date.today(), kind)
-            cols = [Col("date", "تاریخ", "date"), Col("headcount", "تعداد نفر", "num", True)]
+            self.item_ids.update({w.code: w.id for w in items})
+            self.cids[kind] = next((c.id for c in es.contractors() if ps.contractor_kind(c) == kind), None)
+            cols = [Col("date", "تاریخ", "date"), Col("headcount", "تعداد نفر", "num", True, edit=True)]
             if kind == "basket":
-                cols.append(Col("transport", "تعداد سرویس", "num", True))
+                cols.append(Col("transport", "تعداد سرویس", "num", True, edit=True))
             main = [w for w in items if w.group in ("basket", "concrete")]
-            cols += _sheet_cols(main)
-            cols += [Col(f"q_{w.code}", w.title, "num", True) for w in items if w.group == "concrete_op"]
-            cols.append(Col("notes", "توضیحات"))
+            cols += _sheet_cols(main, edit=True)
+            cols += [Col(f"q_{w.code}", w.title, "num", True, edit=True) for w in items if w.group == "concrete_op"]
+            cols.append(Col("notes", "توضیحات", edit=True))
             tbl = DataTable(cols, title.split(" –")[0], ("clipboard-text-off", "گزارشی در این ماه نیست",
                                                        "«گزارش جدید» بزنید یا از اکسل وارد کنید"))
             tbl.activated.connect(self.open)
+            tbl.editable(lambda row, key, text, kind=kind: self.save_cell(kind, row, key, text))
             self.tables[kind] = tbl
             self.tabs.addTab(tbl, theme.icon(icon_name), title)
         card = Card()
@@ -186,12 +189,45 @@ class ProductionPage(QWidget):
     def refresh(self):
         start, end = jalali_month_range(*self.month.value())
         for kind, tbl in self.tables.items():
-            tbl.set_rows(ps.contractor_sheet(start, end, kind)[1])
+            have = {r["date"]: r for r in ps.contractor_sheet(start, end, kind)[1]}
+            # every day of the month gets a row, so a new day is entered by just typing into it
+            tbl.set_rows([have.get(start + timedelta(i)) or {"id": None, "date": start + timedelta(i),
+                                                             "contractor_id": self.cids[kind]}
+                          for i in range((end - start).days + 1)])
+
+    def save_cell(self, kind, row, key, text) -> dict:
+        """One typed cell → the day's report (created on first entry). Returns the fields to show on the row."""
+        if not self.cids[kind]:
+            raise ValueError("پیمانکار این بخش تعریف نشده")
+        rep = ps.get_report(row["id"]) if row.get("id") else {"date": row["date"], "contractor_id": self.cids[kind],
+                                                               "lines": {}}
+        text = en_digits(text.strip()).replace(",", "").replace("٬", "")
+        if key == "notes":
+            val = text or None
+        else:
+            try:
+                val = float(text) if text else 0
+            except ValueError:
+                raise ValueError("فقط عدد وارد کنید") from None
+            if val < 0:
+                raise ValueError("مقدار منفی مجاز نیست")
+            val = int(val) if val == int(val) else val
+        if not val and not row.get("id"):
+            return {}  # clearing a cell of a day with no report: nothing to save
+        out = {key: val or None}
+        if key.startswith("q_"):
+            rep["lines"][self.item_ids[key[2:]]] = val
+        else:
+            rep[key] = val
+        if key == "headcount" and kind == "basket":  # services follow headcount (⌈نفر ÷ ۵⌉), still editable
+            rep["transport"] = out["transport"] = ps.services_for(val) or None
+        out["id"] = ps.save_report(rep, row.get("id"))
+        return out
 
     def open(self, row):
-        cid = row["contractor_id"] if row else next((c.id for c in es.contractors() if ps.contractor_kind(c) == (
-            "basket" if self.tabs.currentIndex() == 0 else "concrete")), None)
-        if ReportDialog(self, row["id"] if row else None, cid).exec():
+        kind = "basket" if self.tabs.currentIndex() == 0 else "concrete"
+        cid = row["contractor_id"] if row else self.cids[kind]
+        if ReportDialog(self, row["id"] if row else None, cid, row["date"] if row else None).exec():
             self.refresh()
             toast(self, "گزارش ذخیره شد ✓")
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import jdatetime
 from PySide6.QtGui import QColor
 from PySide6.QtCore import (QAbstractTableModel, QEasingCurve, QVariantAnimation, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal)
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QStackedLayout, QTableView, QVBoxLayout, QWidget)
 
 from app.core import config
@@ -140,14 +140,16 @@ class EmptyState(QWidget):
 class Col:
     """kind: text | date | datetime | num | money | nid (text kept with leading zeros) | bool"""
 
-    def __init__(self, key: str, title: str, kind: str = "text", total: bool = False, width: int | None = None):
-        self.key, self.title, self.kind, self.total, self.width = key, title, kind, total, width
+    def __init__(self, key: str, title: str, kind: str = "text", total: bool = False, width: int | None = None,
+                 edit: bool = False):
+        self.key, self.title, self.kind, self.total, self.width, self.edit = key, title, kind, total, width, edit
 
 
 class DictModel(QAbstractTableModel):
     def __init__(self, cols: list[Col]):
         super().__init__()
         self.cols, self.rows = cols, []
+        self.on_edit = None  # (row, key, typed text) -> fields to update on the row; raises ValueError to refuse
 
     def set_rows(self, rows: list[dict]):
         self.beginResetModel()
@@ -180,11 +182,32 @@ class DictModel(QAbstractTableModel):
             return fa(v)
         return str(v)
 
+    def flags(self, index):
+        f = super().flags(index)
+        return f | Qt.ItemIsEditable if self.on_edit and self.cols[index.column()].edit else f
+
+    def setData(self, index, value, role=Qt.EditRole):
+        """Typed into a cell: the page saves it, then only this row is updated (cursor and scroll stay put)."""
+        if role != Qt.EditRole or not self.on_edit:
+            return False
+        row, c = self.rows[index.row()], self.cols[index.column()]
+        if str(value).strip() == str(row.get(c.key) if row.get(c.key) is not None else ""):
+            return False
+        try:
+            row.update(self.on_edit(row, c.key, str(value)) or {})
+        except ValueError as e:
+            error(QApplication.activeWindow(), e)
+            return False
+        self.dataChanged.emit(self.index(index.row(), 0), self.index(index.row(), len(self.cols) - 1))
+        return True
+
     def data(self, index, role=Qt.DisplayRole):
         row, c = self.rows[index.row()], self.cols[index.column()]
         v = row.get(c.key)
         if role == Qt.DisplayRole:
             return self.display(c, v)
+        if role == Qt.EditRole:
+            return "" if v is None else (int(v) if isinstance(v, float) and v == int(v) else v)
         if role == Qt.UserRole:  # sort / filter key
             return v if isinstance(v, (int, float)) else (v.isoformat() if hasattr(v, "isoformat") else str(v or ""))
         if role == Qt.TextAlignmentRole:
@@ -274,7 +297,8 @@ class DataTable(QWidget):
         self.view.verticalHeader().setVisible(False)
         self.view.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.view.horizontalHeader().setStretchLastSection(True)
-        self.view.doubleClicked.connect(lambda i: self.activated.emit(self.current()) if self.current() else None)
+        self.view.doubleClicked.connect(lambda i: self.activated.emit(self.current())
+                                        if self.current() and not (self.model.on_edit and self.cols[i.column()].edit) else None)
         self.stack = QStackedLayout()
         self.stack.addWidget(self.view)
         self.stack.addWidget(EmptyState(*empty))
@@ -306,6 +330,13 @@ class DataTable(QWidget):
 
     def visible_rows(self) -> list[dict]:
         return [self.model.rows[self.proxy.mapToSource(self.proxy.index(i, 0)).row()] for i in range(self.proxy.rowCount())]
+
+    def editable(self, on_edit):
+        """Click a cell of an edit=True column and type: on_edit(row, key, text) saves it (see DictModel.setData)."""
+        self.model.on_edit = on_edit
+        self.view.setSelectionBehavior(QTableView.SelectItems)
+        self.view.setEditTriggers(QTableView.CurrentChanged | QTableView.SelectedClicked | QTableView.DoubleClicked
+                                  | QTableView.EditKeyPressed | QTableView.AnyKeyPressed)
 
     def current(self) -> dict | None:
         idx = self.view.currentIndex()

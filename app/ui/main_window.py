@@ -1,6 +1,6 @@
 """Main window: sidebar navigation (RTL), top bar with Jalali date, clock and theme toggle, lazily built pages."""
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -17,6 +17,7 @@ def _pages():
     from app.ui.pages.dashboard import DashboardPage
     from app.ui.pages.employees import ContractorsPage, EmployeesPage
     from app.ui.pages.importer import ImporterPage
+    from app.ui.pages.prices import PricesPage
     from app.ui.pages.production import PieceworkPage, ProductionPage
     from app.ui.pages.system import AuditPage, BackupPage, SettingsPage
     # (icon, colour, page) — a str entry is a section title in the menu
@@ -27,6 +28,7 @@ def _pages():
             ("domain", "#2DD4BF", ContractorsPage),
             "مالی",
             ("cash-multiple", "#FACC15", PayrollPage), ("cash-fast", "#FB7185", AdvancesPage),
+            ("tag-multiple", "#34D399", PricesPage),
             "داده و سیستم",
             ("database-import", "#38BDF8", ImporterPage), ("shield-check", "#F43F5E", ChecksPage), ("backup-restore", "#22C55E", BackupPage),
             ("history", "#A78BFA", AuditPage), ("cog", "#94A3B8", SettingsPage)]
@@ -53,7 +55,7 @@ class MainWindow(QMainWindow):
         brand = QHBoxLayout()
         brand.setContentsMargins(22, 0, 22, 0)
         logo = QLabel()
-        logo.setPixmap(theme.icon("pillar", "#F5A524").pixmap(34, 34))
+        logo.setPixmap(QPixmap(str(config.ICON)).scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         names = QVBoxLayout()
         names.setSpacing(0)
         b1, b2 = QLabel(config.APP_NAME), QLabel("تولید شمع بتنی · محمودیان")

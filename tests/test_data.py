@@ -158,3 +158,34 @@ def test_attendance_grid_export_reimports(db, tmp_path):
 def test_services_every_five_people_rounded_up(db):
     from app.services import production_service as ps
     assert [ps.services_for(n) for n in (0, 1, 5, 6, 10, 11, 24)] == [0, 1, 1, 2, 2, 3, 5]
+
+
+def test_prices_seeded_dated_and_changed_for_any_period(db):
+    from datetime import date
+    from app.models import WorkItem
+    from app.core.database import session_scope
+    from app.services import production_service as ps
+    from sqlalchemy import select
+    with session_scope() as s:
+        asm = s.scalar(select(WorkItem.id).where(WorkItem.code == "assembly_mid"))
+        tip = s.scalar(select(WorkItem.id).where(WorkItem.code == "assembly_tip"))
+    assert ps.price_on(asm, date(2026, 10, 22)) == 400_000 and ps.price_on(asm, date(2026, 10, 23)) == 500_000
+    ps.set_price(asm, 600_000, date(2026, 12, 1))  # from a day, open end
+    assert ps.price_on(asm, date(2026, 11, 30)) == 500_000 and ps.price_on(asm, date(2027, 6, 1)) == 600_000
+    ps.set_price(asm, 650_000, date(2026, 12, 1))  # same day: correction
+    assert ps.price_on(asm, date(2026, 12, 1)) == 650_000
+    # a past period inside the 400k stretch, for two items at once: only that period changes
+    ps.set_price([asm, tip], 450_000, date(2026, 6, 1), date(2026, 6, 30), "اصلاح خرداد")
+    assert [ps.price_on(asm, date(2026, m, d)) for m, d in ((5, 31), (6, 1), (6, 30), (7, 1))] == [400_000, 450_000, 450_000, 400_000]
+    assert ps.price_on(tip, date(2026, 6, 15)) == 450_000
+    # a past start with no end lasts until the next change (1405/08/01), later prices untouched
+    ps.set_price(asm, 420_000, date(2026, 9, 1))
+    assert ps.price_on(asm, date(2026, 10, 22)) == 420_000 and ps.price_on(asm, date(2026, 10, 23)) == 500_000
+    assert ps.price_on(asm, date(2026, 6, 15)) == 450_000 and ps.price_on(asm, date(2026, 12, 2)) == 650_000
+    hist = ps.price_history(asm)
+    assert sorted(h["price"] for h in hist) == [400_000, 400_000, 420_000, 450_000, 500_000, 650_000]  # 600k was voided
+    import pytest
+    with pytest.raises(ValueError):
+        ps.set_price(asm, 1, date(2026, 6, 1), date(2026, 5, 1))  # end before start
+    row = next(r for r in ps.price_list(date(2026, 12, 2)) if r["id"] == asm)
+    assert row["price"] == 650_000 and row["since"] == date(2026, 12, 1)

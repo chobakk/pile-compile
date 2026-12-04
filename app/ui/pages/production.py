@@ -1,16 +1,18 @@
-"""گزارش روزانه پیمانکاران (فرم سبدبافی خوشرو / بتن‌ریزی دورقی) و کارکرد کنتراتی پرسنل."""
+"""تولید پیمانکاری (سبد بافی خوشرو / بتن ریزی دورقی) و تولید پرسنل؛ شکل جدول‌ها مثل فایل‌های اکسل شرکت."""
 from datetime import date
 
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QPlainTextEdit, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from app.services import employee_service as es
 from app.services import production_service as ps
+from app.ui import theme
 from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, MonthPicker, button, combo, error, set_combo, toast)
 from app.utils.jalali import jalali_month_range
 
 GROUP_TITLES = {"basket": "سبدبافی (عدد)", "concrete": "بتن‌ریزی (عدد شمع)", "concrete_op": "عملیات",
-                "consumption": "مصرف مصالح", "cut": "برش آرماتور", "stirrup": "خاموت", "weld": "جوش", "assembly": "مونتاژ"}
+                "consumption": "مصرف مصالح", "rebar_cut": "برش میلگرد (بندل)", "stirrup": "خاموت", "box_weld": "فول جوش باکس",
+                "box_assembly": "مونتاژ باکس"}
 
 
 def _spin():
@@ -129,44 +131,70 @@ def _month_bar(page, extra=()):
     return bar
 
 
+def _short(w) -> str:
+    """Column title like the Excel sheets: «پارت1 12», «میلگرد ۸», «نوک»."""
+    parts = w.code.split("_")
+    if w.group in ("basket", "concrete"):
+        return f"پارت{parts[1][1]} {parts[2]}"
+    return {"tip": "نوک", "mid": "میانی", "hammer": "چکش‌خور"}.get(parts[-1]) or         w.title.replace("برش ", "").replace("مونتاژ باکس ", "").replace("فول جوش باکس ", "")
+
+
+def _sheet_cols(items, money_title="مبلغ"):
+    cols = [Col(f"q_{w.code}", _short(w), "num", True) for w in items]
+    cols += [Col(f"m_{w.code}", f"{money_title} {_short(w)}", "money", True) for w in items]
+    return cols
+
+
 class ProductionPage(QWidget):
-    title, subtitle = "تولید روزانه پیمانکاران", "سبدبافی (خوشرو) و بتن‌ریزی (دورقی)؛ سبد، شمع و عملیات جدا شمرده می‌شوند"
+    title, subtitle = "تولید پیمانکاری", "مثل فایل «امار کلی پیمانکاری»: سبد بافی (خوشرو) و بتن ریزی (دورقی)، تعداد و مبلغ هر روز"
 
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 24)
-        self.contractor = combo([(c.name, c.id) for c in es.contractors() if ps.contractor_kind(c)], "همه")
-        self.contractor.currentIndexChanged.connect(self.refresh)
-        bar = _month_bar(self, (QLabel("پیمانکار:"), self.contractor))
+        bar = _month_bar(self)
         add, edit = button("گزارش جدید", "plus", "Primary"), button("ویرایش", "pencil")
         add.clicked.connect(lambda: self.open(None))
-        edit.clicked.connect(lambda: self.open(self.table.current()) if self.table.current()
-                             else error(self, "یک گزارش را انتخاب کنید"))
+        edit.clicked.connect(lambda: self.open(self._table().current()) if self._table().current()
+                             else error(self, "یک روز را انتخاب کنید"))
         bar.addWidget(edit)
         bar.addWidget(add)
         lay.addLayout(bar)
-        self.items = ps.work_items(["basket", "concrete", "concrete_op", "consumption"], per_person=False)
-        cols = [Col("date", "تاریخ", "date"), Col("contractor", "پیمانکار"), Col("headcount", "نفرات", "num", True),
-                Col("transport", "سرویس", "num", True), Col("service_cost", "هزینه سرویس", "money", True)]
-        cols += [Col(w.code, w.title.replace("بتن‌ریزی ", "بتن ").replace("پارت ", "P"), "num", True) for w in self.items]
-        cols.append(Col("notes", "توضیحات"))
+        self.tabs = QTabWidget()
+        self.tables = {}
+        for kind, title, icon_name in (("basket", "سبد بافی – خوشرو", "basket"), ("concrete", "بتن ریزی – دورقی", "pillar")):
+            items, _ = ps.contractor_sheet(date.today(), date.today(), kind)
+            cols = [Col("date", "تاریخ", "date"), Col("headcount", "تعداد نفر", "num", True)]
+            if kind == "basket":
+                cols.append(Col("transport", "تعداد سرویس", "num", True))
+            main = [w for w in items if w.group in ("basket", "concrete")]
+            cols += _sheet_cols(main, "قیمت")
+            cols += [Col(f"q_{w.code}", w.title, "num", True) for w in items if w.group == "concrete_op"]
+            if kind == "basket":
+                cols.append(Col("service_cost", "هزینه سرویس", "money", True))
+            cols += [Col("total", "جمع کل (ریال)", "money", True), Col("notes", "توضیحات")]
+            tbl = DataTable(cols, title.split(" –")[0], ("clipboard-text-off", "گزارشی در این ماه نیست",
+                                                       "«گزارش جدید» بزنید یا از اکسل وارد کنید"))
+            tbl.activated.connect(self.open)
+            self.tables[kind] = tbl
+            self.tabs.addTab(tbl, theme.icon(icon_name), title)
         card = Card()
-        self.table = DataTable(cols, "گزارش روزانه پیمانکاران",
-                               ("clipboard-text-off", "گزارشی در این ماه نیست", "«گزارش جدید» بزنید یا از اکسل وارد کنید"))
-        self.table.activated.connect(self.open)
-        card.lay.addWidget(self.table)
+        card.lay.addWidget(self.tabs)
         lay.addWidget(card, 1)
         self.refresh()
 
+    def _table(self):
+        return self.tabs.currentWidget()
+
     def refresh(self):
         start, end = jalali_month_range(*self.month.value())
-        rows = ps.list_reports(start, end, self.contractor.currentData())
-        price = ps.service_price()
-        self.table.set_rows([{**r, **r["lines"], "service_cost": (r["transport"] or 0) * price or None} for r in rows])
+        for kind, tbl in self.tables.items():
+            tbl.set_rows(ps.contractor_sheet(start, end, kind)[1])
 
     def open(self, row):
-        if ReportDialog(self, row["id"] if row else None, self.contractor.currentData()).exec():
+        cid = row["contractor_id"] if row else next((c.id for c in es.contractors() if ps.contractor_kind(c) == (
+            "basket" if self.tabs.currentIndex() == 0 else "concrete")), None)
+        if ReportDialog(self, row["id"] if row else None, cid).exec():
             self.refresh()
             toast(self, "گزارش ذخیره شد ✓")
 
@@ -174,7 +202,7 @@ class ProductionPage(QWidget):
 class PieceworkDialog(QDialog):
     def __init__(self, parent, emp_id=None, work_date=None):
         super().__init__(parent)
-        self.setWindowTitle("کارکرد کنتراتی پرسنل")
+        self.setWindowTitle("تولید پرسنل")
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         self.date = JalaliDateEdit(work_date)
@@ -226,31 +254,47 @@ class PieceworkDialog(QDialog):
 
 
 class PieceworkPage(QWidget):
-    title, subtitle = "کارکرد کنتراتی پرسنل", "برش آرماتور، خاموت، جوش و مونتاژ؛ به ازای هر نفر و هر روز"
+    title, subtitle = "تولید پرسنل", "مثل فایل «آمار روزانه پرسنل»: برش، خاموت، فول جوش، مونتاژ و «کل»؛ مبلغ با قیمت همان روز"
 
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 24)
         bar = _month_bar(self)
-        add = button("ثبت / ویرایش کارکرد", "plus", "Primary")
-        add.clicked.connect(lambda: self.open(self.table.current()))
+        add = button("ثبت / ویرایش تولید", "plus", "Primary")
+        add.clicked.connect(lambda: self.open(self.tabs.currentWidget().current()))
         bar.addWidget(add)
         lay.addLayout(bar)
+        self.tabs = QTabWidget()
+        self.tables = {}
+        sheets = ps.personnel_sheets(date.today(), date.today())
+        icons = {"آمار برش": "content-cut", "آمار کلی خاموت": "vector-square", "آمار فول جوش": "fire",
+                 "مونتاژ": "puzzle", "کل": "sigma"}
+        for title, sh in sheets.items():
+            if title == "کل":
+                cols = [Col("national_id", "کد ملی", "nid"), Col("name", "نام و نام خانوادگی", width=190)]
+                cols += [Col(g, t, "money", True) for t, g in ps.PERSON_SHEETS]
+                cols.append(Col("total", "جمع کل (ریال)", "money", True))
+            else:
+                cols = [Col("name", "نام و نام خانوادگی", width=190), Col("national_id", "کد ملی", "nid"),
+                        Col("date", "تاریخ", "date")] + _sheet_cols(sh["items"], "قیمت")
+                cols += [Col("total", "جمع کل (ریال)", "money", True), Col("notes", "توضیحات")]
+            tbl = DataTable(cols, f"{title}", ("hammer-wrench", "تولیدی در این ماه ثبت نشده", ""))
+            tbl.activated.connect(self.open)
+            self.tables[title] = tbl
+            self.tabs.addTab(tbl, theme.icon(icons.get(title, "table")), title)
         card = Card()
-        self.table = DataTable([Col("date", "تاریخ", "date"), Col("national_id", "کد ملی", "nid"), Col("employee", "پرسنل"),
-                                Col("item", "کار"), Col("quantity", "مقدار", "num", True), Col("notes", "توضیحات")],
-                               "کارکرد کنتراتی پرسنل", ("hammer-wrench", "کارکردی در این ماه ثبت نشده", ""))
-        self.table.activated.connect(self.open)
-        card.lay.addWidget(self.table)
+        card.lay.addWidget(self.tabs)
         lay.addWidget(card, 1)
         self.refresh()
 
     def refresh(self):
-        self.table.set_rows([{**r, "_avatar": r["employee"], "_avatar_col": "employee"}
-                             for r in ps.list_piecework(*jalali_month_range(*self.month.value()))])
+        sheets = ps.personnel_sheets(*jalali_month_range(*self.month.value()))
+        for title, tbl in self.tables.items():
+            tbl.set_rows(sheets[title]["rows"])
 
     def open(self, row):
-        if PieceworkDialog(self, row["employee_id"] if row else None, row["date"] if row else date.today()).exec():
+        eid = row.get("employee_id") if row else None
+        if PieceworkDialog(self, eid, row.get("date") if row and row.get("date") else date.today()).exec():
             self.refresh()
             toast(self, "ذخیره شد ✓")

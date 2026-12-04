@@ -27,7 +27,7 @@ def _splash(theme):
     a.setColorAt(0, QColor("#E11D48"))
     a.setColorAt(1, QColor("#F5A524"))
     p.fillRect(QRectF(0, 312, 560, 8), a)
-    p.drawPixmap(240, 50, theme.icon("pillar", "#F5A524").pixmap(80, 80))
+    p.drawPixmap(236, 34, QPixmap(str(config.ICON)).scaled(88, 88, Qt.KeepAspectRatio, Qt.SmoothTransformation))
     f = QFont("Vazirmatn", 26)
     f.setBold(True)
     p.setFont(f)
@@ -49,6 +49,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(config.APP_NAME)
     app.setLayoutDirection(Qt.RightToLeft)
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(config.ICON)))
     from app.ui import theme
     app.setFont(theme.app_font(theme.load_fonts()))
     splash = _splash(theme) if "--screenshot" not in sys.argv and "--selftest" not in sys.argv else None

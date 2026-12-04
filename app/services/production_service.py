@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.models import (Advance, Attendance, AuditLog, Contractor, DailyReport, DailyReportLine, Employee, PayrollRecord,
-                        PieceworkEntry, WorkItem)
+                        PieceworkEntry, Price, WorkItem)
 from app.services.audit_service import audit, snapshot
 from app.services.employee_service import ValidationError
 from app.utils.jalali import jalali_month_range
@@ -99,8 +99,10 @@ def list_piecework(start: date, end: date, employee_id: int | None = None) -> li
              .where(PieceworkEntry.work_date.between(start, end)))
         if employee_id:
             q = q.where(PieceworkEntry.employee_id == employee_id)
+        tab = _price_table()
         return [{"id": p.id, "date": p.work_date, "employee": e.full_name, "national_id": e.national_id,
-                 "employee_id": e.id, "item": w.title, "group": w.group, "quantity": p.quantity, "notes": p.notes}
+                 "employee_id": e.id, "item": w.title, "group": w.group, "quantity": p.quantity, "notes": p.notes,
+                 "amount": _value(tab, w, p.work_date, p.quantity)}
                 for p, e, w in s.execute(q.order_by(PieceworkEntry.work_date.desc(), Employee.last_name))]
 
 
@@ -124,7 +126,7 @@ def save_piecework(work_date: date, employee_id: int, quantities: dict[int, floa
                 p = PieceworkEntry(work_date=work_date, employee_id=employee_id, work_item_id=wid, quantity=q, notes=notes)
                 s.add(p)
                 s.flush()
-                audit(s, "create", "piecework", p, summary=f"کارکرد کنتراتی {work_date}")
+                audit(s, "create", "piecework", p, summary=f"تولید پرسنل {work_date}")
 
 
 # ------------------------------------------------------------------ attendance
@@ -343,3 +345,163 @@ def person_history(employee_id: int) -> dict:
     return {"attendance": [{"month": f"{y}/{m:02d}", **v} for (y, m), v in sorted(months.items(), reverse=True)],
             "piecework": list_piecework(date(1900, 1, 1), date(2200, 1, 1), employee_id),
             "payroll": pay, "advances": adv}
+
+
+# ------------------------------------------------------------------ prices (dated: a change starts on a day)
+PRICE_GROUPS = {"basket": "سبد بافی (خوشرو)", "concrete": "بتن ریزی (دورقی)", "concrete_op": "عملیات بتن ریزی",
+                "rebar_cut": "برش میلگرد", "stirrup": "خاموت", "box_weld": "فول جوش باکس", "box_assembly": "مونتاژ باکس"}
+
+
+def price_list(on: date | None = None) -> list[dict]:
+    """Every priced kind of work with its price on a day (default today)."""
+    on = on or date.today()
+    with session_scope() as s:
+        cur = {p.work_item_id: p for p in s.scalars(select(Price).where(
+            Price.effective_from <= on, (Price.effective_to.is_(None)) | (Price.effective_to >= on)))}
+        items = s.scalars(select(WorkItem).where(WorkItem.active.is_(True), WorkItem.group.in_(PRICE_GROUPS))
+                          .order_by(WorkItem.sort, WorkItem.id))
+        return [{"id": w.id, "group": PRICE_GROUPS[w.group], "item": w.title, "unit": w.unit,
+                 "price": cur[w.id].unit_price if w.id in cur else None,
+                 "basis": {"per_meter": "هر متر شمع", "per_piece": f"هر {w.unit}"}[cur[w.id].basis] if w.id in cur else "",
+                 "since": cur[w.id].effective_from if w.id in cur else None} for w in items]
+
+
+def price_history(work_item_id: int) -> list[dict]:
+    with session_scope() as s:
+        return [{"from": p.effective_from, "to": p.effective_to, "price": p.unit_price, "notes": p.notes}
+                for p in s.scalars(select(Price).where(Price.work_item_id == work_item_id)
+                                   .order_by(Price.effective_from.desc(), Price.id.desc()))
+                if not p.effective_to or p.effective_to >= p.effective_from]  # voided same-day rows hidden
+
+
+def price_on(work_item_id: int, on: date) -> int | None:
+    with session_scope() as s:
+        return s.scalar(select(Price.unit_price).where(
+            Price.work_item_id == work_item_id, Price.effective_from <= on,
+            (Price.effective_to.is_(None)) | (Price.effective_to >= on)).order_by(Price.effective_from.desc()))
+
+
+def set_price(work_item_ids: int | list[int], unit_price: int, start: date, end: date | None = None,
+              notes: str | None = None) -> None:
+    """Price for a period, past or future: [start, end]. Without an end it lasts until the next price change after
+    `start`. Overlapped prices are trimmed around the period, so all work in it is valued at the new price.
+    Rows are never edited in place or deleted: a replaced row is voided (to < from) and its kept parts are re-added."""
+    from datetime import timedelta
+    day = timedelta(days=1)
+    ids = [work_item_ids] if isinstance(work_item_ids, int) else list(work_item_ids)
+    if not ids or not start:
+        raise ValidationError("کار و تاریخ شروع الزامی است")
+    if end and end < start:
+        raise ValidationError("تاریخ پایان قبل از تاریخ شروع است")
+    if unit_price is None or unit_price < 0:
+        raise ValidationError("قیمت نمی‌تواند منفی باشد")
+    live = (Price.effective_to.is_(None)) | (Price.effective_to >= Price.effective_from)
+    with session_scope() as s:
+        for wid in ids:
+            item = s.get(WorkItem, wid)
+            rows = s.scalars(select(Price).where(Price.work_item_id == wid, live).order_by(Price.effective_from)).all()
+            stop = end or next((r.effective_from - day for r in rows if r.effective_from > start), None)
+            basis = rows[0].basis if rows else ("per_meter" if item.group in ("basket", "concrete") else "per_piece")
+            for r in rows:
+                if r.effective_from > (stop or date.max) or (r.effective_to and r.effective_to < start):
+                    continue  # outside the period
+                if r.effective_from < start:
+                    s.add(Price(work_item_id=wid, unit_price=r.unit_price, basis=r.basis, effective_from=r.effective_from,
+                                effective_to=start - day, notes=r.notes))
+                if stop and (r.effective_to is None or r.effective_to > stop):
+                    s.add(Price(work_item_id=wid, unit_price=r.unit_price, basis=r.basis, effective_from=stop + day,
+                                effective_to=r.effective_to, notes=r.notes))
+                r.effective_to = r.effective_from - day  # voided
+            p = Price(work_item_id=wid, unit_price=int(unit_price), basis=basis, effective_from=start, effective_to=stop,
+                      notes=notes)
+            s.add(p)
+            s.flush()
+            audit(s, "create", "prices", p, summary=f"قیمت {item.title}: {int(unit_price):,} ریال از {start}"
+                                                    + (f" تا {stop}" if stop else ""))
+
+
+# ------------------------------------------------------------------ money: quantity × the price on that day
+def _price_table() -> dict[int, list[tuple]]:
+    live = (Price.effective_to.is_(None)) | (Price.effective_to >= Price.effective_from)
+    out = defaultdict(list)
+    with session_scope() as s:
+        for p in s.scalars(select(Price).where(live)):
+            out[p.work_item_id].append((p.effective_from, p.effective_to, p.unit_price, p.basis))
+    return out
+
+
+def _value(tab, item: WorkItem, d: date, qty) -> int | None:
+    """Money for qty of item on day d; per-meter prices are × the pile length (12 / 15) in the item code."""
+    hit = next(((u, b) for f, t, u, b in tab.get(item.id, ()) if f <= d and (t is None or t >= d)), None)
+    if hit is None or not qty:
+        return None
+    unit, basis = hit
+    length = int(item.code.rsplit("_", 1)[1]) if basis == "per_meter" else 1
+    return round(qty * length * unit)
+
+
+PERSON_SHEETS = [("آمار برش", "rebar_cut"), ("آمار کلی خاموت", "stirrup"), ("آمار فول جوش", "box_weld"), ("مونتاژ", "box_assembly")]
+
+
+def personnel_sheets(start: date, end: date) -> dict:
+    """Like «آمار روزانه پرسنل <ماه>.xlsx»: per sheet one row per person per day, quantity and money per item, total;
+    plus «کل»: each person's month total per sheet."""
+    tab = _price_table()
+    with session_scope() as s:
+        items = {w.id: w for w in s.scalars(select(WorkItem).where(WorkItem.per_person.is_(True)))}
+        q = (select(PieceworkEntry, Employee).join(Employee).where(PieceworkEntry.work_date.between(start, end))
+             .order_by(PieceworkEntry.work_date, Employee.last_name))
+        rows = defaultdict(dict)  # (group, emp, date) -> row
+        kol = {}
+        for p, e in s.execute(q):
+            w = items.get(p.work_item_id)
+            if not w:
+                continue
+            r = rows[(w.group, e.id, p.work_date)]
+            if not r:
+                r.update(name=e.full_name, national_id=e.national_id, date=p.work_date, employee_id=e.id, total=0,
+                         _avatar=e.full_name, notes=None)
+            money = _value(tab, w, p.work_date, p.quantity)
+            r[f"q_{w.code}"] = (r.get(f"q_{w.code}") or 0) + (p.quantity or 0)
+            r[f"m_{w.code}"] = (r.get(f"m_{w.code}") or 0) + (money or 0)
+            r["total"] += money or 0
+            r["notes"] = r["notes"] or p.notes
+            k = kol.setdefault(e.id, {"name": e.full_name, "national_id": e.national_id, "total": 0, "_avatar": e.full_name,
+                                      **{g: 0 for _, g in PERSON_SHEETS}})
+            k[w.group] += money or 0
+            k["total"] += money or 0
+    sheets = {title: {"items": [w for w in sorted(items.values(), key=lambda w: w.sort) if w.group == g],
+                      "rows": [r for (gg, _, _), r in rows.items() if gg == g]} for title, g in PERSON_SHEETS}
+    sheets["کل"] = {"items": [], "rows": sorted(kol.values(), key=lambda r: -r["total"])}
+    return sheets
+
+
+def contractor_sheet(start: date, end: date, kind: str) -> tuple[list[WorkItem], list[dict]]:
+    """Like «امار کلی پیمانکاری <ماه>.xlsx» «سبد بافی» / «بتن ریزی»: per day count and money per part/length,
+    services (basket only) and the day's total."""
+    tab = _price_table()
+    groups = {"basket": ["basket"], "concrete": ["concrete", "concrete_op"]}[kind]
+    with session_scope() as s:
+        items = list(s.scalars(select(WorkItem).where(WorkItem.group.in_(groups), WorkItem.active.is_(True))
+                               .order_by(WorkItem.sort)))
+        cids = [c.id for c in s.scalars(select(Contractor)) if contractor_kind(c) == kind]
+        reps = s.scalars(select(DailyReport).where(DailyReport.report_date.between(start, end),
+                                                   DailyReport.contractor_id.in_(cids)).order_by(DailyReport.report_date))
+        by_id = {w.id: w for w in items}
+        price = service_price()
+        out = []
+        for rep in reps:
+            r = {"id": rep.id, "date": rep.report_date, "contractor_id": rep.contractor_id, "headcount": rep.headcount,
+                 "transport": rep.transport_count, "notes": rep.notes, "total": 0}
+            for ln in rep.lines:
+                w = by_id.get(ln.work_item_id)
+                if w:
+                    r[f"q_{w.code}"] = ln.quantity
+                    m = _value(tab, w, rep.report_date, ln.quantity)
+                    r[f"m_{w.code}"] = m
+                    r["total"] += m or 0
+            if kind == "basket":
+                r["service_cost"] = (rep.transport_count or 0) * price or None
+                r["total"] += r["service_cost"] or 0
+            out.append(r)
+    return items, out

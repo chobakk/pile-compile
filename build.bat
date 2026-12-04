@@ -5,6 +5,7 @@ cd /d "%~dp0"
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name PileCompile ^
   --add-data "app\resources\fonts;app\resources\fonts" ^
   --add-data "migrations;migrations" ^
+  --add-data "app\resources\icon.png;app\resources" --icon app\resources\icon.ico ^
   --collect-data qtawesome ^
   --hidden-import PySide6.QtCharts ^
   --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets ^

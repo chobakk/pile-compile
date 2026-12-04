@@ -4,13 +4,14 @@ import sys
 from pathlib import Path
 
 APP_NAME = "PILE COMPILE"
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.3.0"
 UPDATE_REPO = "chobakk/pile-compile"  # GitHub Releases this exe updates from (Settings can change it)
 DB_FILENAME = "pile-compile.db"
 
 FROZEN = getattr(sys, "frozen", False)
 # Bundled read-only resources (fonts, migrations): inside the exe when frozen, the project otherwise.
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+ICON = RESOURCE_DIR / "app" / "resources" / "icon.png"
 
 
 def data_dir() -> Path:

@@ -1,9 +1,11 @@
 """Default master data. Idempotent: only inserts what is missing, never changes user edits.
-Values come from the spec and the real Excel templates (docs/findings-from-excel.md). No prices."""
-from sqlalchemy import select
+Values come from the spec and the real Excel templates (docs/findings-from-excel.md). Prices only when the price list is empty (confirmed by the user 1405/09/13)."""
+from datetime import date, timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AppSetting, BasketType, Contractor, MaterialSize, PileType, WorkItem
+from app.models import AppSetting, BasketType, Contractor, MaterialSize, PileType, Price, WorkItem
 
 CONTRACTORS = [
     ("محمودیان", "محمودیان", "پیمانکار اصلی تولید شمع بتنی و نظارت تولید"),
@@ -17,6 +19,19 @@ SETTINGS = {
     "employee_contractor_exclusions": [],  # spec rule awaiting confirmation (docs/open-questions.md #1)
     "auto_backup_daily": True,
 }
+
+
+RATES_FROM = date(2026, 4, 21)  # 1405/02/01, first month on record
+ASSEMBLY_RISE = date(2026, 10, 23)  # 1405/08/01: مونتاژ 400,000 → 500,000 (user)
+# rial and basis, from the company's Excel files, confirmed by the user 1405/09/13 (two may still be corrected)
+RATES = {**{f"basket_p{p}_{l}": (1_500_000, "per_meter") for p, l in COMBOS},
+         **{f"pour_p{p}_{l}": (1_100_000, "per_meter") for p, l in COMBOS},
+         "rebar_cut_8": (17_000_000, "per_piece"), "rebar_cut_10": (17_000_000, "per_piece"),
+         "rebar_cut_20_low": (10_000_000, "per_piece"), "rebar_cut_20_high": (15_000_000, "per_piece"),
+         "stirrup_8": (15_000, "per_piece"), "stirrup_10": (15_000, "per_piece"),
+         "weld_tip": (1_000_000, "per_piece"), "weld_mid": (1_000_000, "per_piece"), "weld_hammer": (1_000_000, "per_piece"),
+         "assembly_tip": (400_000, "per_piece"), "assembly_mid": (400_000, "per_piece"),
+         "assembly_hammer": (400_000, "per_piece")}
 
 
 def _work_items(pt: dict, bt: dict) -> list[dict]:
@@ -36,7 +51,8 @@ def _work_items(pt: dict, bt: dict) -> list[dict]:
            ("box_weld", "weld_hammer", "فول جوش باکس چکش‌خور با شاخک"),
            ("box_assembly", "assembly_tip", "مونتاژ باکس نوک با شاخک"), ("box_assembly", "assembly_mid", "مونتاژ باکس میانی با شاخک"),
            ("box_assembly", "assembly_hammer", "مونتاژ باکس چکش‌خور با شاخک")]
-    items += [dict(code=c, title=t, group=g, per_person=True, sort=50 + i) for i, (g, c, t) in enumerate(per)]
+    items += [dict(code=c, title=t, group=g, per_person=True, sort=50 + i, unit="بندل" if g == "rebar_cut" else "عدد")
+              for i, (g, c, t) in enumerate(per)]
     return items
 
 
@@ -64,6 +80,17 @@ def seed_defaults(s: Session) -> None:
     for it in _work_items(pt, bt):
         if it["code"] not in have:
             s.add(WorkItem(**it))
+
+    s.flush()
+    if not s.scalar(select(func.count()).select_from(Price)):
+        ids = dict(s.execute(select(WorkItem.code, WorkItem.id)).all())
+        for code, (rial, basis) in RATES.items():
+            assembly = code.startswith("assembly_")
+            s.add(Price(work_item_id=ids[code], unit_price=rial, basis=basis, effective_from=RATES_FROM,
+                        effective_to=ASSEMBLY_RISE - timedelta(days=1) if assembly else None, notes="از فایل‌های اکسل"))
+            if assembly:
+                s.add(Price(work_item_id=ids[code], unit_price=500_000, basis=basis, effective_from=ASSEMBLY_RISE,
+                            notes="تغییر قیمت مونتاژ از آبان ۱۴۰۵"))
 
     have = set(s.scalars(select(AppSetting.key)))
     for k, v in SETTINGS.items():

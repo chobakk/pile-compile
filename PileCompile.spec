@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_data_files
 
-datas = [('app/resources/fonts', 'app/resources/fonts'), ('migrations', 'migrations')]
+datas = [('app/resources/fonts', 'app/resources/fonts'), ('migrations', 'migrations'), ('app/resources/icon.png', 'app/resources')]
 datas += collect_data_files('qtawesome')
 
 
@@ -39,4 +39,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['app/resources/icon.ico'],
 )

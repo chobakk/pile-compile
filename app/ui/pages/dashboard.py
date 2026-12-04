@@ -168,7 +168,7 @@ class DashboardPage(QWidget):
         self.trend = self._view(240)
         self.trend_card.lay.addWidget(self.trend)
         row3.addWidget(self.trend_card, 3)
-        self.top_card = Card("پرکارترین‌های کنتراتی (روز کار)", "trophy")
+        self.top_card = Card("پرکارترین‌های تولید پرسنل (روز کار)", "trophy")
         self.top_box = QVBoxLayout()
         self.top_box.setSpacing(8)
         self.top_card.lay.addLayout(self.top_box)
@@ -364,6 +364,6 @@ class DashboardPage(QWidget):
             h.addWidget(val)
             self.top_box.addWidget(w)
         if not top:
-            e = QLabel("در این بازه کارکرد کنتراتی ثبت نشده")
+            e = QLabel("در این بازه تولید پرسنل ثبت نشده")
             e.setObjectName("Muted")
             self.top_box.addWidget(e)

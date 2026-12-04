@@ -430,14 +430,23 @@ def _price_table() -> dict[int, list[tuple]]:
     return out
 
 
+def _hit(tab, item: WorkItem, d: date) -> tuple[int, str] | None:
+    """(unit price, basis) in force for item on day d."""
+    return next(((u, b) for f, t, u, b in tab.get(item.id, ()) if f <= d and (t is None or t >= d)), None)
+
+
+def _length(item: WorkItem, basis: str) -> int:
+    """Per-meter prices are × the pile length (12 / 15) in the item code."""
+    return int(item.code.rsplit("_", 1)[1]) if basis == "per_meter" else 1
+
+
 def _value(tab, item: WorkItem, d: date, qty) -> int | None:
-    """Money for qty of item on day d; per-meter prices are × the pile length (12 / 15) in the item code."""
-    hit = next(((u, b) for f, t, u, b in tab.get(item.id, ()) if f <= d and (t is None or t >= d)), None)
+    """Money for qty of item on day d."""
+    hit = _hit(tab, item, d)
     if hit is None or not qty:
         return None
     unit, basis = hit
-    length = int(item.code.rsplit("_", 1)[1]) if basis == "per_meter" else 1
-    return round(qty * length * unit)
+    return round(qty * _length(item, basis) * unit)
 
 
 PERSON_SHEETS = [("آمار برش", "rebar_cut"), ("آمار کلی خاموت", "stirrup"), ("آمار فول جوش", "box_weld"), ("مونتاژ", "box_assembly")]
@@ -469,6 +478,7 @@ def personnel_sheets(start: date, end: date) -> dict:
             k = kol.setdefault(e.id, {"name": e.full_name, "national_id": e.national_id, "total": 0, "_avatar": e.full_name,
                                       **{g: 0 for _, g in PERSON_SHEETS}})
             k[w.group] += money or 0
+            k[f"q_{w.group}"] = k.get(f"q_{w.group}", 0) + (p.quantity or 0)
             k["total"] += money or 0
     sheets = {title: {"items": [w for w in sorted(items.values(), key=lambda w: w.sort) if w.group == g],
                       "rows": [r for (gg, _, _), r in rows.items() if gg == g]} for title, g in PERSON_SHEETS}
@@ -505,3 +515,85 @@ def contractor_sheet(start: date, end: date, kind: str) -> tuple[list[WorkItem],
                 r["total"] += r["service_cost"] or 0
             out.append(r)
     return items, out
+
+
+def contractor_pay(start: date, end: date, kind: str) -> list[dict]:
+    """کارکرد پیمانکار: what was done in the period, at which price, and how much it comes to.
+    One row per item and price (a price change mid-month gives two rows); services (basket only) last."""
+    tab = _price_table()
+    groups = {"basket": ["basket"], "concrete": ["concrete", "concrete_op"]}[kind]
+    acc = {}
+    with session_scope() as s:
+        cids = [c.id for c in s.scalars(select(Contractor)) if contractor_kind(c) == kind]
+        q = (select(DailyReportLine, DailyReport.report_date, WorkItem).join(DailyReport).join(WorkItem)
+             .where(DailyReport.report_date.between(start, end), DailyReport.contractor_id.in_(cids),
+                    WorkItem.group.in_(groups)))
+        for ln, d, w in s.execute(q):
+            if not ln.quantity:
+                continue
+            unit, basis = _hit(tab, w, d) or (None, None)
+            r = acc.setdefault((w.sort, w.id, unit or 0, basis), {
+                "item": w.title, "quantity": 0, "meters": None, "unit_price": unit, "_len": _length(w, basis),
+                "piece_price": unit * _length(w, basis) if unit is not None else None,
+                "basis": {"per_meter": "هر متر", "per_piece": "هر عدد"}.get(basis, "قیمت ثبت نشده"), "amount": None})
+            r["quantity"] += ln.quantity
+        services = sum(r.transport_count or 0 for r in s.scalars(
+            select(DailyReport).where(DailyReport.report_date.between(start, end), DailyReport.contractor_id.in_(cids))))
+    rows = []
+    for _, r in sorted(acc.items(), key=lambda kv: kv[0][:3]):
+        n = r.pop("_len")
+        if r["basis"] == "هر متر":
+            r["meters"] = r["quantity"] * n
+        if r["unit_price"] is not None:
+            r["amount"] = round(r["quantity"] * n * r["unit_price"])
+        rows.append(r)
+    if kind == "basket" and services:
+        price = service_price()
+        rows.append({"item": "سرویس ایاب‌وذهاب", "quantity": services, "meters": None, "unit_price": price, "piece_price": None,
+                     "basis": "هر سرویس", "amount": services * price})
+    return rows
+
+
+def contractor_summary(kind: str, year: int, upto: int) -> tuple[list[tuple[int, int]], list[dict]]:
+    """Like the «بتن ریزی» / «سبد بافی» summary in «امار کلی پیمانکاری»: one column per month of the Jalali year
+    (up to `upto`, months with reports only) plus «جمع کل»; count rows per part/length, نفر روز, then money rows."""
+    months, sheets = [], []
+    for m in range(1, upto + 1):
+        items, rows = contractor_sheet(*jalali_month_range(year, m), kind)
+        if rows:
+            months.append((year, m))
+            sheets.append(rows)
+    if not months:
+        return [], []
+    main = [w for w in items if w.group in ("basket", "concrete")]
+    ops = [w for w in items if w.group == "concrete_op"]
+
+    def row(label, f, money=False):
+        r = {"label": label, **{f"m{i}": f(rows) for i, rows in enumerate(sheets)}}
+        r["total"] = sum(v or 0 for k, v in r.items() if k.startswith("m"))
+        if money:
+            r["_color"] = "accent"
+        return r
+
+    def qsum(code):
+        return lambda rows: sum(r.get(f"q_{code}") or 0 for r in rows)
+
+    def msum(codes):
+        return lambda rows: sum(r.get(f"m_{c}") or 0 for r in rows for c in codes)
+
+    out = [row(f"پارت {w.code.split('_')[1][1]} – {w.code.split('_')[2]} متری", qsum(w.code)) for w in main]
+    out.append(row("متراژ کل (متر)", lambda rows: sum((r.get(f"q_{w.code}") or 0) * int(w.code.rsplit("_", 1)[1])
+                                                     for r in rows for w in main)))
+    out += [r for r in (row(w.title, qsum(w.code)) for w in ops) if r["total"]]
+    out.append(row("نفر روز", lambda rows: sum(r.get("headcount") or 0 for r in rows)))
+    if kind == "basket":
+        out.append(row("تعداد سرویس", lambda rows: sum(r.get("transport") or 0 for r in rows)))
+    for length in sorted({w.code.rsplit("_", 1)[1] for w in main}):
+        out.append(row(f"مبلغ {length} متری", msum([w.code for w in main if w.code.endswith(f"_{length}")]), True))
+    op_money = row("مبلغ عملیات", msum([w.code for w in ops]), True)
+    if op_money["total"]:
+        out.append(op_money)
+    if kind == "basket":
+        out.append(row("هزینه سرویس", lambda rows: sum(r.get("service_cost") or 0 for r in rows), True))
+    out.append(row("جمع کل (ریال)", lambda rows: sum(r["total"] for r in rows), True))
+    return months, out

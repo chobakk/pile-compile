@@ -3,7 +3,7 @@ import jdatetime
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QDoubleSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QDoubleSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from app.services import employee_service as es
 from app.services import production_service as ps
@@ -142,8 +142,42 @@ class AttendancePage(QWidget):
         self._total(r)
 
 
+class ContractorPay(QWidget):
+    """کارکرد one contractor: month-by-month counts and money (like «امار کلی پیمانکاری»), then the chosen month's
+    items × prices, so it is clear what we pay for and why."""
+
+    def __init__(self, kind: str, name: str):
+        super().__init__()
+        self.kind, self.name = kind, name
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 8, 0, 0)
+        self.summary = None
+        self.detail = DataTable([Col("item", "کار"), Col("quantity", "تعداد", "num", True), Col("meters", "متراژ", "num", True),
+                                 Col("unit_price", "قیمت واحد", "money"), Col("basis", "مبنا"),
+                                 Col("piece_price", "قیمت هر عدد", "money"),
+                                 Col("amount", "مبلغ (ریال)", "money", True)],
+                                f"ریز کارکرد {name}", ("cash-remove", "در این ماه کاری ثبت نشده", ""), search=False)
+        self.detail_title = QLabel()
+        self.detail_title.setObjectName("Muted")
+
+    def refresh(self, year: int, month: int):
+        months, rows = ps.contractor_summary(self.kind, year, month)
+        if self.summary:
+            self.summary.setParent(None)
+        cols = [Col("label", "", width=150)] + [Col(f"m{i}", MONTHS[m - 1], "num") for i, (_, m) in enumerate(months)]
+        self.summary = DataTable(cols + [Col("total", "جمع کل", "num")], f"کارکرد {self.name} {year}",
+                                 ("clipboard-text-off", "گزارشی در این سال نیست", ""), search=False)
+        self.summary.set_rows(rows)
+        self.lay.insertWidget(0, self.summary, 3)
+        if self.lay.count() == 1:
+            self.lay.addWidget(self.detail_title)
+            self.lay.addWidget(self.detail, 2)
+        self.detail_title.setText(f"ریز {MONTHS[month - 1]} {fa(year)}: کار × قیمت همان روز = مبلغ")
+        self.detail.set_rows(ps.contractor_pay(*jalali_month_range(year, month), self.kind))
+
+
 class PayrollPage(QWidget):
-    title, subtitle = "کارکرد و حقوق", "سوابق کارکرد ماهانه که از فایل‌های «کارکرد» وارد شده‌اند"
+    title, subtitle = "کارکرد و حقوق", "همه پول‌ها اینجاست: حقوق پرسنل، کارکرد خوشرو و دورقی، مبلغ تولید پرسنل"
 
     def __init__(self):
         super().__init__()
@@ -155,13 +189,16 @@ class PayrollPage(QWidget):
             self.month.blockSignals(True)
             self.month.set_value(*months[0])
             self.month.blockSignals(False)
+        lay.addLayout(bar)
+        self.tabs = QTabWidget()
+        staff = QWidget()
+        sl = QVBoxLayout(staff)
+        sl.setContentsMargins(0, 8, 0, 0)
         note = QLabel("فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · "
                       "خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود")
         note.setObjectName("Muted")
         note.setWordWrap(True)
-        lay.addLayout(bar)
-        lay.addWidget(note)
-        card = Card()
+        sl.addWidget(note)
         self.table = DataTable([Col("national_id", "کد ملی", "nid"), Col("name", "نام"), Col("job", "سمت"),
                                 Col("daily_wage", "مزد روزانه", "money"), Col("attendance_days", "روز حضور", "num", True),
                                 Col("contract_days", "روز کنتراتی", "num", True), Col("disciplinary_h", "کسر انضباطی", "num"),
@@ -171,12 +208,31 @@ class PayrollPage(QWidget):
                                 Col("advance", "مساعده ماه", "money", True), Col("debt", "بدهی ماه قبل", "money", True), Col("net_pay", "خالص پرداختی", "money", True)],
                                "کارکرد و حقوق", ("cash-multiple", "سابقه‌ای برای این ماه نیست",
                                                  "فایل «کارکرد» ماه را از بخش ورود اطلاعات وارد کنید"))
-        card.lay.addWidget(self.table)
+        sl.addWidget(self.table)
+        self.tabs.addTab(staff, theme.icon("account-hard-hat"), "حقوق پرسنل")
+        self.contractors = []
+        for kind, icon_name in (("basket", "basket"), ("concrete", "pillar")):
+            c = next((c for c in es.contractors() if ps.contractor_kind(c) == kind), None)
+            name = c.name if c else {"basket": "خوشرو", "concrete": "دورقی"}[kind]
+            w = ContractorPay(kind, name)
+            self.contractors.append(w)
+            self.tabs.addTab(w, theme.icon(icon_name), f"کارکرد {name}")
+        self.piece = DataTable([Col("national_id", "کد ملی", "nid"), Col("name", "نام و نام خانوادگی", width=190)]
+                               + [Col(g, t, "money", True) for t, g in ps.PERSON_SHEETS]
+                               + [Col("total", "جمع کل (ریال)", "money", True)],
+                               "مبلغ تولید پرسنل", ("hammer-wrench", "تولیدی در این ماه ثبت نشده", ""))
+        self.tabs.addTab(self.piece, theme.icon("hammer-wrench"), "مبلغ تولید پرسنل")
+        card = Card()
+        card.lay.addWidget(self.tabs)
         lay.addWidget(card, 1)
         self.refresh()
 
     def refresh(self):
-        self.table.set_rows([{**r, "_avatar": r["name"]} for r in ps.payroll_month(*self.month.value())])
+        y, m = self.month.value()
+        self.table.set_rows([{**r, "_avatar": r["name"]} for r in ps.payroll_month(y, m)])
+        for w in self.contractors:
+            w.refresh(y, m)
+        self.piece.set_rows(ps.personnel_sheets(*jalali_month_range(y, m))["کل"]["rows"])
 
 
 class AdvanceDialog(QDialog):

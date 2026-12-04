@@ -189,3 +189,23 @@ def test_prices_seeded_dated_and_changed_for_any_period(db):
         ps.set_price(asm, 1, date(2026, 6, 1), date(2026, 5, 1))  # end before start
     row = next(r for r in ps.price_list(date(2026, 12, 2)) if r["id"] == asm)
     assert row["price"] == 650_000 and row["since"] == date(2026, 12, 1)
+
+
+def test_contractor_pay_by_meter_like_the_excel(db):
+    from app.services import employee_service as es
+    from app.services import production_service as ps
+    cs = {ps.contractor_kind(c): c.id for c in es.contractors() if ps.contractor_kind(c)}
+    w = {x.code: x.id for x in ps.work_items(["concrete", "basket"])}
+    # 1405/07/09 (مهر)
+    ps.save_report({"date": date(2026, 10, 1), "contractor_id": cs["concrete"], "headcount": 6,
+                    "lines": {w["pour_p2_15"]: 10, w["pour_p1_12"]: 2}})
+    ps.save_report({"date": date(2026, 10, 1), "contractor_id": cs["basket"], "headcount": 7, "transport": 2,
+                    "lines": {w["basket_p1_12"]: 1}})
+    months, rows = ps.contractor_summary("concrete", 1405, 7)
+    by = {r["label"]: r["total"] for r in rows}
+    assert months == [(1405, 7)]
+    assert by["متراژ کل (متر)"] == 10 * 15 + 2 * 12 and by["نفر روز"] == 6
+    assert by["مبلغ 15 متری"] == 10 * 16_500_000 and by["مبلغ 12 متری"] == 2 * 13_200_000
+    assert by["جمع کل (ریال)"] == 165_000_000 + 26_400_000
+    pay = ps.contractor_pay(date(2026, 9, 23), date(2026, 10, 22), "basket")
+    assert [(r["piece_price"], r["amount"]) for r in pay] == [(18_000_000, 18_000_000), (None, 2 * ps.service_price())]

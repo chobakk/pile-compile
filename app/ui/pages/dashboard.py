@@ -216,7 +216,7 @@ class DashboardPage(QWidget):
         self.k_people.set(d["active_employees"])
         self.k_present.set(d["present_person_days"])
         self.k_heads.set(sum(v or 0 for v in d["headcount_days"].values()))
-        self.k_trans.set(d["transport"], f"هزینه: {num(d['transport'] * ps.service_price())} ریال")
+        self.k_trans.set(d["transport"])
         self.k_p1.set(sum(q for c, q in pours.items() if c.startswith("pour_p1")))
         self.k_p2.set(sum(q for c, q in pours.items() if c.startswith("pour_p2")))
 

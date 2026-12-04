@@ -139,14 +139,13 @@ def _short(w) -> str:
     return {"tip": "نوک", "mid": "میانی", "hammer": "چکش‌خور"}.get(parts[-1]) or         w.title.replace("برش ", "").replace("مونتاژ باکس ", "").replace("فول جوش باکس ", "")
 
 
-def _sheet_cols(items, money_title="مبلغ"):
-    cols = [Col(f"q_{w.code}", _short(w), "num", True) for w in items]
-    cols += [Col(f"m_{w.code}", f"{money_title} {_short(w)}", "money", True) for w in items]
-    return cols
+def _sheet_cols(items):
+    """Counts only: money is shown in «کارکرد و حقوق»."""
+    return [Col(f"q_{w.code}", _short(w), "num", True) for w in items]
 
 
 class ProductionPage(QWidget):
-    title, subtitle = "تولید پیمانکاری", "مثل فایل «امار کلی پیمانکاری»: سبد بافی (خوشرو) و بتن ریزی (دورقی)، تعداد و مبلغ هر روز"
+    title, subtitle = "تولید پیمانکاری", "سبد بافی (خوشرو) و بتن ریزی (دورقی)، تعداد هر روز؛ مبلغ در «کارکرد و حقوق»"
 
     def __init__(self):
         super().__init__()
@@ -168,11 +167,9 @@ class ProductionPage(QWidget):
             if kind == "basket":
                 cols.append(Col("transport", "تعداد سرویس", "num", True))
             main = [w for w in items if w.group in ("basket", "concrete")]
-            cols += _sheet_cols(main, "قیمت")
+            cols += _sheet_cols(main)
             cols += [Col(f"q_{w.code}", w.title, "num", True) for w in items if w.group == "concrete_op"]
-            if kind == "basket":
-                cols.append(Col("service_cost", "هزینه سرویس", "money", True))
-            cols += [Col("total", "جمع کل (ریال)", "money", True), Col("notes", "توضیحات")]
+            cols.append(Col("notes", "توضیحات"))
             tbl = DataTable(cols, title.split(" –")[0], ("clipboard-text-off", "گزارشی در این ماه نیست",
                                                        "«گزارش جدید» بزنید یا از اکسل وارد کنید"))
             tbl.activated.connect(self.open)
@@ -254,7 +251,7 @@ class PieceworkDialog(QDialog):
 
 
 class PieceworkPage(QWidget):
-    title, subtitle = "تولید پرسنل", "مثل فایل «آمار روزانه پرسنل»: برش، خاموت، فول جوش، مونتاژ و «کل»؛ مبلغ با قیمت همان روز"
+    title, subtitle = "تولید پرسنل", "برش، خاموت، فول جوش، مونتاژ و «کل»؛ فقط تعداد – مبلغ در «کارکرد و حقوق»"
 
     def __init__(self):
         super().__init__()
@@ -273,12 +270,10 @@ class PieceworkPage(QWidget):
         for title, sh in sheets.items():
             if title == "کل":
                 cols = [Col("national_id", "کد ملی", "nid"), Col("name", "نام و نام خانوادگی", width=190)]
-                cols += [Col(g, t, "money", True) for t, g in ps.PERSON_SHEETS]
-                cols.append(Col("total", "جمع کل (ریال)", "money", True))
+                cols += [Col(f"q_{g}", t.replace("آمار ", "").replace("کلی ", ""), "num", True) for t, g in ps.PERSON_SHEETS]
             else:
                 cols = [Col("name", "نام و نام خانوادگی", width=190), Col("national_id", "کد ملی", "nid"),
-                        Col("date", "تاریخ", "date")] + _sheet_cols(sh["items"], "قیمت")
-                cols += [Col("total", "جمع کل (ریال)", "money", True), Col("notes", "توضیحات")]
+                        Col("date", "تاریخ", "date")] + _sheet_cols(sh["items"]) + [Col("notes", "توضیحات")]
             tbl = DataTable(cols, f"{title}", ("hammer-wrench", "تولیدی در این ماه ثبت نشده", ""))
             tbl.activated.connect(self.open)
             self.tables[title] = tbl

@@ -105,7 +105,6 @@ class PersonFile(QDialog):
         last_pay = h["payroll"][0] if h["payroll"] else {}
         for title, ic, color, v, hint in [
                 ("روز حضور (کل)", "calendar-check", "#22C55E", sum(m["present"] for m in h["attendance"]), "روز"),
-                ("تولید (مبلغ کل)", "hammer-wrench", "#38BDF8", sum(p["amount"] or 0 for p in h["piecework"]), "ریال"),
                 ("مساعده (کل)", "cash-fast", "#FB7185", sum(a["amount"] for a in h["advances"]), "ریال"),
                 ("خالص آخرین ماه", "cash-multiple", "#FACC15", last_pay.get("net_pay", 0), last_pay.get("month", "ریال"))]:
             c = KpiCard(title, ic, color, hint)
@@ -123,7 +122,7 @@ class PersonFile(QDialog):
                 ("مساعده", [Col("date", "تاریخ", "date"), Col("amount", "مبلغ", "money", True), Col("account", "حساب"),
                             Col("receipt", "رسید"), Col("notes", "توضیحات")], h["advances"]),
                 ("تولید", [Col("date", "تاریخ", "date"), Col("group", "گروه"), Col("item", "کار"),
-                                 Col("quantity", "تعداد", "num", True), Col("amount", "مبلغ (ریال)", "money", True),
+                                 Col("quantity", "تعداد", "num", True),
                                  Col("notes", "توضیحات")], h["piecework"])]:
             t = DataTable(cols, f"{title} - {emp.full_name}", ("folder-open", "سابقه‌ای نیست", ""))
             t.set_rows(rows)

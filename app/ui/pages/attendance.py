@@ -85,13 +85,16 @@ class AttendancePage(QWidget):
             self.refresh()
             toast(self, "نفر جدید به لیست اضافه شد ✓")
 
+    @property
+    def _export_title(self) -> str:
+        y, m = self.month.value()
+        who = self.contractor.currentText() if self.contractor.currentData() else "همه"
+        return f"آمار روزانه کلی {who} {MONTHS[m - 1]} {y}"  # month name lets the importer read it back
+
     def _export_path(self, ext):
         from pathlib import Path
         from PySide6.QtWidgets import QFileDialog
         from app.core import config
-        y, m = self.month.value()
-        who = self.contractor.currentText() if self.contractor.currentData() else "همه"
-        self._export_title = f"آمار روزانه کلی {who} {MONTHS[m - 1]} {y}"  # month name lets the importer read it back
         path, _ = QFileDialog.getSaveFileName(self, "ذخیره", str(config.exports_dir() / f"{self._export_title}.{ext}"),
                                               f"{ext.upper()} (*.{ext})")
         return Path(path) if path else None
@@ -105,15 +108,17 @@ class AttendancePage(QWidget):
             except OSError as e:
                 error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
 
+    def pdf_spec(self) -> tuple:
+        marks = {"present": "۱", "absent": "۰", "leave": "م", "mission": "ع"}
+        rows = [[fa(i), r["name"], fa(r["national_id"]), *[marks.get(r["marks"].get(d), "") for d in self.days],
+                 fa(sum(1 for v in r["marks"].values() if v == "present"))] for i, r in enumerate(self.rows, 1)]
+        return self._export_title, ["ردیف", "نام", "کد ملی", *[fa(i + 1) for i in range(len(self.days))], "جمع"], rows
+
     def export_pdf(self):
         from app.ui.widgets import write_pdf
         if path := self._export_path("pdf"):
-            marks = {"present": "۱", "absent": "۰", "leave": "م", "mission": "ع"}
-            rows = [[fa(i), r["name"], fa(r["national_id"]), *[marks.get(r["marks"].get(d), "") for d in self.days],
-                     fa(sum(1 for v in r["marks"].values() if v == "present"))] for i, r in enumerate(self.rows, 1)]
             try:
-                write_pdf(path, self._export_title, ["ردیف", "نام", "کد ملی", *[fa(i + 1) for i in range(len(self.days))],
-                                                     "جمع"], rows)
+                write_pdf(path, *self.pdf_spec())
                 toast(self, "فایل PDF ذخیره شد ✓")
             except OSError as e:
                 error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")

@@ -359,35 +359,46 @@ class DataTable(QWidget):
         except OSError as e:
             error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
 
+    def pdf_spec(self) -> tuple:
+        """(title, headers, rows, total, sub) of what is on screen, for PDF and print."""
+        rows = self.visible_rows()
+        totals = {c.key: sum((r.get(c.key) or 0) for r in rows) for c in self.cols if c.total}
+        return (self.export_title, [c.title for c in self.cols],
+                [[self.model.display(c, r.get(c.key)) for c in self.cols] for r in rows],
+                [self.model.display(c, totals[c.key]) if c.key in totals else ("جمع" if i == 0 else "")
+                 for i, c in enumerate(self.cols)] if totals and rows else None,
+                f"جستجو: {self.search.text()}" if self.search.text() else "")
+
     def export_pdf(self):
         default = config.exports_dir() / f"{self.export_title}-{jdatetime.date.today().strftime('%Y-%m-%d')}.pdf"
         path, _ = QFileDialog.getSaveFileName(self, "ذخیره PDF", str(default), "PDF (*.pdf)")
         if not path:
             return
-        rows = self.visible_rows()
-        totals = {c.key: sum((r.get(c.key) or 0) for r in rows) for c in self.cols if c.total}
         try:
-            write_pdf(Path(path), self.export_title, [c.title for c in self.cols],
-                      [[self.model.display(c, r.get(c.key)) for c in self.cols] for r in rows],
-                      [self.model.display(c, totals[c.key]) if c.key in totals else ("جمع" if i == 0 else "")
-                       for i, c in enumerate(self.cols)] if totals and rows else None,
-                      f"جستجو: {self.search.text()}" if self.search.text() else "")
+            write_pdf(Path(path), *self.pdf_spec())
             toast(self, "فایل PDF ذخیره شد ✓")
         except OSError as e:
             error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
 
 
-def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]], total: list[str] | None = None,
-              sub: str = "") -> Path:
-    """A4 landscape RTL table through Qt's own PDF writer (no extra dependency)."""
+def table_html(title: str, headers: list[str], rows: list[list[str]], total: list[str] | None = None,
+               sub: str = "") -> str:
     import html
-    from PySide6.QtGui import QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument
     e = lambda v: html.escape(str(v if v is not None else ""))  # noqa: E731
     head = "".join(f"<th>{e(h)}</th>" for h in headers)
     body = "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in r) + "</tr>" for r in rows)
     if total:
         body += "<tr style='font-weight:bold;background:#F3F4F6'>" + "".join(f"<td>{e(v)}</td>" for v in total) + "</tr>"
     stamp = jdatetime.datetime.now().strftime("%Y/%m/%d %H:%M")
+    return (f"<h2 style='color:#B45309'>{e(title)}</h2>"
+            f"<p style='color:#6B7280'>{e(config.APP_NAME)} · {fa(stamp)} {e(sub)}</p>"
+            f"<table dir='rtl' border='1' cellspacing='0' cellpadding='4' width='100%' style='border-color:#D1D5DB'>"
+            f"<tr style='background:#1F2937;color:white'>{head}</tr>{body}</table>")
+
+
+def tables_doc(specs: list[tuple]):
+    """QTextDocument with the company logo and one table per spec (see DataTable.pdf_spec)."""
+    from PySide6.QtGui import QFont, QTextDocument
     doc = QTextDocument()
     doc.setDefaultFont(QFont("Vazirmatn", 8))
     logo = ""
@@ -396,10 +407,15 @@ def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]],
         from PySide6.QtGui import QImage
         doc.addResource(QTextDocument.ImageResource, QUrl("logo"), QImage(str(config.LOGO)))
         logo = "<img src='logo' height='48'><br>"
-    doc.setHtml(f"<div dir='rtl'>{logo}<h2 style='color:#B45309'>{e(title)}</h2>"
-                f"<p style='color:#6B7280'>{e(config.APP_NAME)} · {fa(stamp)} {e(sub)}</p>"
-                f"<table dir='rtl' border='1' cellspacing='0' cellpadding='4' width='100%' style='border-color:#D1D5DB'>"
-                f"<tr style='background:#1F2937;color:white'>{head}</tr>{body}</table></div>")
+    doc.setHtml(f"<div dir='rtl'>{logo}{'<br>'.join(table_html(*s) for s in specs)}</div>")
+    return doc
+
+
+def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]], total: list[str] | None = None,
+              sub: str = "") -> Path:
+    """A4 landscape RTL table through Qt's own PDF writer (no extra dependency)."""
+    from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+    doc = tables_doc([(title, headers, rows, total, sub)])
     w = QPdfWriter(str(path))
     w.setPageSize(QPageSize(QPageSize.A4))
     w.setPageOrientation(QPageLayout.Landscape)
@@ -408,6 +424,37 @@ def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]],
     doc.setPageSize(w.pageLayout().paintRectPixels(w.resolution()).size().toSizeF())
     doc.print_(w)
     return path
+
+
+def print_page(page: QWidget):
+    """Print the open page: its own pdf_spec(), else its visible tables, else its report view, else a picture of it."""
+    from PySide6.QtGui import QPageLayout, QPainter
+    from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+    from PySide6.QtWidgets import QDialog, QTextBrowser
+    shown = lambda cls: [w for w in page.findChildren(cls) if w.isVisible()]  # noqa: E731
+    doc = None
+    if hasattr(page, "pdf_spec"):
+        doc = tables_doc([page.pdf_spec()])
+    elif tables := shown(DataTable):
+        doc = tables_doc([t.pdf_spec() for t in tables])
+    elif views := shown(QTextBrowser):
+        doc = views[0].document().clone()
+    printer = QPrinter(QPrinter.HighResolution)
+    printer.setPageOrientation(QPageLayout.Portrait if getattr(page, "print_portrait", False) else QPageLayout.Landscape)
+    printer.setDocName(getattr(page, "title", config.APP_NAME))
+    if QPrintDialog(printer, page).exec() != QDialog.Accepted:
+        return
+    if doc is not None:
+        doc.print_(printer)
+        return
+    pm = page.grab()  # charts and forms: print what is on screen, scaled to fit the paper
+    p = QPainter(printer)
+    r = p.viewport()
+    size = pm.size().scaled(r.size(), Qt.KeepAspectRatio)
+    p.setViewport(r.x(), r.y(), size.width(), size.height())
+    p.setWindow(pm.rect())
+    p.drawPixmap(0, 0, pm)
+    p.end()
 
 
 # ---------------------------------------------------------------- inputs

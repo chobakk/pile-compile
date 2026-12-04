@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListW
 from app.core import config
 from app.services import settings_service
 from app.ui import theme
-from app.ui.widgets import now_str
+from app.ui.widgets import now_str, print_page
 from app.utils.jalali import today_jalali_long
 
 
@@ -44,7 +44,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{config.APP_NAME} — سامانه مدیریت تولید شمع بتنی")
         self.resize(1440, 900)
         self.setMinimumSize(1100, 700)
-        self.dark = settings_service.get("ui_dark", True) is not False
+        self.dark = settings_service.get("ui_dark", False) is True  # light by default
         root = QWidget()
         self.setCentralWidget(root)
         h = QHBoxLayout(root)
@@ -111,7 +111,12 @@ class MainWindow(QMainWindow):
         self.theme_btn.setToolTip("تم روشن / تیره")
         self.theme_btn.setCursor(Qt.PointingHandCursor)
         self.theme_btn.clicked.connect(self.toggle_theme)
-        for w in (self.date_lbl, self.clock, self.theme_btn):
+        self.print_btn = QPushButton()
+        self.print_btn.setObjectName("Ghost")
+        self.print_btn.setToolTip("چاپ این صفحه")
+        self.print_btn.setCursor(Qt.PointingHandCursor)
+        self.print_btn.clicked.connect(lambda: print_page(self.stack.currentWidget()))
+        for w in (self.date_lbl, self.clock, self.print_btn, self.theme_btn):
             th.addWidget(w)
             th.addSpacing(10)
         main.addWidget(top)
@@ -240,6 +245,7 @@ class MainWindow(QMainWindow):
     def apply_theme(self):
         QApplication.instance().setStyleSheet(theme.stylesheet(self.dark))
         self.theme_btn.setIcon(theme.icon("white-balance-sunny" if self.dark else "weather-night"))
+        self.print_btn.setIcon(theme.icon("printer"))
         for i, e in enumerate(self.entries):
             if not isinstance(e, str):
                 self.nav.item(i).setIcon(theme.icon(e[0], e[1], "#1A1203"))

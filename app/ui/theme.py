@@ -12,7 +12,7 @@ LIGHT = dict(bg="#F3F5F9", panel="#FFFFFF", card="#FFFFFF", card2="#F7F9FC", bor
              warn="#D97706", info="#0284C7", sel="#FFF1DA", sidebar="#111A2E", input="#FFFFFF")
 CHART_COLORS = ["#F5A524", "#38BDF8", "#22C55E", "#A78BFA", "#F472B6", "#FB7185"]
 
-_current = DARK
+_current = LIGHT
 
 
 def colors() -> dict:
@@ -40,7 +40,7 @@ def icon(name: str, color: str | None = None, selected: str | None = None) -> QI
     return qta.icon(f"mdi6.{name}", color=c, color_selected=selected or c)
 
 
-def stylesheet(dark: bool = True) -> str:
+def stylesheet(dark: bool = False) -> str:
     global _current
     c = _current = DARK if dark else LIGHT
     return f"""

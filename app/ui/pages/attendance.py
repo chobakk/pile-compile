@@ -11,7 +11,7 @@ from app.ui import theme
 from app.ui.pages.production import _month_bar
 from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, KpiCard, button, combo, error, set_combo, toast)
 from app.utils.jalali import jalali_month_range
-from app.utils.jalali import WEEKDAYS, fa
+from app.utils.jalali import MONTHS, WEEKDAYS, fa
 
 CYCLE = [None, "present", "absent", "leave", "mission"]
 MARK = {"present": ("۱", "good"), "absent": ("۰", "bad"), "leave": ("م", "warn"), "mission": ("ع", "info")}
@@ -30,6 +30,10 @@ class AttendancePage(QWidget):
         legend = QLabel("   ".join(f"<span style='color:{theme.colors()[c]}'>■</span> {t}" for t, c in
                                    [("حاضر", "good"), ("غایب", "bad"), ("مرخصی", "warn"), ("مأموریت", "info")]))
         bar.addWidget(legend)
+        for text, ic, fn in (("PDF", "file-pdf-box", self.export_pdf), ("خروجی اکسل", "microsoft-excel", self.export_xlsx)):
+            b = button(text, ic)
+            b.clicked.connect(fn)
+            bar.addWidget(b)
         lay.addLayout(bar)
         card = Card()
         self.grid = QTableWidget()
@@ -68,6 +72,39 @@ class AttendancePage(QWidget):
         g.setColumnWidth(len(self.days) + 2, 80)
         present = sum(1 for row in self.rows for v in row["marks"].values() if v == "present")
         self.summary.setText(fa(f"{len(self.rows)} نفر   ·   {present} نفر-روز حضور در این ماه"))
+
+    def _export_path(self, ext):
+        from pathlib import Path
+        from PySide6.QtWidgets import QFileDialog
+        from app.core import config
+        y, m = self.month.value()
+        who = self.contractor.currentText() if self.contractor.currentData() else "همه"
+        self._export_title = f"آمار روزانه کلی {who} {MONTHS[m - 1]} {y}"  # month name lets the importer read it back
+        path, _ = QFileDialog.getSaveFileName(self, "ذخیره", str(config.exports_dir() / f"{self._export_title}.{ext}"),
+                                              f"{ext.upper()} (*.{ext})")
+        return Path(path) if path else None
+
+    def export_xlsx(self):
+        from app.utils.excel import export_attendance_grid
+        if path := self._export_path("xlsx"):
+            try:
+                export_attendance_grid(path, self._export_title, self.days, self.rows)
+                toast(self, "فایل اکسل ذخیره شد ✓")
+            except OSError as e:
+                error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
+
+    def export_pdf(self):
+        from app.ui.widgets import write_pdf
+        if path := self._export_path("pdf"):
+            marks = {"present": "۱", "absent": "۰", "leave": "م", "mission": "ع"}
+            rows = [[fa(i), r["name"], fa(r["national_id"]), *[marks.get(r["marks"].get(d), "") for d in self.days],
+                     fa(sum(1 for v in r["marks"].values() if v == "present"))] for i, r in enumerate(self.rows, 1)]
+            try:
+                write_pdf(path, self._export_title, ["ردیف", "نام", "کد ملی", *[fa(i + 1) for i in range(len(self.days))],
+                                                     "جمع"], rows)
+                toast(self, "فایل PDF ذخیره شد ✓")
+            except OSError as e:
+                error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
 
     def _cell(self, status, d):
         text, color = MARK.get(status, ("", None))

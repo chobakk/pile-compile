@@ -113,3 +113,43 @@ def test_corrupt_backup_rejected(db, tmp_path):
     bad.write_bytes(b"not a zip")
     with pytest.raises(ValueError):
         bs.read_backup(bad)
+
+
+def test_merge_moves_records_and_keeps_clashes(db):
+    from datetime import date
+    from app.core.database import session_scope
+    from app.models import Attendance
+    from app.services import checks_service
+    from app.services import employee_service as es
+    from app.services import production_service as ps
+    from conftest import make_nid
+    a = es.save_employee({"national_id": make_nid("123456780"), "first_name": "مجید", "last_name": "تست"})
+    b = es.save_employee({"national_id": make_nid("223456780"), "first_name": "مجید", "last_name": "تست"})
+    ps.set_attendance(a.id, date(2026, 1, 1), "present")
+    ps.set_attendance(b.id, date(2026, 1, 1), "present")  # clash: stays on b
+    ps.set_attendance(b.id, date(2026, 1, 2), "present")
+    ps.save_advance(date(2026, 1, 2), b.id, 1000)
+    assert any(r["kind"] == "نفر تکراری" for r in checks_service.run())
+    assert es.merge_employees(a.id, b.id) == {"moved": 2, "duplicates_left": 1}
+    with session_scope() as s:
+        assert s.query(Attendance).filter_by(employee_id=a.id).count() == 2
+    assert not [e for e in es.list_employees() if e.id == b.id]  # deactivated, not deleted
+    assert not any(r["kind"] == "نفر تکراری" for r in checks_service.run())
+    assert ps.person_history(a.id)["advances"][0]["amount"] == 1000
+
+
+def test_attendance_grid_export_reimports(db, tmp_path):
+    from datetime import date
+    from app.services import employee_service as es
+    from app.services import import_service as imp
+    from app.services import production_service as ps
+    from app.utils.excel import export_attendance_grid
+    from conftest import make_nid
+    e = es.save_employee({"national_id": make_nid("323456780"), "first_name": "قاسم", "last_name": "تست"})
+    days, rows = ps.attendance_month(1405, 7, None)
+    ps.set_attendance(e.id, days[0], "present")
+    ps.set_attendance(e.id, days[1], "absent")
+    days, rows = ps.attendance_month(1405, 7, None)
+    f = export_attendance_grid(tmp_path / "آمار روزانه کلی پرسنل مهر.xlsx", "مهر", days, rows)
+    p = imp.plan_file(f)[0]
+    assert p.kind == "attendance" and all(r.action != "error" for r in p.rows)

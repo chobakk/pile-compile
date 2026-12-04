@@ -13,6 +13,7 @@ from app.utils.jalali import today_jalali_long
 
 def _pages():
     from app.ui.pages.attendance import AdvancesPage, AttendancePage, PayrollPage
+    from app.ui.pages.checks import ChecksPage
     from app.ui.pages.dashboard import DashboardPage
     from app.ui.pages.employees import ContractorsPage, EmployeesPage
     from app.ui.pages.importer import ImporterPage
@@ -27,7 +28,7 @@ def _pages():
             "مالی",
             ("cash-multiple", "#FACC15", PayrollPage), ("cash-fast", "#FB7185", AdvancesPage),
             "داده و سیستم",
-            ("database-import", "#38BDF8", ImporterPage), ("backup-restore", "#22C55E", BackupPage),
+            ("database-import", "#38BDF8", ImporterPage), ("shield-check", "#F43F5E", ChecksPage), ("backup-restore", "#22C55E", BackupPage),
             ("history", "#A78BFA", AuditPage), ("cog", "#94A3B8", SettingsPage)]
 
 
@@ -162,18 +163,13 @@ class MainWindow(QMainWindow):
         from app.services import update_service
         from app.ui.widgets import confirm, error, toast
         if "e" in box:
-            return manual and error(self, f"اتصال به گیت‌هاب ممکن نشد:
-{box['e']}")
+            return manual and error(self, f"اتصال به گیت‌هاب ممکن نشد:\n{box['e']}")
         r = box["r"]
         if not r:
             return manual and toast(self, "برنامه به‌روز است ✓" if settings_service.get("update_repo", config.UPDATE_REPO) else
                                     "اول آدرس مخزن را در تنظیمات وارد کنید")
-        if not confirm(self, f"نسخه جدید {r['version']} آماده است (نسخه فعلی {config.APP_VERSION}).
-
-"
-                             f"{r['notes'][:600]}
-
-دانلود و نصب شود؟ برنامه بسته و دوباره باز می‌شود."):
+        if not confirm(self, f"نسخه جدید {r['version']} آماده است (نسخه فعلی {config.APP_VERSION}).\n\n"
+                             f"{r['notes'][:600]}\n\nدانلود و نصب شود؟ برنامه بسته و دوباره باز می‌شود."):
             return
         dlg = QProgressDialog("در حال دانلود نسخه جدید…", None, 0, 100, self)
         dlg.setWindowModality(Qt.WindowModal)
@@ -182,8 +178,7 @@ class MainWindow(QMainWindow):
             update_service.download_and_restart(r["url"], lambda v: (dlg.setValue(v), QApplication.processEvents()))
         except Exception as e:  # noqa: BLE001 - a failed update leaves the current exe working
             dlg.close()
-            return error(self, f"به‌روزرسانی انجام نشد:
-{e}")
+            return error(self, f"به‌روزرسانی انجام نشد:\n{e}")
         QApplication.quit()
 
     def _tick(self):

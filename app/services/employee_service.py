@@ -118,3 +118,30 @@ def save_contractor(data: dict, contractor_id: int | None = None) -> Contractor:
         audit(s, "update" if old else "create", "contractors", c, old, snapshot(c) if old else None,
               summary=f"پیمانکار {name}")
         return c
+
+
+def merge_employees(keep_id: int, drop_id: int) -> dict:
+    """Same person under two national IDs: move drop's records to keep, deactivate drop (never deleted).
+    A record that would clash (same day/month already on keep) stays on drop; the counts are returned."""
+    from app.models import Advance, Attendance, PayrollRecord, PieceworkEntry, WageRate
+    if keep_id == drop_id:
+        raise ValidationError("دو نفر متفاوت انتخاب کنید")
+    keys = {Attendance: ("work_date",), PieceworkEntry: ("work_date", "work_item_id"), PayrollRecord: ("year", "month"),
+            Advance: None, WageRate: None}
+    moved, kept = 0, 0
+    with session_scope() as s:
+        keep, drop = s.get(Employee, keep_id), s.get(Employee, drop_id)
+        for model, key in keys.items():
+            taken = ({tuple(getattr(r, k) for k in key) for r in s.scalars(select(model).where(model.employee_id == keep_id))}
+                     if key else set())
+            for r in s.scalars(select(model).where(model.employee_id == drop_id)).all():
+                if key and tuple(getattr(r, k) for k in key) in taken:
+                    kept += 1
+                    continue
+                r.employee_id = keep_id
+                moved += 1
+        drop.active = False
+        drop.notes = ((drop.notes or "") + f"\nادغام شده در {keep.national_id}").strip()
+        audit(s, "merge", "employees", keep, summary=f"ادغام {drop.national_id} در {keep.national_id}: "
+                                                    f"{moved} سابقه منتقل، {kept} تکراری ماند")
+    return {"moved": moved, "duplicates_left": kept}

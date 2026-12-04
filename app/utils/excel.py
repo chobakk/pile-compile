@@ -56,3 +56,32 @@ def export_table(path: Path, title: str, headers: list[str], rows: list[list], f
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path
+
+
+EXCEL_MARK = {"present": 1, "absent": 0, "leave": "م", "mission": "ع"}
+
+
+def export_attendance_grid(path: Path, title: str, days: list, rows: list[dict]) -> Path:
+    """Same layout as «آمار روزانه کلی …» (ردیف، نام، کد ملی، روز ۱..۳۱، جمع) so the importer can read it back.
+    rows: {"name", "national_id", "marks": {date: status}}."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = title.split()[-2][:31] if len(title.split()) > 1 else title[:31]  # sheet = month name, like the originals
+    ws.sheet_view.rightToLeft = True
+    ws.append(["ردیف", "نام و نام خانوادگی", "کد ملی", *range(1, len(days) + 1), "جمع حضور"])
+    for c in ws[1]:
+        c.font, c.fill = Font(name="Vazirmatn", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F2937")
+        c.alignment = Alignment(horizontal="center")
+    for i, r in enumerate(rows, 1):
+        marks = [EXCEL_MARK.get(r["marks"].get(d)) for d in days]
+        ws.append([i, r["name"], r["national_id"], *marks, sum(1 for m in marks if m == 1)])
+        ws.cell(ws.max_row, 3).number_format = "@"
+    for col in range(4, len(days) + 5):
+        ws.column_dimensions[ws.cell(1, col).column_letter].width = 4.5
+    ws.column_dimensions["B"].width, ws.column_dimensions["C"].width = 26, 14
+    ws.column_dimensions[ws.cell(1, len(days) + 4).column_letter].width = 10
+    ws.freeze_panes = "D2"
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path

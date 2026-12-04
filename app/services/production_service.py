@@ -313,3 +313,23 @@ def dashboard(start: date, end: date) -> dict:
             "present_per_day": [(date.fromordinal(o), per_day.get(date.fromordinal(o), 0))
                                 for o in range(max(start, first30).toordinal(), last.toordinal() + 1)],
             "top_piecework": [(f"{a} {b}", job, n) for a, b, job, n in top], "today_present": today_present}
+
+
+def person_history(employee_id: int) -> dict:
+    """Person file: everything about one national ID, newest first."""
+    import jdatetime
+    months = defaultdict(lambda: {"present": 0, "absent": 0, "leave": 0, "mission": 0})
+    with session_scope() as s:
+        for d, st in s.execute(select(Attendance.work_date, Attendance.status).where(Attendance.employee_id == employee_id)):
+            j = jdatetime.date.fromgregorian(date=d)
+            months[(j.year, j.month)][st] = months[(j.year, j.month)].get(st, 0) + 1
+        adv = [{"date": a.paid_on, "amount": a.amount, "account": a.account, "receipt": a.receipt, "notes": a.notes}
+               for a in s.scalars(select(Advance).where(Advance.employee_id == employee_id).order_by(Advance.paid_on.desc()))]
+        pay_months = list(s.execute(select(PayrollRecord.year, PayrollRecord.month)
+                                    .where(PayrollRecord.employee_id == employee_id)))
+        nid = s.get(Employee, employee_id).national_id
+    pay = [{"month": f"{y}/{m:02d}", **r} for y, m in sorted(pay_months, reverse=True)
+           for r in payroll_month(y, m) if r["national_id"] == nid]
+    return {"attendance": [{"month": f"{y}/{m:02d}", **v} for (y, m), v in sorted(months.items(), reverse=True)],
+            "piecework": list_piecework(date(1900, 1, 1), date(2200, 1, 1), employee_id),
+            "payroll": pay, "advances": adv}

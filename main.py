@@ -1,6 +1,6 @@
 """PILE COMPILE entry point.
 Hidden flags for checking a build: --screenshot <png> [page index] saves a window capture and exits; --selftest exits 0 if
-the DB opens."""
+the DB opens and every page's code loads."""
 import logging
 import sys
 
@@ -62,7 +62,9 @@ def main() -> int:
         QMessageBox.critical(None, "خطا در اجرای برنامه", f"برنامه نتوانست اطلاعات را باز کند:\n\n{e}\n\n"
                              f"پوشه: {config.data_dir()}")
         return 1
-    if "--selftest" in sys.argv:
+    if "--selftest" in sys.argv:  # also loads every page's code: a syntax error must fail the check, not the user
+        from app.ui.main_window import _pages
+        _pages()
         return 0
     from app.services import backup_service
     try:

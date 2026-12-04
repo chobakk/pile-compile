@@ -254,9 +254,12 @@ class DataTable(QWidget):
         self.count.setObjectName("Muted")
         self.export_btn = button("خروجی اکسل", "microsoft-excel")
         self.export_btn.clicked.connect(self.export)
+        self.pdf_btn = button("PDF", "file-pdf-box")
+        self.pdf_btn.clicked.connect(self.export_pdf)
         self.toolbar = bar
         bar.addWidget(self.search, 1)
         bar.addWidget(self.count)
+        bar.addWidget(self.pdf_btn)
         bar.addWidget(self.export_btn)
         lay.addLayout(bar)
         self.view = QTableView()
@@ -324,6 +327,50 @@ class DataTable(QWidget):
             toast(self, "فایل اکسل ذخیره شد ✓")
         except OSError as e:
             error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
+
+    def export_pdf(self):
+        default = config.exports_dir() / f"{self.export_title}-{jdatetime.date.today().strftime('%Y-%m-%d')}.pdf"
+        path, _ = QFileDialog.getSaveFileName(self, "ذخیره PDF", str(default), "PDF (*.pdf)")
+        if not path:
+            return
+        rows = self.visible_rows()
+        totals = {c.key: sum((r.get(c.key) or 0) for r in rows) for c in self.cols if c.total}
+        try:
+            write_pdf(Path(path), self.export_title, [c.title for c in self.cols],
+                      [[self.model.display(c, r.get(c.key)) for c in self.cols] for r in rows],
+                      [self.model.display(c, totals[c.key]) if c.key in totals else ("جمع" if i == 0 else "")
+                       for i, c in enumerate(self.cols)] if totals and rows else None,
+                      f"جستجو: {self.search.text()}" if self.search.text() else "")
+            toast(self, "فایل PDF ذخیره شد ✓")
+        except OSError as e:
+            error(self, f"ذخیره نشد (فایل باز است؟):\n{e}")
+
+
+def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]], total: list[str] | None = None,
+              sub: str = "") -> Path:
+    """A4 landscape RTL table through Qt's own PDF writer (no extra dependency)."""
+    import html
+    from PySide6.QtGui import QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument
+    e = lambda v: html.escape(str(v if v is not None else ""))  # noqa: E731
+    head = "".join(f"<th>{e(h)}</th>" for h in headers)
+    body = "".join("<tr>" + "".join(f"<td>{e(v)}</td>" for v in r) + "</tr>" for r in rows)
+    if total:
+        body += "<tr style='font-weight:bold;background:#F3F4F6'>" + "".join(f"<td>{e(v)}</td>" for v in total) + "</tr>"
+    stamp = jdatetime.datetime.now().strftime("%Y/%m/%d %H:%M")
+    doc = QTextDocument()
+    doc.setDefaultFont(QFont("Vazirmatn", 8))
+    doc.setHtml(f"<div dir='rtl'><h2 style='color:#B45309'>{e(title)}</h2>"
+                f"<p style='color:#6B7280'>{e(config.APP_NAME)} · {fa(stamp)} {e(sub)}</p>"
+                f"<table dir='rtl' border='1' cellspacing='0' cellpadding='4' width='100%' style='border-color:#D1D5DB'>"
+                f"<tr style='background:#1F2937;color:white'>{head}</tr>{body}</table></div>")
+    w = QPdfWriter(str(path))
+    w.setPageSize(QPageSize(QPageSize.A4))
+    w.setPageOrientation(QPageLayout.Landscape)
+    w.setResolution(120)
+    w.setTitle(title)
+    doc.setPageSize(w.pageLayout().paintRectPixels(w.resolution()).size().toSizeF())
+    doc.print_(w)
+    return path
 
 
 # ---------------------------------------------------------------- inputs

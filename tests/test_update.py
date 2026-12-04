@@ -6,7 +6,8 @@ import json
 def test_newer_release_found_older_ignored(db, monkeypatch):
     from app.core import config
     from app.services import settings_service, update_service as us
-    assert us.check() is None  # no repo set → never touches the network
+    settings_service.set_value("update_repo", "")
+    assert us.check() is None  # repo cleared in Settings → never touches the network
     settings_service.set_value("update_repo", "x/y")
     rel = {"tag_name": "v9.0.0", "body": "n", "assets": [{"name": "PileCompile.exe", "browser_download_url": "u"}]}
     monkeypatch.setattr(us.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(rel).encode()))

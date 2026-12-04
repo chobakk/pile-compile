@@ -16,7 +16,7 @@ def _ver(tag: str) -> tuple:
 
 def check() -> dict | None:
     """{"version", "url", "notes"} of a newer release, else None. Raises on network errors (caller decides)."""
-    repo = (settings_service.get("update_repo", "") or "").strip()
+    repo = (settings_service.get("update_repo", config.UPDATE_REPO) or "").strip()
     if not repo:
         return None
     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",

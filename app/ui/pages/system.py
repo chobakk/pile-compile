@@ -184,7 +184,7 @@ class SettingsPage(QWidget):
         lay.addWidget(a)
         b = Card("به‌روزرسانی از گیت‌هاب", "github")
         f = QFormLayout()
-        self.repo = QLineEdit(settings_service.get("update_repo", "") or "")
+        self.repo = QLineEdit(settings_service.get("update_repo", config.UPDATE_REPO) or "")
         self.repo.setPlaceholderText("owner/repo  مثلاً  ali/pile-compile")
         self.repo.setLayoutDirection(Qt.LeftToRight)
         f.addRow("مخزن (Releases)", self.repo)

@@ -166,7 +166,7 @@ class MainWindow(QMainWindow):
 {box['e']}")
         r = box["r"]
         if not r:
-            return manual and toast(self, "برنامه به‌روز است ✓" if settings_service.get("update_repo") else
+            return manual and toast(self, "برنامه به‌روز است ✓" if settings_service.get("update_repo", config.UPDATE_REPO) else
                                     "اول آدرس مخزن را در تنظیمات وارد کنید")
         if not confirm(self, f"نسخه جدید {r['version']} آماده است (نسخه فعلی {config.APP_VERSION}).
 

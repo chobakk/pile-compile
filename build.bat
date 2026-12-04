@@ -13,3 +13,8 @@ cd /d "%~dp0"
   --exclude-module PySide6.QtQml --exclude-module PySide6.QtMultimedia --exclude-module tkinter ^
   --exclude-module pytest ^
   main.py
+if errorlevel 1 (echo Build failed & exit /b 1)
+rem Install: the live app and its database live in E:\app (DB sits next to the exe).
+if not exist E:\app mkdir E:\app
+copy /y dist\PileCompile.exe E:\app\ >nul || (echo Copy to E:\app failed - is the app open? & exit /b 1)
+echo Installed to E:\app\PileCompile.exe

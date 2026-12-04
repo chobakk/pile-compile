@@ -211,9 +211,8 @@ class PayrollPage(QWidget):
         sl.addWidget(note)
         self.table = DataTable([Col("national_id", "کد ملی", "nid"), Col("name", "نام"), Col("job", "سمت"),
                                 Col("daily_wage", "مزد روزانه", "money"), Col("attendance_days", "روز حضور", "num", True),
-                                Col("contract_days", "روز کنتراتی", "num", True), Col("disciplinary_h", "کسر انضباطی", "num"),
-                                Col("hourly_deduction_h", "کسر ساعتی", "num"), Col("incentive_ot_h", "اضافه‌کار تشویقی", "num"),
-                                Col("hourly_ot_h", "اضافه‌کار ساعتی", "num"), Col("final_hours", "ساعت نهایی", "num", True),
+                                Col("contract_days", "روز کنتراتی", "num", True),
+                                Col("incentive_ot_h", "اضافه‌کار تشویقی", "num"), Col("final_hours", "ساعت نهایی", "num", True),
                                 Col("piecework_amount", "کنتراتی", "money", True), Col("final_pay", "حقوق نهایی", "money", True),
                                 Col("advance", "مساعده ماه", "money", True), Col("debt", "بدهی ماه قبل", "money", True), Col("net_pay", "خالص پرداختی", "money", True)],
                                "کارکرد و حقوق", ("cash-multiple", "سابقه‌ای برای این ماه نیست",

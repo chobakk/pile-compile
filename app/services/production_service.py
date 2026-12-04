@@ -226,8 +226,8 @@ def carried_debt(year: int, month: int) -> dict[int, int]:
         for eid, d, amt, ticked in s.execute(select(Advance.employee_id, Advance.paid_on, Advance.amount,
                                                     Advance.deducted_on).where(Advance.paid_on < start)):
             j = jdatetime.date.fromgregorian(date=d)
-            if ticked and (eid, (j.year, j.month)) not in per:
-                continue  # ticked «کسر شد»: taken from a pay this app has no record of, so nothing is owed
+            if ticked:
+                continue  # ticked «کسر شد»: already settled outside this app, never deducted again
             adv[(eid, (j.year, j.month))] = adv.get((eid, (j.year, j.month)), 0) + amt
     debt = {}
     for key in sorted(set(per) | set(adv), key=lambda k: k[1]):
@@ -246,9 +246,11 @@ def latest_advance_month() -> tuple[int, int] | None:
 
 
 def advance_totals(start: date, end: date) -> dict[int, int]:
+    """Advances to deduct from pay in the period; ticked «کسر شد» ones are already settled and left out."""
     with session_scope() as s:
         return dict(s.execute(select(Advance.employee_id, func.sum(Advance.amount))
-                              .where(Advance.paid_on.between(start, end)).group_by(Advance.employee_id)).all())
+                              .where(Advance.paid_on.between(start, end), Advance.deducted_on.is_(None))
+                              .group_by(Advance.employee_id)).all())
 
 
 def list_advances(start: date, end: date) -> list[dict]:
@@ -266,13 +268,14 @@ def _payroll_keys(s) -> set:
 
 
 def _advance_status(a: Advance, paid: set) -> dict:
-    """An advance is settled when that month's payroll (which deducts it) exists, or it was ticked «کسر شد»."""
+    """An advance is settled when ticked «کسر شد» (settled outside, never deducted here) or that month's payroll,
+    which deducts it, exists."""
     import jdatetime
     j = jdatetime.date.fromgregorian(date=a.paid_on)
-    if (a.employee_id, j.year, j.month) in paid:
-        return {"deducted": True, "status": f"کسر از حقوق {j.year}/{j.month:02d}"}
     if a.deducted_on:
         return {"deducted": True, "status": "کسر شد (تیک)"}
+    if (a.employee_id, j.year, j.month) in paid:
+        return {"deducted": True, "status": f"کسر از حقوق {j.year}/{j.month:02d}"}
     return {"deducted": False, "status": "باز – کسر نشده", "_color": "warn"}
 
 
@@ -658,3 +661,37 @@ def contractor_summary(kind: str, year: int, upto: int) -> tuple[list[tuple[int,
         out.append(row("هزینه سرویس", lambda rows: sum(r.get("service_cost") or 0 for r in rows), True))
     out.append(row("جمع کل (ریال)", lambda rows: sum(r["total"] for r in rows), True))
     return months, out
+
+
+def pay_day(start: tuple[int, int], end: tuple[int, int]) -> tuple[list[tuple[int, int]], list[dict]]:
+    """Like «پرداخت حقوق شهریور مهر.xlsx»: for the chosen months (one or more not-yet-paid months),
+    پرداخت = Σ حقوق نهایی − مساعده‌های همان ماه‌ها − بدهی قبلی. A negative result is what the person owes us."""
+    months, (y, m) = [], start
+    while (y, m) <= end:
+        months.append((y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    if not months:
+        return [], []
+    debt = carried_debt(*months[0])
+    adv = advance_totals(jalali_month_range(*months[0])[0], jalali_month_range(*months[-1])[1])
+    with session_scope() as s:
+        recs = s.execute(select(PayrollRecord, Employee).join(Employee)
+                         .where((PayrollRecord.year * 100 + PayrollRecord.month).between(
+                             months[0][0] * 100 + months[0][1], months[-1][0] * 100 + months[-1][1])))
+        rows = {}
+        for p, e in recs:
+            r = rows.setdefault(e.id, {"employee_id": e.id, "name": e.full_name, "national_id": e.national_id,
+                                       "card_no": e.card_no, "iban": e.iban, "_avatar": e.full_name,
+                                       **{f"m{i}": None for i in range(len(months))}})
+            r[f"m{months.index((p.year, p.month))}"] = p.final_pay
+            r["daily_wage"] = p.daily_wage  # the latest month's wage wins (rows come in any order; fine for display)
+    for eid, r in rows.items():
+        r["earned"] = sum(r[f"m{i}"] or 0 for i in range(len(months)))
+        # advances: the month's payroll import may carry its own figure when no advance rows exist
+        r["advance"] = adv.get(eid, 0)
+        r["debt"] = debt.get(eid, 0)
+        net = r["earned"] - r["advance"] - r["debt"]
+        r["pay"], r["owed"] = max(net, 0), max(-net, 0)
+        if r["owed"]:
+            r["_color"] = "bad"
+    return months, sorted(rows.values(), key=lambda r: (-r["pay"], r["owed"], r["name"]))

@@ -246,6 +246,64 @@ class PayrollPage(QWidget):
         self.piece.set_rows(ps.personnel_sheets(*jalali_month_range(y, m))["کل"]["rows"])
 
 
+class PayDayPage(QWidget):
+    """Like «پرداخت حقوق شهریور مهر.xlsx»: pick the unpaid month(s); the database fills each person's pay."""
+    title, subtitle = "Pay day", ("پرسنل محمودیان · پرداخت = جمع حقوق نهایی ماه‌ها − مساعده‌های همان ماه‌ها − بدهی قبلی · "
+                                  "منفی یعنی بدهی به ما")
+
+    def __init__(self):
+        super().__init__()
+        from app.ui.widgets import MonthPicker
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 18, 24, 24)
+        lay.setSpacing(14)
+        bar = QHBoxLayout()
+        self.start, self.end = MonthPicker(), MonthPicker()
+        last = ps.payroll_months()
+        for w in (self.start, self.end):
+            if last:
+                w.set_value(*last[0])
+            w.changed.connect(self.refresh)
+        for w in (QLabel("از ماه:"), self.start, QLabel("تا ماه:"), self.end):
+            bar.addWidget(w)
+        bar.addStretch()
+        lay.addLayout(bar)
+        k = QHBoxLayout()
+        k.setSpacing(14)
+        self.k_pay = KpiCard("جمع پرداختی", "cash-multiple", "#22C55E", "ریال – به پرسنل")
+        self.k_owed = KpiCard("جمع بدهی به ما", "account-cash-outline", "#EF4444", "ریال – پرداختی منفی")
+        self.k_people = KpiCard("تعداد نفرات", "account-group", "#38BDF8", "نفر")
+        for w in (self.k_pay, self.k_owed, self.k_people):
+            k.addWidget(w)
+        lay.addLayout(k)
+        self.card = Card()
+        lay.addWidget(self.card, 1)
+        self.table = None
+        self.refresh()
+
+    def refresh(self):
+        a, b = self.start.value(), self.end.value()
+        if a > b:
+            a, b = b, a
+        months, rows = ps.pay_day(a, b)
+        if self.table:
+            self.table.setParent(None)
+        cols = [Col("name", "نام و نام خانوادگی", width=190), Col("national_id", "کد ملی", "nid"),
+                Col("daily_wage", "مزد روزانه", "money")]
+        cols += [Col(f"m{i}", f"حقوق نهایی {MONTHS[m - 1]}", "money", True) for i, (_, m) in enumerate(months)]
+        cols += [Col("advance", "مساعده", "money", True), Col("debt", "بدهی قبلی", "money", True),
+                 Col("pay", "پرداخت (ریال)", "money", True), Col("owed", "بدهی به ما", "money", True),
+                 Col("card_no", "شماره کارت", "nid"), Col("iban", "شماره شبا", "nid")]
+        span = MONTHS[a[1] - 1] + ("" if a == b else f" تا {MONTHS[b[1] - 1]}")
+        self.table = DataTable(cols, f"پرداخت حقوق {span} {b[0]}",
+                               ("cash-remove", "حقوقی برای این ماه‌ها ثبت نشده", "فایل «کارکرد» ماه را وارد کنید"))
+        self.table.set_rows(rows)
+        self.card.lay.addWidget(self.table)
+        self.k_pay.set(sum(r["pay"] for r in rows))
+        self.k_owed.set(sum(r["owed"] for r in rows))
+        self.k_people.set(len(rows))
+
+
 class AdvanceDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
@@ -317,7 +375,7 @@ class AdvancesPage(QWidget):
         tick, untick = button("کسر شد ✓", "check-circle", "Primary"), button("کسر نشده", "undo")
         tick.clicked.connect(lambda: self.tick(True))
         untick.clicked.connect(lambda: self.tick(False))
-        hint = QLabel("مساعده‌ای که حقوقِ آن ماه در برنامه ثبت شده خودکار «کسر از حقوق» است؛ بقیه را بعد از کسر، تیک بزنید")
+        hint = QLabel("«کسر از حقوق»: با حقوق همان ماه در برنامه کم می‌شود · «کسر شد ✓»: جای دیگر تسویه شده و دیگر هیچ‌جا کم نمی‌شود")
         hint.setObjectName("Muted")
         mb.addWidget(hint, 1)
         mb.addWidget(untick)
@@ -366,8 +424,6 @@ class AdvancesPage(QWidget):
         row = self.table.current()
         if not row:
             return error(self, "یک مساعده را انتخاب کنید")
-        if row["status"].startswith("کسر از حقوق"):
-            return error(self, "این مساعده با حقوق همان ماه خودکار کسر شده است")
         ps.set_deducted([row["id"]], deducted)
         self.refresh()
         toast(self, "ثبت شد ✓")

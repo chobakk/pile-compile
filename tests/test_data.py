@@ -223,3 +223,25 @@ def test_advance_owed_until_ticked_deducted(db):
     assert r["open_count"] == 1 and r["owed"] == r["open_amount"] < 7_000_000
     ps.set_deducted(r["open_ids"], True)
     assert next(r for r in ps.advance_balances() if r["employee_id"] == eid)["owed"] == 0
+
+
+def test_pay_day_sums_months_minus_advances_and_negative_is_owed(db):
+    from app.core.database import session_scope
+    from app.models import PayrollRecord
+    from app.services import production_service as ps
+    from app.utils.jalali import jalali_month_range
+    eid = _emp().id
+    with session_scope() as s:
+        s.add_all([PayrollRecord(employee_id=eid, year=1405, month=6, final_pay=700_000_000, daily_wage=25_000_000),
+                   PayrollRecord(employee_id=eid, year=1405, month=7, final_pay=300_000_000, daily_wage=25_000_000)])
+    d6 = jalali_month_range(1405, 6)[0]
+    ps.save_advance(d6, eid, 100_000_000)
+    ps.save_advance(d6, eid, 500_000_000)  # e.g. last month's salary paid out: ticked, never deducted
+    ps.set_deducted([max(r["id"] for r in ps.list_advances(*jalali_month_range(1405, 6)))], True)
+    months, rows = ps.pay_day((1405, 6), (1405, 7))
+    r = rows[0]
+    assert months == [(1405, 6), (1405, 7)] and (r["m0"], r["m1"], r["advance"]) == (700_000_000, 300_000_000, 100_000_000)
+    assert (r["pay"], r["owed"]) == (900_000_000, 0)
+    ps.save_advance(jalali_month_range(1405, 7)[0], eid, 2_000_000_000)
+    r = ps.pay_day((1405, 6), (1405, 7))[1][0]
+    assert (r["pay"], r["owed"]) == (0, 1_100_000_000)

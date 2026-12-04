@@ -14,7 +14,7 @@ from app.utils.jalali import today_jalali_long
 
 
 def _pages():
-    from app.ui.pages.attendance import AdvancesPage, AttendancePage, PayrollPage
+    from app.ui.pages.attendance import AdvancesPage, AttendancePage, PayDayPage, PayrollPage
     from app.ui.pages.checks import ChecksPage
     from app.ui.pages.dashboard import DashboardPage
     from app.ui.pages.employees import ContractorsPage, EmployeesPage
@@ -29,7 +29,7 @@ def _pages():
             ("hammer-wrench", "#38BDF8", PieceworkPage), ("account-hard-hat", "#A78BFA", EmployeesPage),
             ("domain", "#2DD4BF", ContractorsPage),
             "مالی",
-            ("cash-multiple", "#FACC15", PayrollPage), ("cash-fast", "#FB7185", AdvancesPage),
+            ("cash-multiple", "#FACC15", PayrollPage), ("cash-check", "#22C55E", PayDayPage), ("cash-fast", "#FB7185", AdvancesPage),
             ("tag-multiple", "#34D399", PricesPage),
             "داده و سیستم",
             ("database-import", "#38BDF8", ImporterPage), ("shield-check", "#F43F5E", ChecksPage), ("backup-restore", "#22C55E", BackupPage),

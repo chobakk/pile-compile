@@ -13,3 +13,10 @@
 - Never overwrite an existing DB at startup. Migrations run only after an automatic backup.
 - If the exe folder is not writable (Program Files, read-only USB), show a clear Persian error and exit; never fall back silently to another location.
 - Copy the whole folder (exe + db + backups) to move to another PC. Close the app first.
+
+## ۱۴۰۵/۰۹/۱۳ — بانک اطلاعات پرسنلی مرجع است
+کاربر: «همه اسم‌ها، کدهای ملی و اطلاعات نفرات در بانک اطلاعات درست است؛ اگر جای دیگر اشتباه بود از بانک استفاده کن».
+ورود اطلاعات: کد ملی متفاوت با نام یکسان → نفر بانک (با هشدار)؛ نام نزدیک/ناقص → نفر بانک اگر فقط یک نفر شبیه باشد.
+## حقوق
+«حقوق.xlsx» فایل اصلی مزد است: مزد ماهانه = ۲۰ روز کار، هر روز ۱۰ ساعت (مزد ساعتی = مزد روزانه ÷ ۱۰).
+بدون تاریخ انتخابی، از اولین ماه دارای سابقه معتبر است (۱۴۰۵/۰۲/۰۱).

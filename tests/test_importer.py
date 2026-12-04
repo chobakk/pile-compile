@@ -124,3 +124,32 @@ def test_advances_import_and_net_pay(db, tmp_path):
     assert ps.payroll_month(1405, 8)[0]["net_pay"] == -50000000
     row = ps.payroll_month(1405, 9)[0]
     assert row["debt"] == 50000000 and row["net_pay"] == 250000000
+
+
+def test_name_alias_and_merged_duplicate_and_wage_default(db, tmp_path):
+    from datetime import date
+    from app.services import employee_service as es
+    from app.services import import_service as imp
+    from app.services import production_service as ps
+    imp.commit(imp.plan_file(_employees(tmp_path)))
+    e = es.list_employees()[0]
+    twin = es.save_employee({"national_id": make_nid("106200700"), "first_name": "قاسم", "last_name": "حیدری"})
+    es.merge_employees(e.id, twin.id)  # inactive twin must not block name matching
+    ps.set_attendance(e.id, date(2026, 5, 1), "present")
+    f = _book(tmp_path / "آمار روزانه پرسنل مهر ماه.xlsx", {"آمار برش": [
+        ["تاریخ", "نام و نام خانوادگی", "میلگرد8"],
+        ["1405/07/01", "قاسم حیدری", 3],
+        ["1405/07/02", "قاسم حیدرق", 2],  # one letter off → bank person, with a warning
+        ["1405/07/03", "قاسم حیدری", 1, ""],
+    ]})
+    rows = imp.plan_file(f)[0].rows
+    assert [r.action for r in rows] == ["create", "create", "create"] and rows[1].warnings
+    w = _book(tmp_path / "حقوق.xlsx", {"حقوق کلی": [
+        ["ردیف", "نام و نام خانوادگی", "کد ملی", "سمت", "مزد روز کاری", "مزد ساعت کاری"],
+        [1, "قاسم حیدری", int(NID), "برش", 25000000, 2500000]]})
+    p = imp.plan_file(w)[0]
+    assert p.kind == "wages" and not p.problems and p.params["effective_from"] == date(2026, 4, 21)  # 1405/02/01
+    from app.core.database import session_scope
+    with session_scope() as s:  # a different ID in another file is a typo: the bank person wins
+        found, warn = imp.Resolver(s).find(make_nid("555555555"), "قاسم حیدری")
+        assert found.national_id == NID and warn

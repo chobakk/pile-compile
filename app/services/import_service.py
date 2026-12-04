@@ -13,7 +13,7 @@ from pathlib import Path
 
 import jdatetime
 import openpyxl
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
@@ -226,20 +226,28 @@ class Resolver:
         key = name_key(name)
         if not key:
             return None, None
-        if key in self.by_key and len(self.by_key[key]) == 1:
-            e = self.by_key[key][0]
+        cands = self.by_key.get(key, [])
+        if len(cands) > 1 and sum(e.active for e in cands) == 1:  # a merged duplicate stays inactive under the same name
+            cands = [e for e in cands if e.active]
+        if len(cands) == 1:
+            e = cands[0]
             if nid and e.national_id and e.national_id != nid:
-                return None, f"هم‌نام با «{e.full_name}» ولی کد ملی متفاوت"
+                # the personnel bank is right about names and IDs (user rule); a different ID elsewhere is a typo
+                return e, f"کد ملی فایل ({nid}) با بانک اطلاعات ({e.national_id}) فرق دارد؛ کد بانک استفاده شد"
             return e, None
         if key in self.by_key:
             raise ValueError(f"چند نفر با نام «{name}» وجود دارد؛ کد ملی لازم است")
-        if nid:
-            return None, None
-        # Names without ID: accept a unique partial match («قاسم باوی» ↔ «قاسم باوی پور»).
-        cands = [e for k, lst in self.by_key.items() for e in lst if len(key) >= 6 and (key in k or k in key)]
+        # Unknown ID or none, name not exact: a unique partial match («قاسم باوی» ↔ «قاسم باوی پور»),
+        # else a unique near spelling («طالب بریحی» ↔ «طالب بریهی»).
+        active = [(k, e) for k, lst in self.by_key.items() for e in lst if e.active]
+        cands = [e for k, e in active if len(key) >= 6 and (key in k or k in key)]
+        if not cands:
+            from difflib import SequenceMatcher
+            score = {e: SequenceMatcher(None, key, k).ratio() for k, e in active}
+            cands = [e for e, v in score.items() if v >= 0.85]
         if len(cands) == 1:
-            return cands[0], f"با «{cands[0].full_name}» تطبیق داده شد (بدون کد ملی)"
-        if len(cands) > 1:
+            return cands[0], f"«{name}» با «{cands[0].full_name}» بانک اطلاعات تطبیق داده شد"
+        if len(cands) > 1 and not nid:
             raise ValueError(f"نام «{name}» با چند نفر مشابه است؛ کد ملی لازم است")
         return None, None
 
@@ -495,7 +503,13 @@ class _Planner:
     def wages(self):
         cols = {**self._person_cols(), **_hdr_map(self.header, PAY_COLS, False)}
         if not self.p.params.get("effective_from"):
-            self.p.problems.append("تاریخ شروع اعتبار مزد را وارد کنید")
+            # «حقوق» is the main wage list (user): valid from the first month on record unless a date is chosen
+            first = self.s.scalar(select(func.min(Attendance.work_date)))
+            if first:
+                j = jdatetime.date.fromgregorian(date=first)
+                self.p.params["effective_from"] = jalali_month_range(j.year, j.month)[0]
+            else:
+                self.p.problems.append("تاریخ شروع اعتبار مزد را وارد کنید")
         for rn, row in self.body:
             r = Row(rn, "")
             nid, name = _person(row, cols, r)

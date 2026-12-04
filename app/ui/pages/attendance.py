@@ -9,7 +9,9 @@ from app.services import employee_service as es
 from app.services import production_service as ps
 from app.ui import theme
 from app.ui.pages.production import _month_bar
-from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, KpiCard, button, combo, error, set_combo, toast)
+from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, KpiCard, button, combo, confirm, error, set_combo,
+                             toast)
+from app.utils.formatting import num
 from app.utils.jalali import jalali_month_range
 from app.utils.jalali import MONTHS, WEEKDAYS, fa
 
@@ -302,15 +304,51 @@ class AdvancesPage(QWidget):
         self.k_total = KpiCard("جمع مساعده ماه", "cash-fast", "#F59E0B", "ریال")
         self.k_people = KpiCard("تعداد نفرات", "account-cash", "#38BDF8", "نفر که مساعده گرفته‌اند")
         self.k_count = KpiCard("تعداد پرداخت", "receipt-text", "#A78BFA", "پرداخت در این ماه")
-        for w in (self.k_total, self.k_people, self.k_count):
+        self.k_owed = KpiCard("بدهی همه به ما", "account-cash-outline", "#EF4444", "مساعده کسرنشده + بدهی منتقل‌شده")
+        for w in (self.k_total, self.k_people, self.k_count, self.k_owed):
             k.addWidget(w)
         lay.addLayout(k)
         card = Card()
+        self.tabs = QTabWidget()
+        month_tab = QWidget()
+        ml = QVBoxLayout(month_tab)
+        ml.setContentsMargins(0, 8, 0, 0)
+        mb = QHBoxLayout()
+        tick, untick = button("کسر شد ✓", "check-circle", "Primary"), button("کسر نشده", "undo")
+        tick.clicked.connect(lambda: self.tick(True))
+        untick.clicked.connect(lambda: self.tick(False))
+        hint = QLabel("مساعده‌ای که حقوقِ آن ماه در برنامه ثبت شده خودکار «کسر از حقوق» است؛ بقیه را بعد از کسر، تیک بزنید")
+        hint.setObjectName("Muted")
+        mb.addWidget(hint, 1)
+        mb.addWidget(untick)
+        mb.addWidget(tick)
+        ml.addLayout(mb)
         self.table = DataTable([Col("date", "تاریخ", "date"), Col("national_id", "کد ملی", "nid"), Col("name", "نام"),
-                                Col("job", "سمت"), Col("amount", "مبلغ (ریال)", "money", True), Col("account", "حساب / کارت"),
-                                Col("receipt", "رسید"), Col("notes", "توضیحات")], "مساعده",
+                                Col("job", "سمت"), Col("amount", "مبلغ (ریال)", "money", True), Col("status", "وضعیت"),
+                                Col("account", "حساب / کارت"), Col("receipt", "رسید"), Col("notes", "توضیحات")], "مساعده",
                                ("cash-remove", "مساعده‌ای در این ماه ثبت نشده", "از «ثبت مساعده» یا ورود فایل مالی.xlsx"))
-        card.lay.addWidget(self.table)
+        ml.addWidget(self.table)
+        self.tabs.addTab(month_tab, theme.icon("calendar-month"), "مساعده‌های ماه")
+        owe_tab = QWidget()
+        ol = QVBoxLayout(owe_tab)
+        ol.setContentsMargins(0, 8, 0, 0)
+        ob = QHBoxLayout()
+        settle = button("همه مساعده‌های باز این نفر کسر شد ✓", "check-all", "Primary")
+        settle.clicked.connect(self.settle)
+        hint2 = QLabel("هر نفر یک ردیف · «بدهی به ما» = مساعده‌های کسرنشده + بدهی‌ای که از حقوق ماه‌های قبل منتقل شده")
+        hint2.setObjectName("Muted")
+        ob.addWidget(hint2, 1)
+        ob.addWidget(settle)
+        ol.addLayout(ob)
+        self.owe = DataTable([Col("national_id", "کد ملی", "nid"), Col("name", "نام"), Col("job", "سمت"),
+                              Col("owed", "بدهی به ما (ریال)", "money", True),
+                              Col("open_count", "تعداد مساعده باز", "num", True),
+                              Col("open_amount", "مساعده کسرنشده", "money", True),
+                              Col("total", "جمع همه مساعده‌ها", "money", True), Col("last", "آخرین مساعده", "date")],
+                             "بدهی هر نفر", ("cash-check", "مساعده‌ای ثبت نشده", ""))
+        ol.addWidget(self.owe)
+        self.tabs.addTab(owe_tab, theme.icon("account-cash"), "بدهی هر نفر")
+        card.lay.addWidget(self.tabs)
         lay.addWidget(card, 1)
         self.refresh()
 
@@ -320,6 +358,33 @@ class AdvancesPage(QWidget):
         self.k_total.set(sum(r["amount"] for r in rows))
         self.k_people.set(len({r["national_id"] for r in rows}))
         self.k_count.set(len(rows))
+        bal = ps.advance_balances()
+        self.owe.set_rows(bal)
+        self.k_owed.set(sum(r["owed"] for r in bal))
+
+    def tick(self, deducted: bool):
+        row = self.table.current()
+        if not row:
+            return error(self, "یک مساعده را انتخاب کنید")
+        if row["status"].startswith("کسر از حقوق"):
+            return error(self, "این مساعده با حقوق همان ماه خودکار کسر شده است")
+        ps.set_deducted([row["id"]], deducted)
+        self.refresh()
+        toast(self, "ثبت شد ✓")
+
+    def settle(self):
+        row = self.owe.current()
+        if not row:
+            return error(self, "یک نفر را انتخاب کنید")
+        if not row["open_ids"]:
+            return error(self, "این نفر مساعده باز ندارد" + ("؛ بدهی او از حقوق ماه‌های قبل است و با حقوق بعدی کسر می‌شود"
+                                                             if row["owed"] else ""))
+        if not confirm(self, f"{len(row['open_ids'])} مساعده باز {row['name']} به مبلغ {num(row['open_amount'])} ریال "
+                             "«کسر شد» علامت بخورد؟"):
+            return
+        ps.set_deducted(row["open_ids"], True)
+        self.refresh()
+        toast(self, "کسر شد ✓")
 
     def add(self):
         if AdvanceDialog(self).exec():

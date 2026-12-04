@@ -120,6 +120,7 @@ class Advance(Base, Timestamps):
     receipt: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(20), default="manual")
+    deducted_on: Mapped[date | None] = mapped_column(Date)  # ticked «کسر شد» by hand (no imported payroll that month)
 
 
 class Pile(Base, Timestamps):

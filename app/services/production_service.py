@@ -223,9 +223,11 @@ def carried_debt(year: int, month: int) -> dict[int, int]:
                                              .where((PayrollRecord.year * 100 + PayrollRecord.month) < year * 100 + month)):
             per[(eid, (y, m))] = (pay or 0, own or 0)
         adv = {}
-        for eid, d, amt in s.execute(select(Advance.employee_id, Advance.paid_on, Advance.amount)
-                                     .where(Advance.paid_on < start)):
+        for eid, d, amt, ticked in s.execute(select(Advance.employee_id, Advance.paid_on, Advance.amount,
+                                                    Advance.deducted_on).where(Advance.paid_on < start)):
             j = jdatetime.date.fromgregorian(date=d)
+            if ticked and (eid, (j.year, j.month)) not in per:
+                continue  # ticked «کسر شد»: taken from a pay this app has no record of, so nothing is owed
             adv[(eid, (j.year, j.month))] = adv.get((eid, (j.year, j.month)), 0) + amt
     debt = {}
     for key in sorted(set(per) | set(adv), key=lambda k: k[1]):
@@ -253,8 +255,67 @@ def list_advances(start: date, end: date) -> list[dict]:
     with session_scope() as s:
         q = (select(Advance, Employee).join(Employee).where(Advance.paid_on.between(start, end))
              .order_by(Advance.paid_on.desc()))
+        paid = _payroll_keys(s)
         return [{"id": a.id, "date": a.paid_on, "name": e.full_name, "national_id": e.national_id, "job": e.job_title,
-                 "amount": a.amount, "account": a.account, "receipt": a.receipt, "notes": a.notes} for a, e in s.execute(q)]
+                 "amount": a.amount, "account": a.account, "receipt": a.receipt, "notes": a.notes,
+                 **_advance_status(a, paid)} for a, e in s.execute(q)]
+
+
+def _payroll_keys(s) -> set:
+    return set(s.execute(select(PayrollRecord.employee_id, PayrollRecord.year, PayrollRecord.month)).all())
+
+
+def _advance_status(a: Advance, paid: set) -> dict:
+    """An advance is settled when that month's payroll (which deducts it) exists, or it was ticked «کسر شد»."""
+    import jdatetime
+    j = jdatetime.date.fromgregorian(date=a.paid_on)
+    if (a.employee_id, j.year, j.month) in paid:
+        return {"deducted": True, "status": f"کسر از حقوق {j.year}/{j.month:02d}"}
+    if a.deducted_on:
+        return {"deducted": True, "status": "کسر شد (تیک)"}
+    return {"deducted": False, "status": "باز – کسر نشده", "_color": "warn"}
+
+
+def set_deducted(advance_ids: list[int], deducted: bool) -> int:
+    """Tick / untick «کسر شد» on advances; returns how many changed."""
+    n = 0
+    with session_scope() as s:
+        for a in s.scalars(select(Advance).where(Advance.id.in_(advance_ids))):
+            new = (a.deducted_on or date.today()) if deducted else None
+            if new != a.deducted_on:
+                old = a.deducted_on
+                a.deducted_on = new
+                audit(s, "update", "advances", a, {"deducted_on": str(old)}, {"deducted_on": str(new)},
+                      summary="مساعده کسر شد" if deducted else "مساعده کسر نشده")
+                n += 1
+    return n
+
+
+def advance_balances() -> list[dict]:
+    """What each person owes us now: advances not yet taken from a pay, plus any debt a payroll carried forward
+    (advances bigger than the pay). One row per person."""
+    import jdatetime
+    t = jdatetime.date.today()
+    nxt = (t.year + (t.month == 12), t.month % 12 + 1)
+    owed = carried_debt(*nxt)  # everything up to the end of this month
+    with session_scope() as s:
+        paid = _payroll_keys(s)
+        per = {}
+        for a, e in s.execute(select(Advance, Employee).join(Employee).order_by(Advance.paid_on)):
+            r = per.setdefault(e.id, {"employee_id": e.id, "name": e.full_name, "national_id": e.national_id,
+                                      "job": e.job_title, "open_count": 0, "open_amount": 0, "total": 0,
+                                      "last": None, "_avatar": e.full_name, "open_ids": []})
+            r["total"] += a.amount
+            r["last"] = a.paid_on
+            if not _advance_status(a, paid)["deducted"]:
+                r["open_count"] += 1
+                r["open_amount"] += a.amount
+                r["open_ids"].append(a.id)
+    for r in per.values():
+        r["owed"] = owed.get(r["employee_id"], 0)
+        if r["owed"]:
+            r["_color"] = "bad"
+    return sorted(per.values(), key=lambda r: (-r["owed"], -r["open_amount"], r["name"]))
 
 
 def save_advance(paid_on: date, employee_id: int, amount: int, account: str | None = None,
@@ -348,7 +409,7 @@ def person_history(employee_id: int) -> dict:
 
 
 # ------------------------------------------------------------------ prices (dated: a change starts on a day)
-PRICE_GROUPS = {"basket": "سبد بافی (خوشرو)", "concrete": "بتن ریزی (دورقی)", "concrete_op": "عملیات بتن ریزی",
+PRICE_GROUPS = {"basket": "سبد بافی (خوشرو)", "concrete": "بتن ریزی (دورقی)",  # عملیات بتن ریزی not priced (user)
                 "rebar_cut": "برش میلگرد", "stirrup": "خاموت", "box_weld": "فول جوش باکس", "box_assembly": "مونتاژ باکس"}
 
 

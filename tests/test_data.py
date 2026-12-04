@@ -209,3 +209,17 @@ def test_contractor_pay_by_meter_like_the_excel(db):
     assert by["جمع کل (ریال)"] == 165_000_000 + 26_400_000
     pay = ps.contractor_pay(date(2026, 9, 23), date(2026, 10, 22), "basket")
     assert [(r["piece_price"], r["amount"]) for r in pay] == [(18_000_000, 18_000_000), (None, 2 * ps.service_price())]
+
+
+def test_advance_owed_until_ticked_deducted(db):
+    from app.services import production_service as ps
+    eid = _emp().id
+    ps.save_advance(date.today(), eid, 5_000_000)
+    ps.save_advance(date.today(), eid, 2_000_000)
+    r = next(r for r in ps.advance_balances() if r["employee_id"] == eid)
+    assert (r["owed"], r["open_amount"], r["open_count"]) == (7_000_000, 7_000_000, 2)
+    ps.set_deducted(r["open_ids"][:1], True)
+    r = next(r for r in ps.advance_balances() if r["employee_id"] == eid)
+    assert r["open_count"] == 1 and r["owed"] == r["open_amount"] < 7_000_000
+    ps.set_deducted(r["open_ids"], True)
+    assert next(r for r in ps.advance_balances() if r["employee_id"] == eid)["owed"] == 0

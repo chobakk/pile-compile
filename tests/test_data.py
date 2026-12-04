@@ -153,3 +153,8 @@ def test_attendance_grid_export_reimports(db, tmp_path):
     f = export_attendance_grid(tmp_path / "آمار روزانه کلی پرسنل مهر.xlsx", "مهر", days, rows)
     p = imp.plan_file(f)[0]
     assert p.kind == "attendance" and all(r.action != "error" for r in p.rows)
+
+
+def test_services_every_five_people_rounded_up(db):
+    from app.services import production_service as ps
+    assert [ps.services_for(n) for n in (0, 1, 5, 6, 10, 11, 24)] == [0, 1, 1, 2, 2, 3, 5]

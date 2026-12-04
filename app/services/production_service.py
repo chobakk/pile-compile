@@ -179,6 +179,16 @@ def latest_month() -> tuple[int, int] | None:
 
 
 # ------------------------------------------------------------------ payroll history
+def services_for(headcount: int | None) -> int:
+    """Khoshro staff transport (سرویس ایاب‌وذهاب): every 5 people present is one service, leftovers one more (user rule)."""
+    return -(-(headcount or 0) // 5)
+
+
+def service_price() -> int:
+    from app.services import settings_service
+    return int(settings_service.get("service_price", 10_000_000) or 0)  # rial; 10M per service in the Khoshro file
+
+
 def payroll_month(year: int, month: int) -> list[dict]:
     """Payroll history plus the month's advances (مساعده from مالی), which are deducted from the pay (user rule)."""
     adv = advance_totals(*jalali_month_range(year, month))

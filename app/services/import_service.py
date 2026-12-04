@@ -439,6 +439,14 @@ class _Planner:
         if "national_id" not in cols:
             self.p.problems.append("ستون «کد ملی» پیدا نشد")
             return
+        # «تسویه» sheet: an unlabeled per_sex column (1/2) sits after «جنسیت», so data from «سمت» on is one column
+        # right of its header. Seen when «سمت» holds mostly 1/2 while the cell after it holds text.
+        if "job_title" in cols and "gender" in cols:
+            j = cols["job_title"]
+            looks = [isinstance(r[j], (int, float)) and r[j] in (1, 2) and isinstance(r[j + 1], str)
+                     for _, r in self.body if len(r) > j + 1 and r[j] is not None]
+            if looks and sum(looks) > len(looks) / 2:
+                cols = {f: i + 1 if i >= j else i for f, i in cols.items()}
         labels = {norm(c.workshop_label): c.id for c in self.s.scalars(select(Contractor)) if c.workshop_label}
         named = set(cols.values())
         seen = set()

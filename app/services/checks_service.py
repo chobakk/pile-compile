@@ -38,6 +38,12 @@ def run() -> list[dict]:
                 out.append({"kind": "تاریخ آینده", "sev": "bad", "name": title, "national_id": "", "date": last,
                             "detail": f"{n} سابقه با تاریخ بعد از امروز (احتمالاً اشتباه تایپی سال)", "ids": []})
     from app.services import production_service as ps
+    with session_scope() as s:
+        for d, h, t in s.execute(select(DailyReport.report_date, DailyReport.headcount, DailyReport.transport_count)
+                                 .where(DailyReport.transport_count.is_not(None), DailyReport.headcount.is_not(None))):
+            if t != ps.services_for(h):
+                out.append({"kind": "سرویس نامطابق", "sev": "info", "name": "خوشرو", "national_id": "", "date": d,
+                            "detail": f"{h} نفر باید {ps.services_for(h)} سرویس باشد، {t} ثبت شده", "ids": []})
     for y, m in ps.payroll_months():
         for r in ps.payroll_month(y, m):
             if r["net_pay"] < 0:

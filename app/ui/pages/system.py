@@ -12,6 +12,7 @@ from app.core import config
 from app.core.database import session_scope
 from app.models import AuditLog
 from app.services import backup_service as bs
+from app.services import production_service as ps
 from app.services import settings_service
 from app.ui.widgets import Card, Col, DataTable, button, confirm, error, toast
 from app.utils.jalali import fa, to_jalali_str
@@ -182,6 +183,23 @@ class SettingsPage(QWidget):
         h.addStretch()
         a.lay.addLayout(h)
         lay.addWidget(a)
+        c = Card("سرویس ایاب‌وذهاب (خوشرو)", "bus")
+        fc = QFormLayout()
+        self.price = QDoubleSpinBox()
+        self.price.setDecimals(0)
+        self.price.setRange(0, 1e10)
+        self.price.setSingleStep(500_000)
+        self.price.setGroupSeparatorShown(True)
+        self.price.setSuffix(" ریال")
+        self.price.setValue(ps.service_price())
+        fc.addRow("قیمت هر سرویس", self.price)
+        c.lay.addLayout(fc)
+        rule = QLabel("هر ۵ نفر حاضر در روز = ۱ سرویس؛ اضافه بر مضرب ۵ هم ۱ سرویس (۶ نفر = ۲ سرویس). "
+                      "با «ذخیره تنظیمات» پایین ذخیره می‌شود.")
+        rule.setObjectName("Muted")
+        rule.setWordWrap(True)
+        c.lay.addWidget(rule)
+        lay.addWidget(c)
         b = Card("به‌روزرسانی از گیت‌هاب", "github")
         f = QFormLayout()
         self.repo = QLineEdit(settings_service.get("update_repo", config.UPDATE_REPO) or "")
@@ -211,6 +229,7 @@ class SettingsPage(QWidget):
 
     def save(self):
         settings_service.set_value("update_repo", self.repo.text().strip().strip("/"))
+        settings_service.set_value("service_price", int(self.price.value()))
         toast(self, "ذخیره شد ✓")
 
     def refresh(self):

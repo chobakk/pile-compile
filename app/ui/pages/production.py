@@ -67,8 +67,10 @@ class ReportDialog(QDialog):
         for sp, k in ((self.heads, "headcount"), (self.trans, "transport")):
             sp.setRange(0, 999)
             sp.setValue(rep.get(k) or 0)
+        # services follow headcount (⌈نفر ÷ ۵⌉); still editable for an odd day
+        self.heads.valueChanged.connect(lambda n: self.trans.setValue(ps.services_for(n)) if self.trans.isEnabled() else None)
         for w in (QLabel("تاریخ"), self.date, QLabel("پیمانکار"), self.contractor, QLabel("تعداد نفرات"), self.heads,
-                  QLabel("سرویس حمل"), self.trans):
+                  QLabel("سرویس ایاب‌وذهاب"), self.trans):
             top.addWidget(w)
         top.addStretch()
         lay.addLayout(top)
@@ -146,7 +148,7 @@ class ProductionPage(QWidget):
         lay.addLayout(bar)
         self.items = ps.work_items(["basket", "concrete", "concrete_op", "consumption"], per_person=False)
         cols = [Col("date", "تاریخ", "date"), Col("contractor", "پیمانکار"), Col("headcount", "نفرات", "num", True),
-                Col("transport", "سرویس", "num", True)]
+                Col("transport", "سرویس", "num", True), Col("service_cost", "هزینه سرویس", "money", True)]
         cols += [Col(w.code, w.title.replace("بتن‌ریزی ", "بتن ").replace("پارت ", "P"), "num", True) for w in self.items]
         cols.append(Col("notes", "توضیحات"))
         card = Card()
@@ -160,7 +162,8 @@ class ProductionPage(QWidget):
     def refresh(self):
         start, end = jalali_month_range(*self.month.value())
         rows = ps.list_reports(start, end, self.contractor.currentData())
-        self.table.set_rows([{**r, **r["lines"]} for r in rows])
+        price = ps.service_price()
+        self.table.set_rows([{**r, **r["lines"], "service_cost": (r["transport"] or 0) * price or None} for r in rows])
 
     def open(self, row):
         if ReportDialog(self, row["id"] if row else None, self.contractor.currentData()).exec():

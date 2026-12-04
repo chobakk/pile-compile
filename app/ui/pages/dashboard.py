@@ -138,7 +138,7 @@ class DashboardPage(QWidget):
         self.k_people = KpiCard("پرسنل فعال", "account-hard-hat", "#A78BFA", "کل – امروز")
         self.k_present = KpiCard("نفر-روز حضور", "calendar-check", "#F472B6", "از حضور و غیاب – در بازه")
         self.k_heads = KpiCard("نفر-روز پیمانکاران", "account-group", "#FB7185", "از گزارش روزانه – در بازه")
-        self.k_trans = KpiCard("سرویس حمل", "truck-delivery", "#F59E0B", "خوشرو – در بازه")
+        self.k_trans = KpiCard("سرویس ایاب‌وذهاب", "bus", "#F59E0B", "خوشرو – در بازه")
         self.k_p1 = KpiCard("پارت ۱", "numeric-1-box", "#38BDF8", "شمع بتن‌ریزی – در بازه")
         self.k_p2 = KpiCard("پارت ۲", "numeric-2-box", "#22C55E", "شمع بتن‌ریزی – در بازه")
         for i, k in enumerate([self.k_pours, self.k_meters, self.k_baskets, self.k_people,
@@ -216,7 +216,7 @@ class DashboardPage(QWidget):
         self.k_people.set(d["active_employees"])
         self.k_present.set(d["present_person_days"])
         self.k_heads.set(sum(v or 0 for v in d["headcount_days"].values()))
-        self.k_trans.set(d["transport"])
+        self.k_trans.set(d["transport"], f"هزینه: {num(d['transport'] * ps.service_price())} ریال")
         self.k_p1.set(sum(q for c, q in pours.items() if c.startswith("pour_p1")))
         self.k_p2.set(sum(q for c, q in pours.items() if c.startswith("pour_p2")))
 

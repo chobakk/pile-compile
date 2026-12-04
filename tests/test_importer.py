@@ -153,3 +153,14 @@ def test_name_alias_and_merged_duplicate_and_wage_default(db, tmp_path):
     with session_scope() as s:  # a different ID in another file is a typo: the bank person wins
         found, warn = imp.Resolver(s).find(make_nid("555555555"), "قاسم حیدری")
         assert found.national_id == NID and warn
+
+
+def test_settled_sheet_with_unlabeled_sex_column_is_realigned(db, tmp_path):
+    from app.services import import_service as imp
+    f = _book(tmp_path / "بانک اطلاعات پرسنلی.xlsx", {"تسویه": [
+        ["کد ملی", "نام", "نام خانوادگی", "جنسیت", "سمت", "کارگاه", "نام پدر"],
+        [int(NID), "توفیق", "تست", "مذکر", 1, "جوشکار", "محمودیان", "کریم"],  # extra 1 after جنسیت
+        [make_nid("206200700"), "امید", "تست", "مذکر", 1, "آرماتور بند", "خوشرو", "ابراهیم"],
+    ]})
+    rows = imp.plan_file(f)[0].rows
+    assert [(r.data["job_title"], r.data["father_name"]) for r in rows] == [("جوشکار", "کریم"), ("آرماتور بند", "ابراهیم")]

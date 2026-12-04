@@ -20,10 +20,12 @@ def _pages():
     from app.ui.pages.employees import ContractorsPage, EmployeesPage
     from app.ui.pages.importer import ImporterPage
     from app.ui.pages.prices import PricesPage
+    from app.ui.pages.project import ProjectControlPage
     from app.ui.pages.production import PieceworkPage, ProductionPage
     from app.ui.pages.system import AuditPage, BackupPage, SettingsPage
     # (icon, colour, page) — a str entry is a section title in the menu
     return [("view-dashboard-variant", "#F5A524", DashboardPage),
+            ("chart-timeline-variant", "#F43F5E", ProjectControlPage),
             "تولید و نیرو",
             ("pillar", "#F97316", ProductionPage), ("calendar-check", "#22C55E", AttendancePage),
             ("hammer-wrench", "#38BDF8", PieceworkPage), ("account-hard-hat", "#A78BFA", EmployeesPage),

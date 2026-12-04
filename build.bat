@@ -6,6 +6,7 @@ cd /d "%~dp0"
   --add-data "app\resources\fonts;app\resources\fonts" ^
   --add-data "migrations;migrations" ^
   --add-data "app\resources\icon.png;app\resources" --icon app\resources\icon.ico ^
+  --add-data "app\resources\logo.jpg;app\resources" ^
   --collect-data qtawesome ^
   --hidden-import PySide6.QtCharts ^
   --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets ^

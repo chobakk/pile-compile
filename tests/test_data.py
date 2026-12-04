@@ -245,3 +245,24 @@ def test_pay_day_sums_months_minus_advances_and_negative_is_owed(db):
     ps.save_advance(jalali_month_range(1405, 7)[0], eid, 2_000_000_000)
     r = ps.pay_day((1405, 6), (1405, 7))[1][0]
     assert (r["pay"], r["owed"]) == (0, 1_100_000_000)
+
+
+def test_project_day_counts_only_days_with_piles(db):
+    from app.services import employee_service as es
+    from app.services import production_service as ps
+    from app.services import project_service as pj
+    from app.services import settings_service
+    settings_service.set_value("plan_baseline_date", "2026-10-01")
+    settings_service.set_value("plan_baseline", -100)
+    c = next(c for c in es.contractors() if ps.contractor_kind(c) == "concrete")
+    w = {x.code: x.id for x in ps.work_items(["concrete"])}
+    ps.save_report({"date": date(2026, 10, 1), "contractor_id": c.id, "headcount": 9, "lines": {w["pour_p1_12"]: 30}})
+    ps.save_report({"date": date(2026, 10, 3), "contractor_id": c.id, "headcount": 9, "lines": {w["pour_p2_15"]: 50}})
+    r = pj.day_report(date(2026, 10, 2))  # closed day: no piles, skipped
+    assert (r["dev_today"], r["dev_all"], r["worked"]) == (0, -110, False)
+    r = pj.day_report(date(2026, 10, 3))
+    assert (r["pours_before"], r["pours_today"], r["dev_today"], r["dev_all"]) == (30, 50, 10, -100)
+    assert next(x for x in r["staff"] if x["role"] == "قالب بند و بتن ریز")["present"] == 9
+    m = r["machines"][0]
+    pj.save_day(date(2026, 10, 3), machine_id=m["id"], active=0)
+    assert pj.day_report(date(2026, 10, 9))["machines"][0]["active"] == 0  # carries forward to later days

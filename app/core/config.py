@@ -12,6 +12,7 @@ FROZEN = getattr(sys, "frozen", False)
 # Bundled read-only resources (fonts, migrations): inside the exe when frozen, the project otherwise.
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 ICON = RESOURCE_DIR / "app" / "resources" / "icon.png"
+LOGO = RESOURCE_DIR / "app" / "resources" / "logo.jpg"  # Ehdas logo, packed into the exe (build.bat)
 
 
 def data_dir() -> Path:

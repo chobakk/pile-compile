@@ -390,7 +390,13 @@ def write_pdf(path: Path, title: str, headers: list[str], rows: list[list[str]],
     stamp = jdatetime.datetime.now().strftime("%Y/%m/%d %H:%M")
     doc = QTextDocument()
     doc.setDefaultFont(QFont("Vazirmatn", 8))
-    doc.setHtml(f"<div dir='rtl'><h2 style='color:#B45309'>{e(title)}</h2>"
+    logo = ""
+    if config.LOGO.exists():  # company logo on every PDF the app makes
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QImage
+        doc.addResource(QTextDocument.ImageResource, QUrl("logo"), QImage(str(config.LOGO)))
+        logo = "<img src='logo' height='48'><br>"
+    doc.setHtml(f"<div dir='rtl'>{logo}<h2 style='color:#B45309'>{e(title)}</h2>"
                 f"<p style='color:#6B7280'>{e(config.APP_NAME)} · {fa(stamp)} {e(sub)}</p>"
                 f"<table dir='rtl' border='1' cellspacing='0' cellpadding='4' width='100%' style='border-color:#D1D5DB'>"
                 f"<tr style='background:#1F2937;color:white'>{head}</tr>{body}</table></div>")

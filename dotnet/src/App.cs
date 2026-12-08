@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Pile Compile")]
 [assembly: AssemblyProduct("Pile Compile")]
 [assembly: AssemblyCompany("Mahmoodian")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 
 namespace PileCompile
 {
@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.0.1";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.0.2";  // env: test-only, to exercise the updater
         public const string Schema = "0006";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -41,7 +41,13 @@ namespace PileCompile
         [STAThread]
         static int Main(string[] args)
         {
-            Work = Environment.GetEnvironmentVariable("PILECOMPILE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PileCompile");  // HOME: tests
+            // Persian Windows (fa-IR) formats DateTime with the Persian calendar and "/" as the decimal point: every
+            // ToString("yyyy-MM-dd") gave 1405-… (stored as if Gregorian, shown as year 784) in 1.0.0–1.0.1. Pin one culture.
+            // env PILECOMPILE_CULTURE: test-only, runs under that culture instead (to reproduce the old bug).
+            var cul = System.Globalization.CultureInfo.GetCultureInfo(Environment.GetEnvironmentVariable("PILECOMPILE_CULTURE") ?? "");
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = cul; System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = cul;
+            System.Threading.Thread.CurrentThread.CurrentCulture = cul; System.Threading.Thread.CurrentThread.CurrentUICulture = cul;
+            Work =Environment.GetEnvironmentVariable("PILECOMPILE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PileCompile");  // HOME: tests
             Log.Dir = Path.Combine(Work, "logs");
             Directory.CreateDirectory(Log.Dir);
             Application.EnableVisualStyles();
@@ -64,6 +70,11 @@ namespace PileCompile
                     Log.Write("Migrating " + rev + " -> " + Schema);
                     Backup.Create("pre_migration");
                     Migrate.Upgrade(Api.Db, rev);
+                }
+                if (Migrate.NeedsDateRepair(Api.Db))  // dates saved by 1.0.0–1.0.1 on Persian Windows: back up, then fix
+                {
+                    Backup.Create("pre_migration");
+                    Migrate.RepairDates(Api.Db);
                 }
                 Migrate.Seed(Api.Db);  // seed_defaults: only adds missing master data
                 // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)

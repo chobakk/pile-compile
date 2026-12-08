@@ -94,6 +94,48 @@ namespace PileCompile
             catch { db.Exec("ROLLBACK"); throw; }
         }
 
+        // ---------------------------------------------------------------- 1.0.0–1.0.1 on Persian Windows stored Shamsi dates as ISO
+        static readonly System.Text.RegularExpressions.Regex Bad = new System.Text.RegularExpressions.Regex(@"\b(1[34]\d\d)-(\d\d)-(\d\d)\b");
+        static string Fix(string s)
+        {  // 1405-09-17[ 10:20:30.000000] → 2026-12-08[ …]; the Persian calendar is the one .NET used to write them
+            var pc = new System.Globalization.PersianCalendar();
+            return Bad.Replace(s, m => pc.ToDateTime(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), 0, 0, 0, 0)
+                                       .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        static List<string[]> BadCells(Db db)
+        {  // [table, column] of every DATE/DATETIME column (and audit text) holding a 13xx/14xx year
+            var outl = new List<string[]>();
+            foreach (var t in db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Select(r => (string)r["name"]))
+                foreach (var c in db.Query("PRAGMA table_info(\"" + t + "\")"))
+                {
+                    var type = ((string)c["type"] ?? "").ToUpperInvariant();
+                    var col = (string)c["name"];
+                    bool text = t == "audit_log" && (col == "summary" || col == "old_value" || col == "new_value");
+                    if (!(type == "DATE" || type == "DATETIME" || text)) continue;
+                    var where = text ? "\"" + col + "\" GLOB '*1[34][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'" : "\"" + col + "\" GLOB '1[34][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'";
+                    if (Money.L(db.Scalar("SELECT count(*) FROM \"" + t + "\" WHERE " + where)) > 0) outl.Add(new[] { t, col, where });
+                }
+            return outl;
+        }
+
+        public static bool NeedsDateRepair(Db db) { return BadCells(db).Count > 0; }
+
+        /// <summary>Turn Shamsi-written-as-ISO values back into Gregorian ISO. The caller backs up first. A row whose fixed
+        /// date collides with an existing one (same day entered again later) is left as it is and logged.</summary>
+        public static int RepairDates(Db db)
+        {
+            int n = 0, clash = 0;
+            foreach (var bc in BadCells(db))
+                foreach (var r in db.Query("SELECT rowid AS rid, \"" + bc[1] + "\" AS v FROM \"" + bc[0] + "\" WHERE " + bc[2]))
+                {
+                    try { db.Exec("UPDATE \"" + bc[0] + "\" SET \"" + bc[1] + "\" = ? WHERE rowid = ?", Fix((string)r["v"]), r["rid"]); n++; }
+                    catch (Exception e) { clash++; Log.Write("date repair skipped " + bc[0] + "." + bc[1] + " rowid " + r["rid"] + ": " + e.Message); }
+                }
+            Log.Write("date repair: " + n + " values fixed, " + clash + " skipped");
+            return n;
+        }
+
         // ---------------------------------------------------------------- seed_service.seed_defaults (only inserts what is missing)
         static readonly int[][] Combos = { new[] { 1, 12 }, new[] { 1, 15 }, new[] { 2, 12 }, new[] { 2, 15 } };
 

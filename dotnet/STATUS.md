@@ -61,3 +61,9 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - کسر انضباطی column removed and no longer deducted (never used in the real data).
 - Parity after these changes: entry 0, import 0, backup 0; money/ops differ only by the two hidden people (by design).
 - Debug harness: env WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 + _tmp\pcdbg\cdp.mjs drives the real window. (--shot + SHOT_JS hangs on the advances page; harness issue only.)
+
+## 1.0.2 (2026-12-08): Persian-locale date bug
+- On fa-IR Windows .NET formats DateTime with the Persian calendar: ToString("yyyy-MM-dd") gave 1405-…, stored as ISO and shown as year 784 (1.0.0–1.0.1).
+- Fix: App.Main pins InvariantCulture for every thread (env PILECOMPILE_CULTURE=fa-IR reproduces the old bug, test only).
+- Migrate.RepairDates: at startup, DATE/DATETIME values (and audit text) with a 13xx/14xx year are converted back to Gregorian (Persian calendar), after a pre_migration backup; a clash with an existing row is skipped and logged.
+- Tested: fa-IR run wrote 1405-… values and showed 0784/06/26; the next normal run fixed 7 values, today = 1405/09/17.

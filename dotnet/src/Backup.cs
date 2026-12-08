@@ -123,8 +123,9 @@ namespace PileCompile
         public static string Restore(string path)
         {
             var info = Read(path);
-            // shortcut: this build cannot migrate; the Python app upgraded older backups. Refuse until a newer schema exists.
-            if (info.Revision != App.Schema) throw new ArgumentException("نسخه ساختار اطلاعات پشتیبان (" + info.Revision + ") با این برنامه (" + App.Schema + ") یکی نیست.");
+            // older backups are upgraded after the swap (like the Python app); a newer one needs a newer exe
+            if (!Migrate.Known(info.Revision))
+                throw new ArgumentException("نسخه ساختار اطلاعات پشتیبان (" + info.Revision + ") از این برنامه (" + App.Schema + ") جدیدتر یا ناشناخته است؛ اول برنامه را به‌روز کنید.");
             var live = Api.Db.Path;
             var safety = Create("pre_restore");
             var staged = Path.ChangeExtension(live, ".restoring");
@@ -132,6 +133,7 @@ namespace PileCompile
             Api.Db.Dispose();
             try { File.Copy(staged, live, true); File.Delete(staged); }
             finally { Api.Db = new Db(live); }
+            Migrate.Bring(Api.Db);
             Log.Write("Restored " + path + " (from " + info.Computer + ", " + info.CreatedAt + ")");
             Record("restore", path, "from " + info.Computer);
             return safety;

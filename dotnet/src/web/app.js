@@ -35,7 +35,8 @@ const $ = (html) => { const d = document.createElement('div'); d.innerHTML = htm
 // col: {key, title, kind, total, edit}; row: _color (bad|warn|accent|muted), _tip; onEdit(row, key, text) -> new row (or throws)
 // add: { fields: { colKey: { type: 'date'|'select'|'num'|'money'|'text', options: () => [[text, value]], value, keep } }, save: async vals => {} }
 //   = a ready entry row under the data with a «+» at its end (Enter also saves); kept fields stay filled for the next row
-function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], search = true, onPick, onOpen, onEdit, title, add } = {}) {
+// plus: «+» at the end of the header row = the page's own «new …» action (with add, it jumps to the entry row)
+function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], search = true, onPick, onOpen, onEdit, title, add, plus } = {}) {
   const el = $(`<div class="tbl">
     <div class="bar">${search ? `<input class="search" placeholder="جستجو…">` : ''}<span class="muted count"></span><span class="grow"></span>
       <button class="xl">${icon('microsoft-excel')} خروجی اکسل</button></div>
@@ -55,8 +56,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     shown = needle ? rows.filter(r => cols.some(c => key(r[c.key]).includes(needle))) : rows.slice();
     if (sortKey) shown.sort((a, b) => { const x = a[sortKey] ?? '', y = b[sortKey] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
     count.textContent = fa(shown.length) + ' ردیف';
-    if (!rows.length && !add) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
-    const tail = add ? '<td></td>' : '';
+    if (!rows.length && !add && !plus) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
+    const tail = add || plus ? '<td></td>' : '';
     const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
     const addInput = (k, f) => {
       const v = addVals[k] ?? f.value ?? '';
@@ -65,12 +66,17 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     };
     const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (Enter)">${icon('plus')}</button></td></tr>` : '';
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
-    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add ? '<th></th>' : ''}</tr></thead>
+    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
         `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
     if (add) for (const [k, f] of Object.entries(add.fields)) if (f.type === 'select' && addVals[k] != null) box.querySelector(`[data-add="${k}"]`).value = addVals[k];
   }
   box.addEventListener('click', e => {
+    if (e.target.closest('.plusth .plus')) {
+      if (plus) return plus();
+      const f = box.querySelector('tr.addrow [data-add]:not([data-date])'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); }
+      return;
+    }
     const th = e.target.closest('th');
     if (th) { const k = th.dataset.k; if (!k) return; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
     const tr = e.target.closest('tr[data-i]');
@@ -534,7 +540,7 @@ const PAGES = {
         { key: 'contractor', title: 'کارگاه' }, { key: 'mobile', title: 'موبایل', kind: 'nid' }, { key: 'hire', title: 'استخدام', kind: 'date' },
         { key: 'active', title: 'فعال', kind: 'bool' }],
         { empty: ['account-search', 'پرسنلی پیدا نشد', 'از «ورود اطلاعات از اکسل» بانک اطلاعات پرسنل را وارد کنید یا «پرسنل جدید» بزنید'],
-          onOpen: r => personFile(r.id), onPick: r => toggle.innerHTML = r.active ? `${icon('account-off')} غیرفعال‌سازی` : `${icon('account-check')} فعال‌سازی` });
+          plus: () => employeeDialog(null, load), onOpen: r => personFile(r.id), onPick: r => toggle.innerHTML = r.active ? `${icon('account-off')} غیرفعال‌سازی` : `${icon('account-check')} فعال‌سازی` });
       const c = card(); c.append(tb); pg.append(bar, c);
       const load = async () => {
         const rows = await api('employees', { contractor: bar.querySelector('#ec').value || null, active: bar.querySelector('#es').value || null });
@@ -562,7 +568,7 @@ const PAGES = {
         { key: 'active', type: 'check', text: 'فعال', value: r ? r.active : true }],
         async v => { await api('contractor_save', { ...v, id: r ? r.id : null, active: v.active ? 'True' : 'False' }); toast('ذخیره شد ✓'); load(); });
       const tb = table([{ key: 'name', title: 'نام' }, { key: 'label', title: 'عنوان کارگاه' }, { key: 'role', title: 'نقش' },
-        { key: 'people', title: 'پرسنل فعال', kind: 'num' }, { key: 'active', title: 'فعال', kind: 'bool' }, { key: 'notes', title: 'توضیحات' }], { onOpen: open });
+        { key: 'people', title: 'پرسنل فعال', kind: 'num' }, { key: 'active', title: 'فعال', kind: 'bool' }, { key: 'notes', title: 'توضیحات' }], { onOpen: open, plus: () => open(null) });
       const c = card(); c.append(tb); pg.append(bar, c);
       add.onclick = () => open(null);
       edit.onclick = () => tb.current() ? open(tb.current()) : toast('یک پیمانکار را انتخاب کنید');
@@ -581,7 +587,7 @@ const PAGES = {
         { search: false, empty: ['history', 'یک کار را انتخاب کنید', ''] });
       const tb = table([{ key: 'group', title: 'گروه' }, { key: 'item', title: 'کار' }, { key: 'price', title: 'قیمت (ریال)', kind: 'money' },
         { key: 'basis', title: 'واحد قیمت' }, { key: 'since', title: 'از تاریخ', kind: 'date' }],
-        { empty: ['tag-off', 'کاری برای قیمت‌گذاری نیست', ''],
+        { empty: ['tag-off', 'کاری برای قیمت‌گذاری نیست', ''], plus: () => chg.onclick(),
           onPick: async r => { const h = await api('price_history', { id: r.id }); if (live(t)) hist.set(h); } });
       const c1 = card(), c2 = card('سابقه قیمت کار انتخاب‌شده');
       c1.style.flex = '3'; c2.style.flex = '2';
@@ -745,7 +751,7 @@ const PAGES = {
         cols.push(...d[kind].items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 });
         return table(cols, { title: kind === 'basket' ? 'سبد بافی' : 'بتن ریزی', empty: ['clipboard-text-off', 'گزارشی در این ماه نیست', '«گزارش جدید» بزنید یا از اکسل وارد کنید'],
           onEdit: (r, k, v) => api('report_cell', { kind, contractor_id: d[kind].contractor_id, id: r.id, date: r.iso, key: k, text: v }),
-          onOpen: r => reportDialog(r.id, r.contractor_id, r.date, kind, load) });
+          onOpen: r => reportDialog(r.id, r.contractor_id, r.date, kind, load), plus: () => reportDialog(null, d[kind].contractor_id, BOOT.todayJ, kind, load) });
       };
       const load = async () => {
         const x = await api('production_month', { month: mp.value() });
@@ -774,7 +780,7 @@ const PAGES = {
           tbs = sheets.map(sh => sh.title === 'کل'
             ? table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام و نام خانوادگی' },
                 ...[['برش', 'rebar_cut'], ['خاموت', 'stirrup'], ['فول جوش', 'box_weld'], ['مونتاژ', 'box_assembly']].map(([tt, g]) => ({ key: 'q_' + g, title: tt, kind: 'num', total: 1 }))],
-                { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'] })
+                { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
                 ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
@@ -837,13 +843,14 @@ const PAGES = {
       const title = () => { const [y, m] = mp.value().split('/'); return `آمار روزانه کلی ${cs.value ? cs.selectedOptions[0].text : 'همه'} ${MONTHS[m - 1]} ${y}`; };
       const total = r => Object.values(r.marks).filter(v => v === 'present').length;
       const draw = () => {
-        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th></tr></thead>
+        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
           <tbody>${d.rows.map((r, i) => `<tr data-i="${i}"><td class="name">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map((x, j) => {
-            const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td></tr>`).join('')}</tbody></table>`;
+            const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);
         sum.textContent = fa(`${d.rows.length} نفر   ·   ${p} نفر-روز حضور در این ماه`);
       };
       box.addEventListener('click', async e => {
+        if (e.target.closest('.plusth .plus')) return addP.onclick();
         const td = e.target.closest('td.day'); if (!td) return;
         const r = d.rows[td.parentNode.dataset.i], x = d.days[td.dataset.j];
         const nxt = CYCLE[(CYCLE.indexOf(r.marks[x.iso] || null) + 1) % CYCLE.length];

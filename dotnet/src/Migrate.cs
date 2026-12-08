@@ -81,6 +81,19 @@ namespace PileCompile
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }
 
+        /// <summary>A later Alembic revision than this build knows (written by a newer exe): "0007" > "0006".</summary>
+        public static bool Newer(string rev) { int r; return rev != null && rev.Length == 4 && int.TryParse(rev, out r) && r > int.Parse(App.Schema); }
+
+        /// <summary>Everything a just-opened DB needs: upgrade an older schema, fix 1.0.0–1.0.1 dates, add missing master data.
+        /// Used after a restore (startup does the same steps itself, with its own backups).</summary>
+        public static void Bring(Db db)
+        {
+            var rev = db.Scalar("SELECT version_num FROM alembic_version") as string;
+            if (rev != App.Schema) Upgrade(db, rev);
+            if (NeedsDateRepair(db)) RepairDates(db);
+            Seed(db);
+        }
+
         /// <summary>Upgrade from rev to App.Schema in one transaction; the caller has already made the backup.</summary>
         public static void Upgrade(Db db, string rev)
         {

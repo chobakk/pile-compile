@@ -64,6 +64,11 @@ namespace PileCompile
                         : Api.Db.Scalar("SELECT version_num FROM alembic_version") as string;
                 if (rev != Schema)
                 {
+                    // a newer exe already upgraded this DB (shared file, or this PC missed an update): fetch that exe first
+                    if (Migrate.Newer(rev) && Array.IndexOf(args, "--db") < 0)
+                        try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("update for newer DB failed: " + e); }
+                    if (Migrate.Newer(rev))
+                        return Fail("این دیتابیس با نسخه جدیدتر برنامه به‌روز شده (" + rev + ").\nبرنامه را به‌روز کنید (اینترنت را وصل کنید و دوباره باز کنید، یا فایل جدید PileCompile.exe را کنار دیتابیس بگذارید).");
                     if (rev == null || !Migrate.Known(rev))
                         return Fail("فایل " + Path.GetFileName(db) + " دیتابیس این برنامه نیست یا از نسخه‌ای ناشناخته است (" + (rev ?? "بدون نسخه") + ").");
                     // older Python DB: back up first (like init_database), then upgrade in one transaction

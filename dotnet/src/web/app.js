@@ -876,9 +876,16 @@ const PAGES = {
       pg.append(scroll);
       const sel = bar.querySelector('select');
       const body = (c, html) => { c.querySelectorAll('.body').forEach(x => x.remove()); c.append($(`<div class="body">${html}</div>`)); };
+      const cardVals = d => { const P = d.pours, sum = o => Object.values(o).reduce((s, v) => s + (+v || 0), 0);
+        const part = p => Object.entries(P).filter(([c]) => c.startsWith(p)).reduce((s, [, q]) => s + q, 0);
+        return [sum(P), Object.entries(P).reduce((s, [c, q]) => s + q * (c.endsWith('_15') ? 15 : 12), 0), sum(d.baskets), d.active_employees,
+          part('pour_p1'), part('pour_p2'), d.present_person_days, sum(d.headcount_days)]; };
+      // under every card: the same number for yesterday only (پرسنل فعال: who was present yesterday)
+      const yday = (k, v, label) => { let e = k.querySelector('.yd'); if (!e) k.append(e = $(`<em class="yd"></em>`)); e.textContent = 'دیروز: ' + num(v) + (label || ''); };
       const load = async () => {
-        const d = await api('dashboard', { preset: sel.value });
+        const [d, y] = await Promise.all([api('dashboard', { preset: sel.value }), api('dashboard', { preset: 'yesterday' })]);
         if (!live(t)) return;
+        const yv = cardVals(y); yv[3] = y.present_person_days; K.forEach((k, i) => yday(k, yv[i], i === 3 ? ' نفر حاضر' : '')); yday(trans, y.transport);
         bar.querySelector('.rng').textContent = fa(d.range);
         const P = d.pours, B = d.baskets, sum = o => Object.values(o).reduce((s, v) => s + (+v || 0), 0), total = sum(P);
         hero.querySelector('.facts').textContent = fa(`${d.active_employees} پرسنل فعال  ·  امروز ${d.today_present} نفر حاضر  ·  `) + num(total) + ' شمع بتن‌ریزی‌شده در بازه';

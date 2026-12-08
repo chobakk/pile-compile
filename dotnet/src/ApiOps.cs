@@ -29,6 +29,7 @@ namespace PileCompile
             switch (S(a, "preset") ?? "year")
             {
                 case "today": r = new[] { today, today }; break;
+                case "yesterday": var yd = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd"); r = new[] { yd, yd }; break;
                 case "month": r = Money.MonthRange(t[0], t[1]); break;
                 case "last_month": r = t[1] > 1 ? Money.MonthRange(t[0], t[1] - 1) : Money.MonthRange(t[0] - 1, 12); break;
                 case "year": r = new[] { Jalali.ToDate(t[0], 1, 1).ToString("yyyy-MM-dd"), today }; break;

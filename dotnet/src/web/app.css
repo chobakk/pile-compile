@@ -223,3 +223,5 @@ table[data-cw] td, table[data-cw] th { border: 1px solid var(--border); }
 #theme { padding: 5px 10px; } #theme .mdi { font-size: 18px; }
 /* dark themes: inputs, buttons and scrollbars follow */
 html.darkui { color-scheme: dark; }
+/* dashboard cards: yesterday's number under the hint */
+.stat .yd { font-style: normal; font-size: 12px; color: var(--accent); border-top: 1px dashed var(--border); padding-top: 4px; margin-top: 2px; }

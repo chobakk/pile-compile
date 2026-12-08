@@ -558,7 +558,7 @@ async function statementForm(id, onDone) {
       <label>شماره صورت وضعیت <input name="number" value="${esc(fa(f.number ?? ''))}" size="5"></label>
       <label>ماه کارکرد <input name="month" value="${esc(fa(mo))}" size="8" placeholder="۱۴۰۵/۰۸"></label>
       <label>دوره (C10) <input name="period" value="${esc(f.period || '')}"></label>
-      <label>تاریخ <input name="sheet_date" value="${esc(fa(f.sheet_date || ''))}" size="11"></label>
+      <label>تاریخ <input name="sheet_date" value="${esc(fa(f.sheet_date || ''))}" size="11" readonly title="همیشه روز آخر ماه کارکرد"></label>
       <label>پیمانکار <input name="contractor" value="${esc(f.contractor || '')}"></label>
       <label>شماره قرارداد <input name="contract_no" value="${esc(f.contract_no || '')}"></label>
       <label class="wide">موضوع قرارداد <input name="subject" value="${esc(f.subject || '')}"></label>

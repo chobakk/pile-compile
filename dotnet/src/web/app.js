@@ -641,7 +641,7 @@ function gpPrint(req) {
     '*** لطفاً بدون هماهنگی با امور اداری و بدون اخذ پیام معرفی به حراست جهت نفراتی که برای اولین بار گیت پاس صادر می شود به حراست مراجعه نگردد .',
     '*** لطفاً گیت پاس های باطله تحویل امور اداری گردد . ( عدم ارائه گیت پاس باطله مشمول جریمه نقدی می گردد . )', '*** لازم به ذکر میباشد ، تکمیل  کلیه ستونهای فرم گیت پاس الزامی است .'];
   const c = v => esc(fa(v ?? ''));
-  return printPdf(`گیت پاس ${GP_KINDS[req.kind]} ${req.date}`.replace(/\//g, '-'), true, `<div class="pg" style="font-size:8.5pt">
+  return printPdf(`گیت پاس ${GP_KINDS[req.kind]} ${req.date}`.replace(/\//g, '-'), true, `<div class="pg" style="font-size:8.5pt;zoom:0.85">
     <table style="width:100%;border-collapse:collapse">
       <tr><td colspan="22" style="${td};font-weight:bold;font-size:11pt;line-height:1.6">شرکت طراحی و ساختمان نفت<br>پروژه طرح تثبت ظرفیت و افزایش کیفیت پالایشگاه آبادان<br>Gate Pass Permissian<br>مجوز ورود پرسنل شرکت / پیمانکار</td></tr>
       <tr><td colspan="18" style="${td};text-align:right;font-size:10pt;padding-right:20px;word-spacing:6px">${box('new')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('renew')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('guest')}</td>
@@ -1214,9 +1214,9 @@ const PAGES = {
           <tr><td colspan="4" style="${td};font-weight:bold">کارگاه : ساخت شمع احداث</td><td colspan="3" style="${td};font-weight:bold">نام پیمانکار : ${esc(con ? con.name : '')}</td>
             <td colspan="3" style="${td};font-weight:bold">نوع فعالیت : ${esc(v('#ia'))}</td><td colspan="3" style="${td};font-weight:bold">لیست بیمه : ${esc(fa(v('#im')))}</td></tr>
           <tr>${head.map(h => `<td style="${th}">${h}</td>`).join('')}</tr>
-          ${rows.map((r, i) => `<tr style="height:9mm">${[fa(i + 1), esc(r.name), fa(r.id_no || ''), fa(r.national_id || ''), esc(r.father || ''), fa(r.insurance_no || ''), esc(r.job || ''),
+          ${rows.map((r, i) => `<tr style="height:7mm">${[fa(i + 1), esc(r.name), fa(r.id_no || ''), fa(r.national_id || ''), esc(r.father || ''), fa(r.insurance_no || ''), esc(r.job || ''),
               fa(r.start || ''), fa(r.end || ''), fa(r.days), '', '', ''].map(x => `<td style="${td}">${x}</td>`).join('')}</tr>`).join('')}
-          <tr style="height:22mm"><td colspan="3" style="${td};vertical-align:top;font-weight:bold">پیمانکار<br><br>تاریخ / امضاء :</td><td colspan="3" style="${td};vertical-align:top;font-weight:bold">سرپرست امور اداری<br><br>تاریخ / امضاء :</td>
+          <tr style="height:18mm"><td colspan="3" style="${td};vertical-align:top;font-weight:bold">پیمانکار<br><br>تاریخ / امضاء :</td><td colspan="3" style="${td};vertical-align:top;font-weight:bold">سرپرست امور اداری<br><br>تاریخ / امضاء :</td>
             <td colspan="7" style="${td};vertical-align:top;font-weight:bold">سرپرست کارگاه<br><br>تاریخ / امضاء :</td></tr></table></div>`;
       };
       const out = () => { if (!rows.length) return toast('کسی در لیست نیست'); const con = cons.find(x => String(x.id) === v('#ic')); return printPdf(`بیمه ${con ? con.name : ''} ${en(v('#im'))}`, true, html()); };
@@ -2030,7 +2030,9 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
 
 (async function start() {
   BOOT = await api('boot');
-  document.getElementById('ver').textContent = fa('v' + BOOT.version) + ' · آفلاین';
+  const ver = document.getElementById('ver');
+  ver.textContent = fa('v' + BOOT.version) + ' · آفلاین';
+  ver.title = 'درباره برنامه'; ver.onclick = about;
   document.getElementById('today').textContent = fa(BOOT.today);
   const clock = () => document.getElementById('clock').textContent = fa(new Date().toTimeString().slice(0, 5));
   clock(); setInterval(clock, 15000);
@@ -2048,6 +2050,17 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
   }
   first.click();
 })();
+
+function about() {
+  const bg = $(`<div class="modal"><div class="dlg"><h3>درباره PILE COMPILE</h3>
+    <div class="muted" style="line-height:2;user-select:text">نسخه: ${esc(fa(BOOT.version))}<br>توسعه‌دهنده: مصطفی داودی<br>
+    تلفن: <span dir="ltr">+989035585175</span><br>ایمیل: <span dir="ltr">chobakk72@gmail.com</span></div>
+    <div class="bar"><span class="grow"></span><button class="upd">بررسی به‌روزرسانی</button><button class="cancel">بستن</button></div></div></div>`);
+  bg.querySelector('.cancel').onclick = () => bg.remove();
+  bg.querySelector('.upd').onclick = () => { bg.remove(); manualUpdate(); };
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  document.body.append(bg);
+}
 
 // watch_updates: every minute ask the exe; a downloaded new version installs itself when no dialog is open. GitHub hourly (exe side).
 async function manualUpdate() {

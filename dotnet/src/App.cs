@@ -198,6 +198,8 @@ namespace PileCompile
         /// <summary>Save dialog owned by the window; null when cancelled. Default folder = Documents (config.exports_dir).</summary>
         public static string SaveAs(string name, string filter)
         {
+            var test = Environment.GetEnvironmentVariable("PILECOMPILE_SAVE_DIR");  // test-only: save there without the dialog
+            if (test != null) return Path.Combine(test, name);
             using (var d = new SaveFileDialog { FileName = name, Filter = filter, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), OverwritePrompt = true })
                 return d.ShowDialog(Instance) == DialogResult.OK ? d.FileName : null;
         }

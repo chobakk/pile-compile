@@ -16,7 +16,7 @@ body { display: flex; font: 13px/1.6 Vazirmatn, Tahoma, sans-serif; background: 
 .brand img { width: 38px; height: 38px; }
 .brand b { display: block; font-size: 17px; }
 .brand small, #ver { font-size: 11px; color: var(--muted); }
-#ver { text-align: center; }
+#ver { text-align: center; cursor: pointer; } #ver:hover { color: var(--text, inherit); text-decoration: underline; }
 #nav { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 #nav h6 { margin: 0; padding: 10px 26px 2px 0; font-size: 11px; color: var(--muted); }
@@ -112,6 +112,8 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
 #print { display: none; }
 @media print {
   body > *:not(#print) { display: none !important; }
+  html, body { display: block; height: auto; overflow: visible; background: #fff; }  /* the screen layout (flex, overflow hidden) clipped wide forms */
+  #print { width: 100%; }
   #print { display: block; color: #000; background: #fff; font-family: Vazirmatn; }
   #print .pg + .pg { break-before: page; }
 }

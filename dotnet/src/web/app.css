@@ -209,3 +209,8 @@ table[data-cw] td, table[data-cw] th { border: 1px solid var(--border); }
 #nav h6 { color: var(--cat); font-weight: 700; }
 #nav a .mdi { color: var(--cat); }
 #nav a.on { border-right-color: var(--cat); }
+/* side menu drag and drop: a line above the place the dragged section or page will land */
+#nav h6[draggable] { cursor: grab; }
+#nav .navtop { height: 4px; }
+#nav .dropbefore { box-shadow: 0 -2px 0 var(--accent); }
+#nav .dropafter { box-shadow: 0 2px 0 var(--accent); }

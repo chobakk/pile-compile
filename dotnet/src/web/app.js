@@ -2118,18 +2118,80 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
       if (a && !document.querySelector('.modal')) a.click();
     };
   });
-  const nav = document.getElementById('nav');
-  let first, cat = 0;
-  // one colour per menu section (icons, section title, the active item's mark); the first, untitled group keeps the accent
-  const CAT = ['var(--accent)', '#2F7DD1', '#2E9E5B', '#B7791F', '#8B5CF6', '#0E9F9A', '#D9467A', '#64748B'];
-  for (const n of NAV) {
-    if (typeof n === 'string') { cat++; nav.append($(`<h6 style="--cat:${CAT[cat % CAT.length]}">${esc(n)}</h6>`)); continue; }
-    const id = n[1], a = $(`<a data-id="${esc(id)}" style="--cat:${CAT[cat % CAT.length]}">${icon(n[0])}<span>${esc(PAGES[id] ? PAGES[id].title : id)}</span></a>`);
-    a.onclick = () => open(id, a);
-    nav.append(a);
-    if (id === 'dashboard') first = a;
-  }
-  first.click();
+  drawNav();
+  document.querySelector('#nav a[data-id="dashboard"]').click();
+})();
+
+// ---- side menu: sections in NAV order, each with its own colour; the user drags sections up/down and pages within or
+// between sections. The order is kept in localStorage 'navorder' as [[section title, [page ids]], ...]; right-click = default.
+const NAV_CAT = ['var(--accent)', '#2F7DD1', '#2E9E5B', '#B7791F', '#8B5CF6', '#0E9F9A', '#D9467A', '#64748B'];
+function navDefault() {
+  const g = [['', []]];
+  NAV.forEach(n => typeof n === 'string' ? g.push([n, []]) : g[g.length - 1][1].push(n[1]));
+  return g;
+}
+function navOrder() {
+  const def = navDefault(), icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));
+  let g; try { g = JSON.parse(localStorage.getItem('navorder')); } catch { }
+  if (!Array.isArray(g)) return def;
+  const titles = new Set(def.map(x => x[0])), seen = new Set();
+  g = g.filter(x => titles.has(x[0])).map(([t, ids]) => [t, ids.filter(id => icons[id] && !seen.has(id) && seen.add(id))]);
+  def.forEach(([t, ids]) => {  // sections and pages added in a later version go to their default section
+    let s = g.find(x => x[0] === t); if (!s) g.push(s = [t, []]);
+    ids.forEach(id => seen.has(id) || s[1].push(id));
+  });
+  return g;
+}
+function drawNav() {
+  const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
+  const icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));
+  const colour = Object.fromEntries(navDefault().map((x, i) => [x[0], NAV_CAT[i % NAV_CAT.length]]));  // colour follows the section, not its place
+  const g = navOrder();
+  nav.innerHTML = '';
+  g.forEach(([t, ids], gi) => {
+    if (t) { const h = $(`<h6 draggable="true" title="برای جابه‌جایی بکشید" style="--cat:${colour[t]}">${esc(t)}</h6>`); h.dataset.g = gi; nav.append(h); }
+    else { const d = $(`<div class="navtop"></div>`); d.dataset.g = gi; nav.append(d); }
+    ids.forEach((id, i) => {
+      const a = $(`<a data-id="${esc(id)}" draggable="true" style="--cat:${colour[t]}">${icon(icons[id])}<span>${esc(PAGES[id] ? PAGES[id].title : id)}</span></a>`);
+      a.dataset.g = gi; a.dataset.i = i;
+      a.onclick = () => open(id, a);
+      if (id === cur) a.classList.add('on');
+      nav.append(a);
+    });
+  });
+}
+(() => {
+  const nav = document.getElementById('nav'), save = g => { localStorage.setItem('navorder', JSON.stringify(g)); drawNav(); };
+  let drag = null;  // { g } a section, or { g, i } a page
+  const clear = () => nav.querySelectorAll('.dropbefore, .dropafter').forEach(x => x.classList.remove('dropbefore', 'dropafter'));
+  // dragged down = lands after the target, up = before it (so the last place is reachable too)
+  const down = t => drag.i == null ? +t.dataset.g > drag.g : t.tagName === 'A' && +t.dataset.g === drag.g && +t.dataset.i > drag.i;
+  nav.addEventListener('dragstart', e => {
+    const t = e.target.closest('h6, a'); if (!t) return;
+    drag = t.tagName === 'H6' ? { g: +t.dataset.g } : { g: +t.dataset.g, i: +t.dataset.i };
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '');
+  });
+  const target = e => { const t = e.target.closest('h6, a, .navtop'); return t && (drag && drag.i == null ? t.tagName === 'H6' || t.classList.contains('navtop') ? t : nav.querySelector(`h6[data-g="${t.dataset.g}"]`) : t); };
+  nav.addEventListener('dragover', e => { if (!drag) return; const t = target(e); if (!t) return; e.preventDefault(); clear(); t.classList.add(down(t) ? 'dropafter' : 'dropbefore'); });
+  nav.addEventListener('dragleave', e => { if (!nav.contains(e.relatedTarget)) clear(); });
+  nav.addEventListener('dragend', () => { drag = null; clear(); });
+  nav.addEventListener('drop', e => {
+    const t = target(e); if (!drag || !t) return;
+    e.preventDefault(); clear();
+    const g = navOrder(), tg = +t.dataset.g;
+    if (drag.i == null) {  // a section: after a lower section, before a higher one (never above the untitled top group)
+      if (tg === drag.g) return;
+      const [sec] = g.splice(drag.g, 1); g.splice(Math.max(1, tg), 0, sec);
+    } else {  // a page: next to the page dropped on, or first in the section whose title it was dropped on
+      const [id] = g[drag.g][1].splice(drag.i, 1);
+      g[tg][1].splice(t.tagName === 'A' ? +t.dataset.i : 0, 0, id);  // same section, lower: the removal already shifted it, so this is "after"
+    }
+    drag = null; save(g);
+  });
+  nav.addEventListener('contextmenu', async e => {
+    e.preventDefault();
+    if (localStorage.getItem('navorder') && await confirmBox('ترتیب منو به حالت پیش‌فرض برگردد؟')) { localStorage.removeItem('navorder'); drawNav(); }
+  });
 })();
 
 function about() {

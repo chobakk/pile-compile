@@ -135,7 +135,7 @@ namespace PileCompile
         static long? NumOrNull(object v) { var d = Import.Number(v); return d == null ? (long?)null : Money.Round(d.Value); }
 
         // ---------------------------------------------------------------- receipts (file bytes kept in the DB as base64, so they sync with it)
-        public const long MaxReceipt = 15L * 1024 * 1024;
+        public const long MaxReceipt = 300L * 1024 * 1024;  // shortcut: whole file in one base64 row (sync push of a ~100 MB+ row may hit GitHub limits), stream it if sync is used with huge files
         static readonly Dictionary<string, string> OwnerTable = new Dictionary<string, string> { { "expense", "expense" }, { "income", "income" }, { "advance", "advance" }, { "payment", "payment" }, { "letter", "letter" } };
 
         public static List<Row> Receipts(string owner, long ownerId)
@@ -148,7 +148,7 @@ namespace PileCompile
             if (!OwnerTable.ContainsKey(owner)) throw new ArgumentException("نوع نامعتبر");
             if (Db.Scalar("SELECT 1 FROM " + OwnerTable[owner] + " WHERE id = ?", ownerId) == null) throw new ArgumentException("ردیف پیدا نشد");
             var fi = new FileInfo(path);
-            if (fi.Length > MaxReceipt) throw new ArgumentException("فایل «" + fi.Name + "» بزرگ‌تر از ۱۵ مگابایت است");
+            if (fi.Length > MaxReceipt) throw new ArgumentException("فایل «" + fi.Name + "» بزرگ‌تر از ۳۰۰ مگابایت است");
             var bytes = File.ReadAllBytes(path);
             var id = Db.Insert("INSERT INTO receipt(owner, owner_id, file_name, data, size_bytes, created_at) VALUES(?,?,?,?,?,?)",
                                owner, ownerId, fi.Name, Convert.ToBase64String(bytes), (long)bytes.Length, Entry.Now);

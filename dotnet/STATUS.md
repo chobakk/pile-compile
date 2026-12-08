@@ -138,3 +138,11 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - Also fills existing مساعده (all stages, matched by the first-stage text) and any expense that names receipts but has none yet; rows that already have files are left alone, so re-import adds nothing.
 - Tested on a copy of the live DB: 203 expenses, 300 files (195 expense, 105 advance); 2nd run 0. Not attached: 14.bmp (107 MB > 15 MB limit), 3 advances whose cell is a note.
 - fin_import takes an optional `path` (tests via --api).
+
+## 1.7.0 (built 2026-12-08, not released): data package inside the update
+- dotnet\data-src\ (gatepass\گیت پاس.xlsx, fin\مالی.xlsx + fin\رسید\* (all files: receipt limit raised 15 → 300 MB, so 14.bmp 107 MB is in), letters\*.docx + scans *.pdf) is zipped and AES-256 encrypted by build.ps1
+  with the password in dotnet\data.pass (both gitignored) → resource data.pcdata (exe ~171 MB; DB grows to ~290 MB). The release repo is public: the package is only readable with the password.
+- Startup (real app, after the update check): a package whose SHA-256 is not in app_setting data_pack asks for the password once («بعداً» = next start),
+  pre_import backup, then gp_import / fin_import / letter_import (all skip what the DB has), then stores the hash. Test: `--db <copy> --data-pack` with env PILECOMPILE_DATA_PASS.
+- Tested on live DB copies: wrong password → nothing changed; this PC → +203 expenses, 9 incomes, 300 receipts; 2nd run 0; emptied gate/letter tables (other PC) → all back (63/2365/1398, 86 letters + 25 scans).
+- Schema changes already travel with every update (Migrate.cs); فرم خام PDFs are embedded resources since 1.6.0.

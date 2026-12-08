@@ -8,6 +8,24 @@ Get-ChildItem "$src\web" -Recurse -File | ForEach-Object {
     $rel = $_.FullName.Substring($src.Length + 1).Replace('\', '/')
     $res += "-resource:$($_.FullName),$rel"
 }
+# data package (DataPack.cs): data-src\ zipped, AES-256 encrypted with the password in data.pass (both gitignored), embedded
+if (Test-Path "$root\data-src") {
+    if (-not (Test-Path "$root\data.pass")) { throw "data-src exists but data.pass (package password) is missing" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = "$root\data.zip"; if (Test-Path $zip) { Remove-Item $zip }
+    [IO.Compression.ZipFile]::CreateFromDirectory("$root\data-src", $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $salt = New-Object byte[] 16; $iv = New-Object byte[] 16
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($salt); $rng.GetBytes($iv)
+    $pass = [Text.Encoding]::UTF8.GetBytes((Get-Content "$root\data.pass" -Raw -Encoding UTF8).Trim())
+    $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($pass, $salt, 200000, [Security.Cryptography.HashAlgorithmName]::SHA256)
+    $aes = [Security.Cryptography.Aes]::Create(); $aes.Key = $kdf.GetBytes(32); $aes.IV = $iv
+    $out = [IO.File]::Create("$root\data.pcdata")
+    $out.Write([Text.Encoding]::ASCII.GetBytes('PCD1'), 0, 4); $out.Write($salt, 0, 16); $out.Write($iv, 0, 16)
+    $cs = New-Object Security.Cryptography.CryptoStream($out, $aes.CreateEncryptor(), 'Write')
+    $in = [IO.File]::OpenRead($zip); $in.CopyTo($cs); $in.Close(); $cs.FlushFinalBlock(); $cs.Close()
+    Remove-Item $zip
+    $res += "-resource:$root\data.pcdata,data.pcdata"
+}
 Get-ChildItem "$root\lib\*.dll" | ForEach-Object { $res += "-resource:$($_.FullName),lib/$($_.Name)" }
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 & $csc -nologo -optimize -target:winexe -platform:x64 -out:"$root\dist\PileCompile.exe" -win32icon:"$src\icon.ico" `

@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.6.1";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.7.0";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -101,7 +101,9 @@ namespace PileCompile
                     if (Update.Pending() != null)  // a new version is waiting: install it before opening (it restarts by itself)
                         try { Update.InstallAndRestart(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
                     try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("startup update failed: " + e); }
+                    try { DataPack.ApplyIfNew(null); } catch (Exception e) { Log.Write("data pack failed: " + e); Fail("ورود اطلاعات همراه این نسخه انجام نشد:\n" + e.Message); }
                 }
+                if (Array.IndexOf(args, "--data-pack") >= 0) { DataPack.ApplyIfNew(null); return 0; }  // test-only, on a --db copy
                 // sync only from the real app or a test home (a --db test copy must never reach the shared repository)
                 if ((k < 0 && i < 0) || Environment.GetEnvironmentVariable("PILECOMPILE_HOME") != null)
                     try { Sync.Start(); } catch (Exception e) { Log.Write("sync start failed: " + e); }

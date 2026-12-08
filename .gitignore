@@ -24,3 +24,9 @@ __pycache__/
 *.docx
 dotnet/src/web/forms/
 dotnet/forms-src/
+
+# data package (company data + its password) never goes to GitHub
+dotnet/data-src/
+dotnet/data.pass
+dotnet/data.pcdata
+dotnet/data.zip

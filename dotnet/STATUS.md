@@ -75,3 +75,14 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - Dark mode removed (always light; ui_dark setting ignored).
 - "چاپ" button beside every PDF button (attendance, daily form, project day/month): fills #print and calls window.print().
 - Tighter table CSS (wrapping headers, smaller padding, compact attendance grid): all pages fit 1366px wide (checked via CDP fit.js).
+
+## 1.1.0 (2026-12-08): هزینه و درآمد, receipts, GitHub sync — schema 0007
+- Migrate step 0007: expense (ledger card|tax), income, receipt (file bytes base64 in the DB), sync_log/state/seen/ver/alias (local only).
+- Page «هزینه و درآمد» (menu مالی): entry rows, edit dialog, delete, receipts, summary by category; «ورود از اکسل مالی» reads مالی.xlsx sheets by header
+  (card: نوع هزینه+بابت, tax: +مبلغ واحد, income: مبلغ دریافتی), import_key makes re-import add only new rows. Checked: 200 card + 4 tax + 25 income, totals = Excel.
+- Receipts (رسیدها button / double-click) on expense, income and مساعده rows.
+- Import.Norm now strips \r too (مالی.xlsx headers hold \r\n).
+- Sync.cs: private GitHub repo; triggers → sync_log; round = pull (apply unseen log/*.json.gz) then push; per-PC id blocks pc*1e12 with renumber;
+  unique clashes merge into the smaller id; later push stamp wins. Setup in تنظیمات (create = upload base/base.db.gz, join = backup + replace DB).
+  Key file App.Work\sync.key (DPAPI). Tested with two windows on scrubbed copies + repo chobakk/pile-compile-synctest (private, test only): all tables equal after rounds.
+- Test switches: PILECOMPILE_TEST_PICK (paths instead of the open-file dialog); sync starts only in the real app or under PILECOMPILE_HOME.

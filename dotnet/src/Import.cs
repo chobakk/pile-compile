@@ -220,7 +220,7 @@ namespace PileCompile
         public static string Norm(object s)
         {
             var t = Text.NameKey(Regex.Replace(Py.StrOr(s), @"\(.*?\)", ""));
-            return t.Replace("\n", "").Replace("-", "").Replace("_", "").Replace("متری", "").Replace(":", "");
+            return t.Replace("\r", "").Replace("\n", "").Replace("-", "").Replace("_", "").Replace("متری", "").Replace(":", "");
         }
         static Dictionary<string, string> Aliases(params string[] kv)
         {

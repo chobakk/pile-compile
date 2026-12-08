@@ -134,6 +134,7 @@ namespace PileCompile
             try { File.Copy(staged, live, true); File.Delete(staged); }
             finally { Api.Db = new Db(live); }
             Migrate.Bring(Api.Db);
+            Sync.AfterRestore();
             Log.Write("Restored " + path + " (from " + info.Computer + ", " + info.CreatedAt + ")");
             Record("restore", path, "from " + info.Computer);
             return safety;

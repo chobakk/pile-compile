@@ -73,10 +73,63 @@ namespace PileCompile
                     }
                     break;
                 case "0006": db.Exec("ALTER TABLE attendance ADD COLUMN lunch BOOLEAN DEFAULT 0 NOT NULL"); break;
+                case "0007":  // 1.1.0 (C# only): spending/income ledger, receipt files, sync bookkeeping (sync_* tables never leave this PC)
+                    db.Exec(@"CREATE TABLE expense (
+	id INTEGER NOT NULL,
+	spent_on DATE NOT NULL,
+	ledger VARCHAR(20) NOT NULL,
+	person VARCHAR(100),
+	account VARCHAR(100),
+	category VARCHAR(100),
+	title VARCHAR(200),
+	qty FLOAT,
+	unit VARCHAR(30),
+	unit_price INTEGER,
+	amount INTEGER NOT NULL,
+	receipt_ref TEXT,
+	notes TEXT,
+	import_key VARCHAR(300),
+	source VARCHAR(20) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_expense PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_expense_spent_on ON expense (spent_on)");
+                    db.Exec(@"CREATE TABLE income (
+	id INTEGER NOT NULL,
+	received_on DATE NOT NULL,
+	kind VARCHAR(100),
+	payer VARCHAR(100),
+	amount INTEGER NOT NULL,
+	notes TEXT,
+	import_key VARCHAR(300),
+	source VARCHAR(20) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_income PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_income_received_on ON income (received_on)");
+                    db.Exec(@"CREATE TABLE receipt (
+	id INTEGER NOT NULL,
+	owner VARCHAR(20) NOT NULL,
+	owner_id INTEGER NOT NULL,
+	file_name VARCHAR(200) NOT NULL,
+	data TEXT NOT NULL,
+	size_bytes INTEGER NOT NULL,
+	created_at DATETIME NOT NULL,
+	CONSTRAINT pk_receipt PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_receipt_owner ON receipt (owner, owner_id)");
+                    db.Exec("CREATE TABLE sync_log (seq INTEGER PRIMARY KEY, tbl TEXT NOT NULL, rid NOT NULL, op TEXT NOT NULL)");
+                    db.Exec("CREATE TABLE sync_state (k TEXT PRIMARY KEY, v TEXT)");
+                    db.Exec("CREATE TABLE sync_seen (file TEXT PRIMARY KEY)");
+                    db.Exec("CREATE TABLE sync_ver (tbl TEXT NOT NULL, rid NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (tbl, rid))");
+                    db.Exec("CREATE TABLE sync_alias (tbl TEXT NOT NULL, from_id NOT NULL, to_id NOT NULL, PRIMARY KEY (tbl, from_id))");
+                    break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

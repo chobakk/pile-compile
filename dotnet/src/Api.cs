@@ -34,6 +34,9 @@ namespace PileCompile
             { "contractor_save", ContractorSave }, { "person", PersonRoute }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "merge", MergeRoute },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
             { "settings", SettingsRoute }, { "settings_save", SettingsSave }, { "update_check", UpdateCheck }, { "update_state", UpdateState }, { "update_install", UpdateInstall },
+            { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },
+            { "receipts", ReceiptsRoute }, { "receipt_add", ReceiptAdd }, { "receipt_open", ReceiptOpen }, { "receipt_delete", ReceiptDelete },
+            { "sync_status", SyncStatus }, { "sync_setup", SyncSetup }, { "sync_now", SyncNow }, { "sync_off", SyncOff },
         };
 
         static int I(Dictionary<string, object> a, string k) { return (int)N(a, k).Value; }
@@ -93,7 +96,8 @@ namespace PileCompile
         {
             var ym = S(a, "month") != null ? Ym(a, "month") : Money.LatestAdvanceMonth() ?? Money.TodayYM();
             var mr = Money.MonthRange(ym[0], ym[1]);
-            return new { month = Ymd(ym), rows = J(Money.ListAdvances(mr[0], mr[1]), "date"), balances = J(Money.AdvanceBalances(), "last"),
+            var rows = J(Money.ListAdvances(mr[0], mr[1]), "date"); Fin.AddAdvanceReceiptCounts(rows);
+            return new { month = Ymd(ym), rows, balances = J(Money.AdvanceBalances(), "last"),
                          people = Db.Query("SELECT id, first_name || ' ' || last_name AS name, national_id FROM employee e WHERE active = 1 AND " + Money.NoMoney + " ORDER BY last_name, first_name") };
         }
 

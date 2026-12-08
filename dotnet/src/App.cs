@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Pile Compile")]
 [assembly: AssemblyProduct("Pile Compile")]
 [assembly: AssemblyCompany("Mahmoodian")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace PileCompile
 {
@@ -32,8 +32,8 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.0.3";  // env: test-only, to exercise the updater
-        public const string Schema = "0006";  // Alembic revision this build reads and writes
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.1.0";  // env: test-only, to exercise the updater
+        public const string Schema = "0007";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
         [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string path);
@@ -102,6 +102,9 @@ namespace PileCompile
                         try { Update.InstallAndRestart(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
                     try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("startup update failed: " + e); }
                 }
+                // sync only from the real app or a test home (a --db test copy must never reach the shared repository)
+                if ((k < 0 && i < 0) || Environment.GetEnvironmentVariable("PILECOMPILE_HOME") != null)
+                    try { Sync.Start(); } catch (Exception e) { Log.Write("sync start failed: " + e); }
                 UnpackWebView2();
                 Run();
                 return 0;
@@ -185,6 +188,8 @@ namespace PileCompile
     public class MainForm : Form
     {
         readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
+        /// <summary>Run a line of script in the page (UI thread).</summary>
+        public void Js(string script) { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(script); }
         const string Host = "https://app.local/";
 
         public static string ShotDir;
@@ -199,6 +204,8 @@ namespace PileCompile
 
         public static string[] OpenFiles(string filter, bool multi)
         {
+            var tp = Environment.GetEnvironmentVariable("PILECOMPILE_TEST_PICK");  // test-only: '|'-separated paths instead of the dialog
+            if (tp != null) return tp.Split('|');
             using (var d = new OpenFileDialog { Filter = filter, Multiselect = multi })
                 return d.ShowDialog(Instance) == DialogResult.OK ? d.FileNames : null;
         }

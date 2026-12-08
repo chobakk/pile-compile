@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -391,6 +391,29 @@ const SEV = { bad: 'مهم', warn: 'هشدار', info: 'اطلاع' };
 const POUR_LABELS = { pour_p1_12: 'پارت ۱ – ۱۲ متری', pour_p1_15: 'پارت ۱ – ۱۵ متری', pour_p2_12: 'پارت ۲ – ۱۲ متری', pour_p2_15: 'پارت ۲ – ۱۵ متری' };
 const CHART = ['#E8920C', '#2F6FB0', '#2F8A3E', '#A855F7', '#C2413A', '#0EA5A4'];
 
+// رسیدها of one row (expense / income / advance): add files, open, delete. onDone(count) after any change.
+async function receiptsDialog(owner, id, title, onDone) {
+  const d = dialog('رسیدها – ' + title, [{ type: 'html', html: '<div class="rlist"></div>' }], () => {}, { ok: 'بستن', wide: 1 });
+  d.querySelector('.cancel').style.display = 'none';
+  const box = d.querySelector('.rlist'), bar = $(`<div class="bar"><span class="muted grow">تصویر یا PDF رسید؛ همراه اطلاعات ذخیره و با رایانه‌های دیگر همگام می‌شود</span></div>`);
+  const addB = $(`<button type="button" class="primary">${icon('paperclip')} افزودن رسید</button>`); bar.append(addB); box.before(bar);
+  const load = async () => {
+    const rows = await api('receipts', { owner, id });
+    box.innerHTML = rows.length ? `<table><thead><tr><th>فایل</th><th class="c">حجم</th><th class="c">تاریخ</th><th></th></tr></thead><tbody>${rows.map(r =>
+      `<tr><td>${esc(r.name)}</td><td class="c">${fa(Math.max(1, Math.round(r.size / 1024)))} KB</td><td class="c">${esc(fa(r.at))}</td>
+       <td><button type="button" data-o="${r.id}">${icon('eye')} مشاهده</button> <button type="button" class="danger" data-x="${r.id}">${icon('delete')}</button></td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty">${icon('paperclip')}<b>رسیدی ثبت نشده</b></div>`;
+    onDone && onDone(rows.length);
+  };
+  addB.onclick = async () => { const n = await api('receipt_add', { owner, id }); if (n) { toast(fa(n) + ' رسید اضافه شد ✓'); load(); } };
+  box.addEventListener('click', async e => {
+    const o = e.target.closest('[data-o]'), x = e.target.closest('[data-x]');
+    if (o) api('receipt_open', { id: o.dataset.o });
+    if (x && await confirmBox('این رسید حذف شود؟')) { await api('receipt_delete', { id: x.dataset.x }); load(); }
+  });
+  load();
+}
+
 const PAGES = {
   dashboard: {
     title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
@@ -525,7 +548,36 @@ const PAGES = {
         $(`<span class="muted">هنگام باز شدن برنامه، آخرین Release این مخزن بررسی می‌شود؛ اگر نسخه جدیدتر باشد، دانلود و جایگزین می‌شود. اطلاعات (pile-compile.db) دست نمی‌خورد و قبلش پشتیبان گرفته می‌شود.</span>`));
       const save = $(`<button class="primary">${icon('content-save')} ذخیره تنظیمات</button>`), chk = $(`<button>${icon('update')} بررسی الان</button>`);
       const hb = $(`<div class="bar"></div>`); hb.append(save, chk); b.append(hb);
-      const wrap = $(`<div class="col scrollpage"></div>`); wrap.append(a, c, b, $(`<span class="muted">${esc(fa(`PILE COMPILE نسخه ${d.version}  ·  تک‌کاربره، آفلاین`))}</span>`)); pg.append(wrap);
+      const sy = card('همگام‌سازی بین رایانه‌ها (از طریق GitHub)');
+      const syBody = $(`<div></div>`); sy.append(syBody);
+      const drawSync = st => {
+        if (st.configured) {
+          syBody.innerHTML = `<div class="muted" style="line-height:1.9">مخزن: <b dir="ltr">${esc(st.repo)}</b> · این رایانه: شماره ${fa(st.pc)} (${esc(st.machine)})<br>
+            تغییرات ارسال‌نشده: ${fa(st.pending)} · آخرین همگام‌سازی موفق: ${esc(fa(st.last_ok || '—'))}${st.running ? ' · در حال همگام‌سازی…' : ''}
+            ${st.error ? `<br><span style="color:var(--bad,#C2413A)">${esc(st.error)}</span>` : ''}<br>هر دقیقه خودکار انجام می‌شود؛ هر تغییر در یک رایانه چند دقیقه بعد در بقیه دیده می‌شود.</div>`;
+          const now = $(`<button class="primary">${icon('sync')} همگام‌سازی الان</button>`), off = $(`<button class="danger">قطع همگام‌سازی این رایانه</button>`);
+          const bb = $(`<div class="bar"></div>`); bb.append(now, off); syBody.append(bb);
+          now.onclick = async () => { drawSync(await api('sync_now')); setTimeout(async () => drawSync(await api('sync_status')), 4000); };
+          off.onclick = async () => { if (await confirmBox('همگام‌سازی این رایانه قطع شود؟ اطلاعات این رایانه دست نمی‌خورد.')) drawSync(await api('sync_off')); };
+          return;
+        }
+        syBody.innerHTML = `<label class="row">مخزن خصوصی <input name="srepo" dir="ltr" placeholder="owner/pile-compile-data" style="width:280px"></label>
+          <label class="row">توکن GitHub <input name="stok" dir="ltr" type="password" placeholder="github_pat_…" style="width:280px"></label>
+          <span class="muted" style="line-height:1.9">همه رایانه‌ها یک مخزن <b>خصوصی</b> مشترک و یک توکن (Fine-grained، دسترسی Contents: Read and write روی همان مخزن) می‌خواهند.
+          روی رایانه‌ای که اطلاعات اصلی را دارد «شروع با اطلاعات این رایانه» و روی بقیه «اتصال و دریافت اطلاعات» را بزنید
+          (اطلاعات فعلی آن رایانه‌ها قبلش پشتیبان گرفته و با اطلاعات مشترک جایگزین می‌شود). توکن فقط روی همین رایانه و رمزشده نگه داشته می‌شود.</span>`;
+        const mk = $(`<button class="primary">${icon('github')} شروع با اطلاعات این رایانه</button>`), jn = $(`<button>${icon('download')} اتصال و دریافت اطلاعات</button>`);
+        const bb = $(`<div class="bar"></div>`); bb.append(mk, jn); syBody.append(bb);
+        const go2 = async mode => {
+          const repo = syBody.querySelector('[name=srepo]').value, token = syBody.querySelector('[name=stok]').value;
+          if (mode === 'join' && !await confirmBox('اطلاعات این رایانه (بعد از پشتیبان‌گیری) با اطلاعات مشترک جایگزین شود؟')) return;
+          toast('در حال اتصال به GitHub…', 20000);
+          try { drawSync(await api('sync_setup', { repo, token, mode })); toast(mode === 'join' ? 'اطلاعات مشترک دریافت شد ✓' : 'همگام‌سازی شروع شد ✓'); } catch { }
+        };
+        mk.onclick = () => go2('create'); jn.onclick = () => go2('join');
+      };
+      drawSync(await api('sync_status'));
+      const wrap = $(`<div class="col scrollpage"></div>`); wrap.append(a, sy, c, b, $(`<span class="muted">${esc(fa(`PILE COMPILE نسخه ${d.version}  ·  تک‌کاربره، آفلاین`))}</span>`)); pg.append(wrap);
       save.onclick = async () => { await api('settings_save', { repo: b.querySelector('input').value, service_price: en(sp.value).replace(/\D/g, '') }); toast('ذخیره شد ✓'); };
       chk.onclick = () => manualUpdate();
     } },
@@ -697,8 +749,8 @@ const PAGES = {
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
       const month = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
         { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1 }, { key: 'status', title: 'وضعیت' },
-        { key: 'account', title: 'حساب / کارت' }, { key: 'receipt', title: 'رسید' }, { key: 'notes', title: 'توضیحات' }],
-        { empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
+        { key: 'account', title: 'حساب / کارت' }, { key: 'receipt', title: 'رسید' }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }],
+        { onOpen: r => receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load), empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
           add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, name: { type: 'select', options: () => d.people.map(p => [`${p.name} – ${fa(p.national_id)}`, p.id]) },
             amount: { type: 'money' }, account: { type: 'text' }, notes: { type: 'text' } },
             save: async v => {
@@ -707,8 +759,10 @@ const PAGES = {
               toast('مساعده ثبت شد ✓'); load();
             } } });
       const tick = $(`<button class="primary">کسر شد ✓</button>`), untick = $(`<button>کسر نشده</button>`);
+      const rcpt = $(`<button>${icon('paperclip')} رسیدها</button>`);
+      rcpt.onclick = () => { const r = month.current(); if (!r) return toast('یک مساعده را انتخاب کنید'); receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load); };
       const mb = $(`<div class="bar"><span class="muted grow">«کسر از حقوق»: با حقوق همان ماه در برنامه کم می‌شود · «کسر شد ✓»: جای دیگر تسویه شده و دیگر هیچ‌جا کم نمی‌شود</span></div>`);
-      mb.append(untick, tick);
+      mb.append(rcpt, untick, tick);
       const mt = $(`<div class="col"></div>`); mt.append(mb, month);
       const owe = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
         { key: 'owed', title: 'بدهی به ما (ریال)', kind: 'money', total: 1 }, { key: 'open_count', title: 'تعداد مساعده باز', kind: 'num', total: 1 },
@@ -737,6 +791,68 @@ const PAGES = {
         { key: 'employee_id', label: 'پرسنل', type: 'select', options: d.people.map(p => [`${p.name} – ${fa(p.national_id)}`, p.id]) },
         { key: 'amount', label: 'مبلغ (ریال)', type: 'money' }, { key: 'account', label: 'کارت / حساب / شبا' }, { key: 'notes', label: 'توضیحات' }],
         async v => { await api('save_advance', v); toast('مساعده ثبت شد ✓'); load(); });
+      show();
+    } },
+  finance: {
+    title: 'هزینه و درآمد', sub: 'هزینه‌های کارت و مالیاتی و ورودی‌ها؛ روی هر ردیف دوبار کلیک کنید تا ویرایش شود',
+    async build(pg, t) {
+      let d = await api('fin_month', { month: BOOT.month });
+      if (!live(t)) return;
+      const mp = monthPicker(d.month, () => load());
+      const bar = $(`<div class="bar"><span>ماه:</span></div>`);
+      const imp = $(`<button>${icon('database-import')} ورود از اکسل مالی</button>`), rc = $(`<button>${icon('paperclip')} رسیدها</button>`);
+      const del = $(`<button class="danger">${icon('delete')} حذف</button>`);
+      bar.append(mp, $(`<span class="grow"></span>`), imp, rc, del);
+      const k = [stat('هزینه این ماه', 'ریال'), stat('درآمد این ماه', 'ریال'), stat('جمع همه هزینه‌ها', 'ریال'), stat('مانده', 'جمع درآمد − جمع هزینه')];
+      const ks = $(`<div class="stats"></div>`); ks.append(...k);
+      const expCols = [{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'ledger_title', title: 'دفتر' }, { key: 'category', title: 'نوع هزینه' },
+        { key: 'title', title: 'بابت' }, { key: 'person', title: 'نام' }, { key: 'account', title: 'کارت / حساب' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1 },
+        { key: 'receipts', title: 'رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }];
+      const exp = table(expCols, { title: 'هزینه‌ها', empty: ['cash-remove', 'هزینه‌ای در این ماه نیست', ''],
+        onOpen: r => editExp(r),
+        add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, ledger_title: { type: 'select', options: () => d.ledgers, keep: 1 },
+            category: { type: 'text', keep: 1 }, title: { type: 'text' }, person: { type: 'text', keep: 1 }, account: { type: 'text', keep: 1 }, amount: { type: 'money' }, notes: { type: 'text' } },
+          save: async v => { await api('fin_save', { owner: 'expense', ...v, ledger: v.ledger_title || 'card' }); toast('هزینه ثبت شد ✓'); load(); } } });
+      const inc = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'kind', title: 'نوع' }, { key: 'payer', title: 'از طرف' },
+        { key: 'amount', title: 'مبلغ دریافتی (ریال)', kind: 'money', total: 1 }, { key: 'receipts', title: 'رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }],
+        { title: 'درآمد', empty: ['cash-remove', 'ورودی‌ای در این ماه نیست', ''], onOpen: r => editInc(r),
+          add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, kind: { type: 'text', value: 'ورود', keep: 1 }, payer: { type: 'text', keep: 1 }, amount: { type: 'money' }, notes: { type: 'text' } },
+            save: async v => { await api('fin_save', { owner: 'income', ...v }); toast('درآمد ثبت شد ✓'); load(); } } });
+      const sum = table([{ key: 'category', title: 'نوع هزینه' }, { key: 'month', title: 'این ماه (ریال)', kind: 'money', total: 1 },
+        { key: 'total', title: 'از ابتدا (ریال)', kind: 'money', total: 1 }, { key: 'n', title: 'تعداد', kind: 'num', total: 1 }], { title: 'هزینه بر اساس نوع', search: false });
+      const tb = tabs([['هزینه‌ها', exp], ['درآمد (ورودی)', inc], ['خلاصه بر اساس نوع هزینه', sum]]);
+      const c = card(); c.append(tb); pg.append(bar, ks, c);
+      const show = () => {
+        exp.set(d.expenses); inc.set(d.incomes); sum.set(d.summary.by_category);
+        k[0].set(d.expenses.reduce((a, r) => a + r.amount, 0)); k[1].set(d.incomes.reduce((a, r) => a + r.amount, 0));
+        k[2].set(d.summary.expense_all); k[3].set(d.summary.income_all - d.summary.expense_all);
+      };
+      const load = async () => { const x = await api('fin_month', { month: mp.value() }); if (live(t)) { d = x; show(); } };
+      const editExp = r => dialog('ویرایش هزینه', [{ key: 'date', label: 'تاریخ', type: 'date', value: r.date }, { key: 'ledger', label: 'دفتر', type: 'select', options: d.ledgers, value: r.ledger },
+        { key: 'category', label: 'نوع هزینه', value: r.category }, { key: 'title', label: 'بابت', value: r.title }, { key: 'person', label: 'نام', value: r.person },
+        { key: 'account', label: 'کارت / حساب', value: r.account }, { key: 'qty', label: 'تعداد', value: r.qty }, { key: 'unit', label: 'واحد', value: r.unit },
+        { key: 'unit_price', label: 'مبلغ واحد', type: 'money', value: r.unit_price }, { key: 'amount', label: 'مبلغ (ریال)', type: 'money', value: r.amount }, { key: 'notes', label: 'توضیحات', value: r.notes }],
+        async v => { await api('fin_save', { owner: 'expense', id: r.id, ...v }); toast('ذخیره شد ✓'); load(); },
+        { note: r.receipt_ref ? 'رسید در فایل اکسل: ' + r.receipt_ref : null });
+      const editInc = r => dialog('ویرایش درآمد', [{ key: 'date', label: 'تاریخ', type: 'date', value: r.date }, { key: 'kind', label: 'نوع', value: r.kind },
+        { key: 'payer', label: 'از طرف', value: r.payer }, { key: 'amount', label: 'مبلغ (ریال)', type: 'money', value: r.amount }, { key: 'notes', label: 'توضیحات', value: r.notes }],
+        async v => { await api('fin_save', { owner: 'income', id: r.id, ...v }); toast('ذخیره شد ✓'); load(); });
+      const pick = () => {
+        const i = tb.index(), r = i === 0 ? exp.current() : i === 1 ? inc.current() : null;
+        if (!r) toast(i === 2 ? 'در تب هزینه‌ها یا درآمد یک ردیف را انتخاب کنید' : 'یک ردیف را انتخاب کنید');
+        return r && { owner: i === 0 ? 'expense' : 'income', r };
+      };
+      rc.onclick = () => { const p = pick(); p && receiptsDialog(p.owner, p.r.id, `${p.r.title || p.r.kind || ''} – ${num(p.r.amount)} ریال`, load); };
+      del.onclick = async () => {
+        const p = pick(); if (!p) return;
+        if (!await confirmBox(`این ردیف (${num(p.r.amount)} ریال) و رسیدهایش حذف شود؟`)) return;
+        await api('fin_delete', { owner: p.owner, id: p.r.id }); toast('حذف شد ✓'); load();
+      };
+      imp.onclick = async () => {
+        const r = await api('fin_import'); if (!r) return;
+        toast(`${fa(r.expenses)} هزینه و ${fa(r.incomes)} درآمد وارد شد` + (r.files ? ` · ${fa(r.files)} فایل رسید` : '') + (r.skipped ? ` · ${fa(r.skipped)} ردیف تکراری رد شد` : '') + (r.error_count ? ` · ${fa(r.error_count)} خطا` : ''), 6000);
+        load();
+      };
       show();
     } },
   production: {
@@ -1039,7 +1155,7 @@ const PAGES = {
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی',
-  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['tag-multiple', 'prices'], 'داده و سیستم',
+  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['scale-balance', 'finance'], ['tag-multiple', 'prices'], 'داده و سیستم',
   ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 
@@ -1052,6 +1168,13 @@ function open(id, a) {
   pg.innerHTML = '';
   p.build(pg, ++current);
 }
+
+// the exe calls this after rows arrived from another PC: repaint the page unless the user is typing in it
+window.onSync = n => {
+  toast(fa(n) + ' تغییر از رایانه دیگر رسید');
+  const a = document.querySelector('#nav a.on');
+  if (a && !document.querySelector('.modal') && !document.activeElement.matches('input, select, textarea')) a.click();
+};
 
 window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`); a ? a.click() : open(id, null); };
 

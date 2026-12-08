@@ -34,21 +34,79 @@ namespace PileCompile
         {
             var list = paths.Where(p => !Path.GetFileName(p).StartsWith("~$"))
                 .OrderBy(p => Path.GetFileNameWithoutExtension(p).Contains("بانک") ? 0 : 1).ThenBy(p => p, StringComparer.Ordinal).ToList();
-            var plans = new List<SheetPlan>(); var failed = new List<string>();
+            var plans = new List<SheetPlan>(); var failed = new List<string>(); var other = new Dictionary<string, List<string>>();
             foreach (var p in list)
             {
-                try { plans.AddRange(Import.PlanFile(p)); }
+                try
+                {
+                    var got = Import.IsExcel(p) ? Import.PlanFile(p) : new List<SheetPlan>();
+                    if (got.Count > 0) { plans.AddRange(got); continue; }
+                    var k = SniffPage(p);  // not one of this page's kinds: maybe a file another page imports
+                    if (k == null) { failed.Add("«" + Path.GetFileName(p) + "»: نوعش شناخته نشد"); continue; }
+                    if (!other.ContainsKey(k)) other[k] = new List<string>();
+                    other[k].Add(p);
+                }
                 catch (ArgumentException e) { failed.Add(e.Message); }
             }
-            if (plans.Count == 0 && failed.Count == 0) throw new ArgumentException("در فایل‌های انتخابی، شیت قابل‌شناسایی پیدا نشد");
+            var routed = new List<string>();
+            foreach (var kv in other)
+                try { routed.Add(PageTitles[kv.Key] + " (" + kv.Value.Count + " فایل): " + RunPageImport(kv.Key, kv.Value)); }
+                catch (Exception e) { failed.Add(PageTitles[kv.Key] + ": " + e.Message); }
+            if (plans.Count == 0 && failed.Count == 0 && routed.Count == 0) throw new ArgumentException("در فایل‌های انتخابی، شیت قابل‌شناسایی پیدا نشد");
             Plans.AddRange(plans);
-            return new Row { { "failed", failed.Take(15).ToList() }, { "found", plans.Count }, { "plans", PlanList() } };
+            return new Row { { "failed", failed.Take(15).ToList() }, { "routed", routed }, { "found", plans.Count }, { "plans", PlanList() } };
+        }
+
+        // ---- files the other pages import: recognised by the same marks those importers check, then handed to them as-is
+        static readonly Dictionary<string, string> PageTitles = new Dictionary<string, string> {
+            { "letter", "نامه‌ها" }, { "statement", "صورت وضعیت" }, { "gatepass", "گیت پاس" }, { "exit", "خروج موقت کالا" }, { "inbound", "ورود کالا" }, { "fin", "مالی (هزینه/درآمد)" } };
+
+        static string SniffPage(string path)
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext == ".docx" || ext == ".pdf") return "letter";
+            if (!Import.IsExcel(path)) return null;
+            var book = Xlsx.Read(path);
+            var names = new HashSet<string>(book.Select(s => s.Key.Trim()));
+            if (names.Contains("WPA")) return "statement";
+            if (new[] { "لیست اصلی", "مهمان", "طب کار", "کلاس ایمنی" }.Any(names.Contains)) return "gatepass";
+            var first = book.Count > 0 ? book[0].Value : new List<List<object>>();
+            Func<int, int, string> c = (r, col) => r - 1 < first.Count && col < first[r - 1].Count ? Convert.ToString(first[r - 1][col]) ?? "" : "";
+            if (c(1, 4).Contains("خروج موقت")) return "exit";
+            if (c(4, 1).Contains("فرم ورود")) return "inbound";
+            foreach (var s in book)  // Fin.ImportXlsx: a تاریخ header with مبلغ دریافتی ریال or نوع هزینه
+                foreach (var row in s.Value.Take(15))
+                {
+                    var h = new HashSet<string>(row.Select(x => Import.Norm(x)));
+                    if (h.Contains(Import.Norm("تاریخ")) && (h.Contains(Import.Norm("مبلغ دریافتی ریال")) || h.Contains(Import.Norm("نوع هزینه")))) return "fin";
+                }
+            return null;
+        }
+
+        static readonly Dictionary<string, string> Said = new Dictionary<string, string> { { "added", "جدید" }, { "skipped", "تکراری" }, { "bad", "خطا" }, { "scans", "اسکن" },
+            { "staff", "لیست اصلی" }, { "guests", "مهمان" }, { "medical", "طب کار" }, { "klass", "کلاس ایمنی" } };
+
+        static string RunPageImport(string kind, List<string> paths)
+        {
+            Func<Dictionary<string, object>> all = () => new Dictionary<string, object> { { "paths", string.Join("|", paths) } };
+            Func<string, Dictionary<string, object>> one = p => new Dictionary<string, object> { { "paths", p }, { "path", p } };
+            Func<object, string> say = o => string.Join("، ", ((Row)o).Where(x => !(x.Value is System.Collections.IList) || ((System.Collections.IList)x.Value).Count > 0)
+                .Select(x => (Said.ContainsKey(x.Key) ? Said[x.Key] : x.Key) + " " + (x.Value is System.Collections.IList ? ((System.Collections.IList)x.Value).Count.ToString() : Convert.ToString(x.Value))));
+            switch (kind)
+            {
+                case "letter": return say(LetterImport(all()));
+                case "statement": return say(StImport(all()));
+                case "exit": return say(ExitImport(all()));
+                case "inbound": return say(InbImport(all()));
+                case "gatepass": return string.Join(" · ", paths.Select(p => say(GpImport(one(p)))));  // reads one file per call
+                default: return string.Join(" · ", paths.Select(p => Json.Serialize(FinImport(one(p)))));
+            }
         }
 
         static object ImpFiles(Dictionary<string, object> a)
         {
             if (a.ContainsKey("paths")) return PlanPaths(Arr(a["paths"]).Cast<string>());  // tests
-            var f = MainForm.OpenFiles("Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm", true);
+            var f = MainForm.OpenFiles("Excel، Word یا PDF|*.xlsx;*.xlsm;*.docx;*.pdf", true);
             return f == null ? null : PlanPaths(f);
         }
 

@@ -81,6 +81,8 @@ namespace PileCompile
                     int y, m, d; Jalali.FromDate(exp, out y, out m, out d);
                     r["expiry"] = string.Format("{0}/{1:00}/{2:00}", y, m, d);
                     r["left"] = (long)(exp - today).TotalDays;
+                    Jalali.FromDate(exp.AddDays(-7), out y, out m, out d);  // print the new pass when the orange 7-day warning starts
+                    r["print_on"] = string.Format("{0}/{1:00}/{2:00}", y, m, d);
                 }
                 outl.Add(r);
             }
@@ -145,6 +147,21 @@ namespace PileCompile
             var id = N(a, "id").Value;
             Db.Exec("DELETE FROM " + t + " WHERE id=?", id);
             AddAudit("delete", "gatepass", t, id, null, null, null, "حذف ردیف " + id + " از " + t);
+            return true;
+        }
+
+        /// <summary>Move one row between لیست اصلی (staff) and مهمان (guest). A person already on the other list is refused.</summary>
+        static object GpMove(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value; var to = S(a, "to") == "guest" ? "guest" : "staff";
+            var nid = (string)Db.Scalar("SELECT national_id FROM gp_pass WHERE id=?", id);
+            if (nid == null) throw new ArgumentException("ردیف پیدا نشد");
+            if (Db.Scalar("SELECT 1 FROM gp_pass WHERE kind=? AND national_id=?", to, nid) != null)
+                throw new ArgumentException("کد ملی " + nid + " در " + (to == "guest" ? "مهمان" : "لیست اصلی") + " هست");
+            var emp = Db.Scalar("SELECT id FROM employee WHERE national_id=?", nid);
+            if (to == "staff" && emp == null) throw new ArgumentException("کد ملی " + nid + " در پرسنل نیست؛ اول در «پرسنل» ثبتش کنید");
+            Db.Exec("UPDATE gp_pass SET kind=?, employee_id=?, updated_at=? WHERE id=?", to, emp, Entry.Now, id);
+            AddAudit("update", "gatepass", "GatePass", id, null, null, null, "انتقال " + nid + " به " + (to == "guest" ? "مهمان" : "لیست اصلی"));
             return true;
         }
 

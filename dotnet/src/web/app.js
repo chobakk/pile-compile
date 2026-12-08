@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2 };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'content-copy': 0xf018f };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -634,13 +634,15 @@ function gpPrint(req) {  // the original Excel form «گیت پاس» (web/gatep
 }
 
 let GP_PICK = null;  // people handed to the گیت پاس page: { kind, rows }
+let GP_HOLD = null;  // the درخواست page's unsaved people while the user picks more in لیست اصلی
 
 // لیست اصلی (staff) and مهمان (guest): every column editable, expiry colours, import, order for the chosen row
 function gpListPage(pg, t, kind) {
   const bar = $(`<div class="bar"><label><input type="checkbox" id="gs"> فقط تمام‌شده و ۷ روز مانده</label><span class="grow"></span></div>`);
   const imp = $(`<button>${icon('database-import')} ورود از اکسل گیت پاس</button>`), del = $(`<button class="danger">${icon('delete')} حذف</button>`),
+    move = $(`<button>${icon('account-group')} ${kind === 'guest' ? 'انتقال به لیست اصلی' : 'انتقال به مهمان'}</button>`),
     order = $(`<button class="primary">${icon('printer')} ${kind === 'guest' ? 'گیت پاس مهمان' : 'سفارش گیت پاس'}</button>`);
-  bar.append(imp, del, order);
+  bar.append(imp, move, del, order);
   const k = { all: stat('نفرات', 'نفر'), bad: stat('تمام شده', 'نفر'), soon: stat('۷ روز یا کمتر', 'نفر') };
   const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
   let emps = [], rows = [];
@@ -648,9 +650,13 @@ function gpListPage(pg, t, kind) {
     ? { first_name: { type: 'text', list: () => emps.map(e => `${e.name} – ${e.national_id}`) }, start_date: { type: 'date', value: BOOT.todayJ, keep: 1 }, days: { type: 'num', value: '30', keep: 1 }, face_place: { type: 'text', value: 'گیت 18', keep: 1 } }
     : Object.fromEntries([...GP_PERSON.map(([key]) => [key, { type: 'text' }]), ['unit', { type: 'text', value: 'احداث-پ محمودیان', keep: 1 }], ['role', { type: 'text' }],
         ['start_date', { type: 'date', value: BOOT.todayJ, keep: 1 }], ['days', { type: 'num', value: '10', keep: 1 }], ['face_place', { type: 'text', value: 'گیت C - 18', keep: 1 }]]);
-  const tb = table(gpCols(true), { title: kind === 'guest' ? 'مهمان' : 'لیست اصلی گیت پاس',
+  // لیست اصلی is for watching days left: five read-only columns, soonest first; new people and renewals go through «سفارش گیت پاس»
+  const tb = kind === 'staff' ? table([{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, { key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
+      { key: 'left', title: 'روز مانده', kind: 'num' }, { key: 'expiry', title: 'آخرین روز گیت پاس' }, { key: 'print_on', title: 'چاپ گیت پاس جدید' }],
+      { title: 'لیست اصلی گیت پاس', empty: ['card-account-details', 'نفری ثبت نشده', 'با «سفارش گیت پاس» یا ورود از اکسل اضافه کنید'], onEdit: (r, k, v) => ({ pick: !!v }) })
+    : table([{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, ...gpCols(true)], { title: 'مهمان',
     empty: ['card-account-details', 'نفری ثبت نشده', kind === 'guest' ? 'در ردیف آخر بنویسید یا از اکسل وارد کنید' : 'در ردیف آخر نام را بنویسید یا از اکسل وارد کنید'],
-    onEdit: (r, key, v) => api('gp_save', { id: r.id, key, text: v }).then(gpColor),
+    onEdit: (r, key, v) => key === 'pick' ? { pick: !!v } : api('gp_save', { id: r.id, key, text: v }).then(gpColor),
     add: { fields, save: async v => {
       await api('gp_save', kind === 'staff' ? { kind, person: v.first_name, start_date: v.start_date, days: v.days, face_place: v.face_place, white: '1' } : { kind, ...v, white: '1' });
       toast('ثبت شد ✓'); load();
@@ -660,7 +666,7 @@ function gpListPage(pg, t, kind) {
     [rows, emps] = await Promise.all([api('gp_list', { kind }), kind === 'staff' ? api('employees', { active: 1 }) : []]);
     if (!live(t)) return;
     const only = bar.querySelector('#gs').checked;
-    tb.set(rows.filter(r => !only || (r.left != null && r.left <= 7)).map(gpColor));
+    tb.set(rows.filter(r => !only || (r.left != null && r.left <= 7)).sort((a, b) => kind === 'staff' ? (a.left ?? 1e9) - (b.left ?? 1e9) : 0).map(gpColor));
     k.all.set(rows.length); k.bad.set(rows.filter(r => r.left != null && r.left < 0).length); k.soon.set(rows.filter(r => r.left != null && r.left >= 0 && r.left <= 7).length);
   }
   bar.querySelector('#gs').onchange = load;
@@ -668,9 +674,15 @@ function gpListPage(pg, t, kind) {
     const x = await api('gp_import', {}); if (!x) return;
     toast(fa(`${x.staff} نفر لیست اصلی · ${x.guests} مهمان · ${x.medical} طب کار · ${x.klass} کلاس ایمنی` + (x.skipped ? ` · ${x.skipped} تکراری` : '')), 6000); load();
   };
-  del.onclick = async () => { const r = tb.current(); if (!r) return toast('یک ردیف را انتخاب کنید');
-    if (await confirmBox(`${r.name} از ${kind === 'guest' ? 'مهمان‌ها' : 'لیست اصلی'} حذف شود؟`)) { await api('gp_delete', { table: 'gp_pass', id: r.id }); load(); } };
-  order.onclick = () => { const r = tb.current(); GP_PICK = { kind: kind === 'guest' ? 'guest' : 'renew', rows: r ? [r] : [] }; go('gporder'); };
+  const chosen = () => { const p = tb.rows().filter(x => x.pick), r = tb.current(); return p.length ? p : r ? [r] : []; };  // ticked rows, else the selected one
+  del.onclick = async () => { const rs = chosen(); if (!rs.length) return toast('ردیف‌ها را تیک بزنید');
+    if (!await confirmBox(`${rs.length > 1 ? fa(rs.length) + ' نفر' : rs[0].name} از ${kind === 'guest' ? 'مهمان‌ها' : 'لیست اصلی'} حذف شود؟`)) return;
+    try { for (const r of rs) await api('gp_delete', { table: 'gp_pass', id: r.id }); } finally { load(); } };
+  move.onclick = async () => { const rs = chosen(); if (!rs.length) return toast('ردیف‌ها را تیک بزنید');
+    const to = kind === 'guest' ? 'staff' : 'guest';
+    if (!await confirmBox(`${rs.length > 1 ? fa(rs.length) + ' نفر' : rs[0].name} به ${to === 'guest' ? 'مهمان' : 'لیست اصلی'} برود؟`)) return;
+    try { for (const r of rs) await api('gp_move', { id: r.id, to }); toast(fa(`${rs.length} نفر منتقل شد`)); } finally { load(); } };
+  order.onclick = () => { GP_PICK = { kind: kind === 'guest' ? 'guest' : 'renew', rows: chosen() }; go('gporder'); };
   load();
 }
 
@@ -899,7 +911,7 @@ const PAGES = {
       sel.onchange = load; bar.querySelector('button').onclick = load; load();
     } },
   checks: {
-    title: 'بررسی داده‌ها', sub: 'مشکلاتی که باید یک نفر نگاه کند؛ نفر تکراری را می‌شود ادغام کرد',
+    title: 'بررسی داده‌ها', sub: 'کل اطلاعات بررسی می‌شود: هر جدول و هر تاریخ، ارتباط‌های شکسته و سلامت فایل؛ ستون توضیح می‌گوید مشکل کجاست · نفر تکراری را می‌شود ادغام کرد',
     build(pg, t) {
       const k = { bad: stat('مهم', 'مورد'), warn: stat('هشدار', 'مورد'), info: stat('اطلاع', 'مورد') };
       const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
@@ -994,7 +1006,7 @@ ${names}
       };
     } },
   settings: {
-    title: 'تنظیمات', sub: 'مسیر اطلاعات و مقادیر پایه',
+    title: 'درباره', sub: 'نسخه برنامه، محل اطلاعات، همگام‌سازی و به‌روزرسانی',
     async build(pg, t) {
       const d = await api('settings');
       if (!live(t)) return;
@@ -1003,14 +1015,10 @@ ${names}
       const fb = $(`<div class="bar"></div>`);
       [['پوشه برنامه', 'folder-open', 'app'], ['گزارش خطاها', 'text-box-search', 'logs'], ['خروجی‌ها', 'microsoft-excel', 'exports']].forEach(([x, ic, w]) => { const b = $(`<button>${icon(ic)} ${x}</button>`); b.onclick = () => api('open_folder', { which: w }); fb.append(b); });
       a.append(fb);
-      const c = card('سرویس ایاب‌وذهاب (خوشرو)');
-      c.append($(`<label class="row">قیمت هر سرویس (ریال) <input name="sp" value="${num(d.service_price)}" style="width:160px"></label>`),
-        $(`<span class="muted">هر ۵ نفر حاضر در روز = ۱ سرویس؛ اضافه بر مضرب ۵ هم ۱ سرویس (۶ نفر = ۲ سرویس). با «ذخیره تنظیمات» پایین ذخیره می‌شود.</span>`));
-      const sp = c.querySelector('input'); sp.oninput = () => { const v = en(sp.value).replace(/\D/g, ''); sp.value = v ? num(v) : ''; };
       const b = card('به‌روزرسانی از گیت‌هاب');
       b.append($(`<label class="row">مخزن (Releases) <input name="repo" dir="ltr" placeholder="owner/repo  مثلاً  ali/pile-compile" value="${esc(d.repo)}" style="width:280px"></label>`),
         $(`<span class="muted">هنگام باز شدن برنامه، آخرین Release این مخزن بررسی می‌شود؛ اگر نسخه جدیدتر باشد، دانلود و جایگزین می‌شود. اطلاعات (pile-compile.db) دست نمی‌خورد و قبلش پشتیبان گرفته می‌شود.</span>`));
-      const save = $(`<button class="primary">${icon('content-save')} ذخیره تنظیمات</button>`), chk = $(`<button>${icon('update')} بررسی الان</button>`);
+      const save = $(`<button class="primary">${icon('content-save')} ذخیره</button>`), chk = $(`<button>${icon('update')} بررسی الان</button>`);
       const hb = $(`<div class="bar"></div>`); hb.append(save, chk); b.append(hb);
       const sy = card('همگام‌سازی بین رایانه‌ها (از طریق GitHub)');
       const syBody = $(`<div></div>`); sy.append(syBody);
@@ -1041,8 +1049,8 @@ ${names}
         mk.onclick = () => go2('create'); jn.onclick = () => go2('join');
       };
       drawSync(await api('sync_status'));
-      const wrap = $(`<div class="col scrollpage"></div>`); wrap.append(a, sy, c, b, $(`<span class="muted">${esc(fa(`PILE COMPILE نسخه ${d.version}  ·  تک‌کاربره، آفلاین`))}</span>`)); pg.append(wrap);
-      save.onclick = async () => { await api('settings_save', { repo: b.querySelector('input').value, service_price: en(sp.value).replace(/\D/g, '') }); toast('ذخیره شد ✓'); };
+      const wrap = $(`<div class="col scrollpage"></div>`); wrap.append(a, sy, b, $(`<span class="muted">${esc(fa(`PILE COMPILE نسخه ${d.version}  ·  تک‌کاربره، آفلاین`))}</span>`)); pg.append(wrap);
+      save.onclick = async () => { await api('settings_save', { repo: b.querySelector('input').value }); toast('ذخیره شد ✓'); };
       chk.onclick = () => manualUpdate();
     } },
   search: {
@@ -1188,6 +1196,21 @@ ${names}
       };
       load();
     } },
+  repmandays: {
+    title: 'نفر روز و تولید کلی', sub: 'بتن‌ریزی هر پارت و طول و نفر روز هر پیمانکار در هر ماه · اردیبهشت تا مهر از گزارش.xlsx، از آبان به بعد از داده‌های برنامه · خروجی اکسل از دکمه جدول',
+    async build(pg, t) {
+      const d = await api('rep_mandays', {});
+      if (!live(t)) return;
+      const tb = table([{ key: 'n', title: 'ردیف', kind: 'num' }, { key: 'title', title: 'شرح' },
+        ...d.months.map((m, j) => ({ key: 'm' + j, title: m, kind: 'num' })), { key: 'total', title: 'جمع کل', kind: 'num' }], { title: 'نفر روز و تولید کلی', search: false });
+      const prn = $(`<button>${icon('printer')} چاپ</button>`), pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`);
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(prn, pdf);
+      const c = card(); c.append(tb); pg.append(bar, c);
+      tb.set(d.rows);
+      pdf.onclick = () => printPdf('نفر روز و تولید کلی', true, `<div class="pg"><h3>نفر روز و تولید کلی</h3><table style="font-size:9pt"><tr><th>ردیف</th><th>شرح</th>${d.months.map(m => `<th>${esc(m)}</th>`).join('')}<th>جمع کل</th></tr>
+        ${d.rows.map(r => `<tr><td>${fa(r.n ?? '')}</td><td style="text-align:right;white-space:nowrap">${esc(r.title)}</td>${d.months.map((m, j) => `<td>${r['m' + j] == null ? '' : num(r['m' + j])}</td>`).join('')}<td>${r.total == null ? '' : num(r.total)}</td></tr>`).join('')}</table></div>`);
+      prn.onclick = () => toPrinter(pdf);
+    } },
   insurance: {
     title: 'بیمه پیمانکاران', sub: 'پیمانکار و بازه را انتخاب کنید: هر کس از آن پیمانکار در این بازه در حضور و غیاب حاضر بوده با مشخصاتش می‌آید · چاپ برای پیمانکار تا خودش انتخاب کند چه کسی بیمه شود',
     build(pg, t) {
@@ -1234,7 +1257,7 @@ ${names}
       load();
     } },
   gatepass: {
-    title: 'لیست اصلی گیت پاس', sub: 'هر نفر یک ردیف: مشخصات از «پرسنل» می‌آید (هر خانه را می‌شود دستی عوض کرد) · قرمز = تمام شده، نارنجی = ۷ روز یا کمتر · طب کار و کلاس از دو صفحه خودشان با کد ملی',
+    title: 'لیست اصلی گیت پاس', sub: 'چند روز از گیت پاس هر نفر مانده و کی پاس جدیدش را چاپ کنیم (۷ روز قبل از تمام شدن) · قرمز = تمام شده، نارنجی = وقت چاپ · تمدید و نفر جدید با «سفارش گیت پاس»',
     build(pg, t) { gpListPage(pg, t, 'staff'); } },
   gpguests: {
     title: 'مهمان', sub: 'بانک اطلاعات مهمان‌ها با همان ستون‌های گیت پاس · ردیف آخر = مهمان جدید · «گیت پاس مهمان» فرم چاپی را با مهمان انتخاب‌شده باز می‌کند',
@@ -1244,9 +1267,11 @@ ${names}
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>نوع:</span><select id="gk">${select(Object.entries(GP_KINDS).map(([k, v]) => [v, k]))}</select>
         <span>تاریخ درخواست:</span><input id="gd" size="11" data-date value="${esc(BOOT.todayJ)}"><span>نفر:</span><input id="gw" list="gw-list" size="30" placeholder="بخشی از نام یا کد ملی"><datalist id="gw-list"></datalist><span class="grow"></span></div>`);
+      const pick = $(`<button>${icon('check-all')} انتخاب از لیست اصلی</button>`);
+      pick.onclick = () => { GP_HOLD = { kind: kind(), rows }; go('gatepass'); };
       const soon = $(`<button>${icon('account-group')} رو به انقضا (۷ روز)</button>`), rm = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`),
         pr = $(`<button class="primary">${icon('printer')} ذخیره و چاپ</button>`);
-      bar.append(soon, rm, pr);
+      bar.append(pick, soon, rm, pr);
       let staff = [], guests = [], emps = [], rows = [];
       const tb = table(gpCols(true).filter(c => !['notes', 'coding'].includes(c.key)).map(c => ({ ...c, edit: ['yellow', 'white', 'start_date', 'days', 'face_place', 'tracking'].includes(c.key) ? 1 : 0 })),
         { search: false, title: 'گیت پاس', empty: ['card-account-details', 'هنوز نفری اضافه نشده', 'نام را بالا بنویسید یا «رو به انقضا» بزنید'],
@@ -1285,7 +1310,9 @@ ${names}
         await gpPrint(req); toast('ذخیره شد ✓'); rows = []; draw(); load();
       };
       // opened from مهمان / لیست اصلی with people chosen there
-      if (GP_PICK) { const p = GP_PICK; GP_PICK = null; bar.querySelector('#gk').value = p.kind; await load(); p.rows.forEach(add); } else load();
+      const h = GP_HOLD; GP_HOLD = null;
+      if (h) { rows = h.rows; bar.querySelector('#gk').value = h.kind; draw(); }
+      if (GP_PICK) { const p = GP_PICK; GP_PICK = null; if (!h) bar.querySelector('#gk').value = p.kind; await load(); p.rows.forEach(r => add({ ...r, pick: undefined })); } else load();
       who.focus();
     } },
   gpmedical: { title: 'طب کار', sub: 'تاریخ انقضای طب کار هر نفر؛ لیست اصلی و فرم گیت پاس جدیدترین تاریخ را با کد ملی برمی‌دارند', build(pg, t) { gpDocPage(pg, t, 'medical'); } },
@@ -1471,7 +1498,15 @@ ${names}
           onPick: async r => { const h = await api('price_history', { id: r.id }); if (live(t)) hist.set(h); } });
       const c1 = card(), c2 = card('سابقه قیمت کار انتخاب‌شده');
       c1.style.flex = '3'; c2.style.flex = '2';
-      c1.append(tb); c2.append(hist); pg.append(bar, c1, c2);
+      c1.append(tb); c2.append(hist);
+      const sc = card('سرویس ایاب‌وذهاب (خوشرو)'); sc.style.flex = 'none';
+      const sp = $(`<input style="width:160px">`), spSave = $(`<button class="primary">${icon('content-save')} ذخیره</button>`);
+      const sr = $(`<label class="row">قیمت هر سرویس (ریال) </label>`); sr.append(sp, spSave);
+      sc.append(sr, $(`<span class="muted">هر ۵ نفر حاضر در روز = ۱ سرویس؛ اضافه بر مضرب ۵ هم ۱ سرویس (۶ نفر = ۲ سرویس).</span>`));
+      sp.oninput = () => { const v = en(sp.value).replace(/\D/g, ''); sp.value = v ? num(v) : ''; };
+      spSave.onclick = async () => { await api('settings_save', { service_price: en(sp.value).replace(/\D/g, '') }); toast('ذخیره شد ✓'); };
+      api('settings').then(d => { if (live(t)) sp.value = num(d.service_price); });
+      pg.append(bar, c1, c2, sc);
       hist.set([]);
       const load = async () => {
         on.classList.remove('bad');
@@ -1980,7 +2015,9 @@ ${names}
         if (i !== cur) { cur = i; show(); }
       });
       filter.onchange = () => cur >= 0 && show();
-      const got = r => { if (!r) return; if (r.failed.length) toast('این فایل‌ها خوانده نشدند:\n' + r.failed.join('\n'), 8000); plans = r.plans; draw(); };
+      const got = r => { if (!r) return; plans = r.plans; draw();
+        const msg = [...(r.routed.length ? ['به صفحه خودشان رفتند ✓', ...r.routed] : []), ...(r.failed.length ? ['این فایل‌ها خوانده نشدند:', ...r.failed] : [])];
+        if (msg.length) toast(fa(msg.join('\n')), 10000); };
       files.onclick = async () => got(await api('imp_files'));
       folder.onclick = async () => { toast('در حال خواندن فایل‌ها…', 60000); got(await api('imp_folder')); toast('خوانده شد ✓'); };
       clear.onclick = async () => { plans = await api('imp_list', { clear: 'True' }); draw(); };
@@ -2007,9 +2044,14 @@ ${names}
     async build(pg, t) {
       const tb = table([{ key: 'at', title: 'زمان', kind: 'datetime' }, { key: 'action', title: 'عمل' }, { key: 'module', title: 'بخش' },
         { key: 'summary', title: 'شرح' }, { key: 'changes', title: 'تغییرات' }]);
-      const c = card(); c.append(tb); pg.append(c);
-      const rows = await api('audit');
-      if (live(t)) tb.set(rows);
+      const clr = $(`<button class="danger">${icon('delete')} پاک کردن تاریخچه</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(clr);
+      const c = card(); c.append(tb); pg.append(bar, c);
+      const load = async () => { const rows = await api('audit'); if (live(t)) tb.set(rows); };
+      clr.onclick = async () => {
+        if (!await confirmBox('کل تاریخچه تغییرات پاک شود؟ قبلش پشتیبان گرفته می‌شود (در «پشتیبان‌گیری» قابل بازیابی است).')) return;
+        toast(fa(`${await api('audit_clear')} ردیف پاک شد ✓`)); load();
+      };
+      load();
     } },
 };
 
@@ -2018,8 +2060,8 @@ const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant',
   ['hammer-wrench', 'piecework'], ['printer', 'forms'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
-  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'], ['delete', 'cleanup'],
-  ['history', 'audit'], ['cog', 'settings']];
+  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'], ['delete', 'cleanup'],
+  ['history', 'audit'], ['information', 'settings']];
 
 function open(id, a) {
   const p = PAGES[id] || { title: id, sub: '', build: pg => pg.append($(`<div class="card fill"><div class="empty">${icon('folder-open')}<b>این صفحه در مرحله‌های بعد ساخته می‌شود</b></div></div>`)) };
@@ -2064,6 +2106,18 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
   const sy = document.getElementById('sync');
   sy.onclick = async () => { await api('sync_now'); syncLight(); setTimeout(syncLight, 3000); setTimeout(syncLight, 10000); };
   syncLight();
+  // undo/redo: the server replays the last change backwards, then the current page is drawn again
+  [['undo', 'برگردانده شد ✓', 'چیزی برای برگرداندن نیست'], ['redo', 'دوباره انجام شد ✓', 'چیزی برای انجام دوباره نیست']].forEach(([id, ok, none]) => {
+    const b = document.getElementById(id);
+    b.innerHTML = icon(id);
+    b.onclick = async () => {
+      const r = await api(id);
+      if (!r || !r.ok) return toast(none);
+      toast(ok);
+      const a = document.querySelector('#nav a.on');
+      if (a && !document.querySelector('.modal')) a.click();
+    };
+  });
   const nav = document.getElementById('nav');
   let first;
   for (const n of NAV) {
@@ -2090,7 +2144,7 @@ function about() {
 // watch_updates: every minute ask the exe; a downloaded new version installs itself when no dialog is open. GitHub hourly (exe side).
 async function manualUpdate() {
   const r = await api('update_check');
-  if (r === 'no_repo') return toast('اول آدرس مخزن را در تنظیمات وارد کنید');
+  if (r === 'no_repo') return toast('اول آدرس مخزن را در «درباره» وارد کنید');
   const bg = $(`<div class="modal"><div class="dlg"><h3>به‌روزرسانی</h3><p class="msg">در حال بررسی نسخه جدید در گیت‌هاب…</p><div class="bar"><span class="grow"></span><button class="cancel">لغو</button></div></div></div>`);
   document.body.append(bg);
   const msg = bg.querySelector('.msg'); let stop = false, t0 = Date.now();
@@ -2179,3 +2233,83 @@ document.addEventListener('focusin', e => { if (e.target.matches && e.target.mat
 document.addEventListener('mousedown', e => { if (dpEl && !dpEl.contains(e.target) && !(e.target.matches && e.target.matches('input[data-date]'))) closeDatePicker(); });
 document.addEventListener('click', e => { if (e.target.matches && e.target.matches('input[data-date]') && !dpEl) openDatePicker(e.target); });
 document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e.key === 'Tab' || e.key === 'Enter')) { closeDatePicker(); if (e.key === 'Escape') e.stopPropagation(); } }, true);
+
+// ---- every on-screen table: drag a header's left edge to resize its column; right-click a header = fit to its longest text.
+// Widths are remembered (localStorage) per page + set of headers; print/PDF tables are left alone.
+(() => {
+  const saved = JSON.parse(localStorage.getItem('colw') || '{}'), css = document.head.appendChild(document.createElement('style'));
+  const save = () => localStorage.setItem('colw', JSON.stringify(saved));
+  const draw = () => css.textContent = Object.entries(saved).map(([k, w]) => { const [t, i] = k.split('#');
+    return `table[data-cw="${t}"] tr > :nth-child(${i}) { box-sizing: border-box; width: ${w}px; min-width: ${w}px; max-width: ${w}px; overflow: hidden; text-overflow: ellipsis; }`; }).join('\n');
+  const hash = s => { let h = 5381; for (const c of s) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
+  const tag = root => root.querySelectorAll && [root, ...root.querySelectorAll('table')].forEach(tb => {
+    if (tb.tagName !== 'TABLE' || !tb.tHead || tb.closest('#print, .paper, .pg, .datepick')) return;
+    const nav = document.querySelector('#nav a.on'), heads = [...tb.tHead.querySelectorAll('th')].map(th => th.dataset.k || (th.firstChild && th.firstChild.textContent) || '');
+    tb.dataset.cw = hash((nav ? nav.dataset.id : '') + '|' + heads.join('|'));
+  });
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(tag))).observe(document.body, { childList: true, subtree: true });
+  const headAt = e => e.target.closest && e.target.closest('table[data-cw] thead th');
+  const keyOf = th => th.closest('table').dataset.cw + '#' + (th.cellIndex + 1);
+  const edge = (th, x) => x - th.getBoundingClientRect().left < 7;  // RTL: a column ends at its left edge
+  let drag = null, dragged = false;
+  document.addEventListener('mousemove', e => {
+    if (drag) { saved[drag.k] = Math.max(24, Math.round(drag.w + drag.x - e.clientX)); draw(); return; }
+    const th = headAt(e); if (th) th.style.cursor = edge(th, e.clientX) ? 'col-resize' : '';
+  });
+  document.addEventListener('mousedown', e => {
+    const th = e.button === 0 && headAt(e); if (!th || !edge(th, e.clientX)) return;
+    drag = { k: keyOf(th), w: th.getBoundingClientRect().width, x: e.clientX }; e.preventDefault();
+  });
+  document.addEventListener('mouseup', () => { if (!drag) return; drag = null; dragged = true; setTimeout(() => dragged = false); save(); });
+  document.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);  // a resize is not a sort click
+  document.addEventListener('contextmenu', e => {
+    const th = headAt(e); if (!th) return;
+    e.preventDefault();
+    const tb = th.closest('table'), i = th.cellIndex + 1, k = keyOf(th);
+    saved[k] = 1; draw();  // squeeze the column so every cell reports its full content width
+    let w = 0;
+    tb.querySelectorAll(`tr > :nth-child(${i})`).forEach(c => { if (c.colSpan === 1) w = Math.max(w, c.scrollWidth + parseFloat(getComputedStyle(c).paddingLeft) + [...c.querySelectorAll('input, select')].reduce((s, x) => s + Math.max(0, x.scrollWidth - x.clientWidth), 0)); });
+    saved[k] = Math.max(24, Math.ceil(w) + 2); draw(); save();  // scrollWidth leaves out one side's padding
+  });
+  draw();
+})();
+
+// ---- right-click menu inside a page: on a table row it selects the row and offers copy (+ edit for editable cells), then the page's
+// own toolbar buttons (ویرایش، پرونده، حذف…) so nothing is page-specific. Headers keep «fit column»; text boxes keep the normal menu.
+(() => {
+  let menu = null;
+  const close = () => { if (menu) { menu.remove(); menu = null; } };
+  const text = c => c.innerText.trim();
+  const copy = s => api('clip', { text: s }).then(() => toast('کپی شد ✓'));
+  const pageButtons = () => [...document.querySelectorAll('#page .bar button')].filter(b => !b.disabled && b.offsetParent && text(b) && !b.closest('.dlg'));
+  document.addEventListener('contextmenu', e => {
+    close();
+    if (e.defaultPrevented || !e.target.closest || !e.target.closest('#page, .dlg') || e.target.closest('input, textarea, select, .datepick')) return;
+    const items = [], tr = e.target.closest('tbody tr[data-i]'), td = tr && e.target.closest('td');
+    if (tr) {
+      tr.dispatchEvent(new MouseEvent('click', { bubbles: true }));  // select the row, like a left click on it (never flips a tick cell)
+      if (td && text(td)) items.push([icon('content-copy') + ' کپی «' + esc(text(td).length > 30 ? text(td).slice(0, 30) + '…' : text(td)) + '»', () => copy(text(td))]);
+      items.push([icon('content-copy') + ' کپی کل ردیف', () => copy([...tr.cells].map(text).filter(Boolean).join('\t'))]);
+      if (td && td.classList.contains('ed')) items.push([icon('pencil') + ' ویرایش این خانه', () => td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))]);
+    }
+    const btns = e.target.closest('.dlg') ? [] : pageButtons();  // in a dialog: row actions only
+    if (items.length && btns.length) items.push(null);
+    btns.forEach(b => items.push([b.innerHTML, () => b.click(), b.classList.contains('danger')]));
+    if (!items.length) return;
+    e.preventDefault();
+    menu = $(`<div class="ctx"></div>`);
+    items.forEach(it => {
+      if (!it) return menu.append(document.createElement('hr'));
+      const b = $(`<button type="button"${it[2] ? ' class="danger"' : ''}>${it[0]}</button>`);
+      b.onclick = () => { close(); it[1](); };
+      menu.append(b);
+    });
+    document.body.append(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(e.clientX - r.width, innerWidth - r.width - 4)) + 'px';  // RTL: opens to the left of the pointer
+    menu.style.top = Math.max(4, Math.min(e.clientY, innerHeight - r.height - 4)) + 'px';
+  });
+  document.addEventListener('mousedown', e => { if (menu && !menu.contains(e.target)) close(); }, true);
+  document.addEventListener('keydown', e => { if (menu && e.key === 'Escape') close(); });
+  addEventListener('blur', close); document.addEventListener('scroll', close, true);
+})();

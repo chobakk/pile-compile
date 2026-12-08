@@ -274,6 +274,7 @@ namespace PileCompile
                 long nid = Math.Max(Money.L(Db.Scalar("SELECT max(\"" + pk + "\") FROM \"" + t + "\" WHERE \"" + pk + "\" >= ? AND \"" + pk + "\" < ?", lo, hi)), lo) + 1;
                 Db.Exec("UPDATE \"" + t + "\" SET \"" + pk + "\" = ? WHERE \"" + pk + "\" = ?", nid, old);
                 Repoint(kids, t, old, nid);
+                Undo.Forget();  // undo SQL points at the old id
                 Db.Exec("DELETE FROM sync_log WHERE tbl = ? AND rid = ?", t, old);
             }
         }
@@ -310,7 +311,7 @@ namespace PileCompile
                 using (var rd = new StreamReader(z, Encoding.UTF8))
                     got.Add(new KeyValuePair<string, Row>(f, (Row)Api.Json.DeserializeObject(rd.ReadToEnd())));
             }
-            int changed = got.Count > 0 ? Ui(() => Apply(got)) : 0;
+            int changed = got.Count > 0 ? Ui(() => { var n = Apply(got); if (n > 0) Undo.Forget(); return n; }) : 0;
 
             var snap = Ui(() => Snapshot());
             if (snap != null)

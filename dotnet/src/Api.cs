@@ -18,7 +18,7 @@ namespace PileCompile
 
         static readonly Dictionary<string, Route> Routes = new Dictionary<string, Route>
         {
-            { "boot", Boot }, { "set_theme", SetTheme },
+            { "boot", Boot }, { "set_theme", SetTheme }, { "undo", Undo.UndoRoute }, { "redo", Undo.RedoRoute },
             { "employees", Employees }, { "contractors", Contractors },
             { "prices", Prices }, { "price_history", PriceHistory }, { "audit", Audit },
             { "payroll", Payroll }, { "set_payroll_input", SetPayrollInput }, { "contractor_pay", ContractorPayRoute },
@@ -33,12 +33,12 @@ namespace PileCompile
             { "dashboard", DashboardRoute }, { "employee_get", EmployeeGet }, { "employee_save", EmployeeSave }, { "employee_active", EmployeeActive },
             { "contractor_save", ContractorSave }, { "person", PersonRoute }, { "person_jobs", PersonJobs }, { "exit_list", ExitList }, { "exit_get", ExitGet }, { "exit_save", ExitSave }, { "exit_import", ExitImport }, { "exit_back", ExitBack },
             { "asset_list", AssetList }, { "asset_save", AssetSave }, { "asset_import", AssetImport },
-            { "gp_list", GpList }, { "gp_save", GpSave }, { "gp_delete", GpDelete }, { "gp_doc_list", GpDocList }, { "gp_doc_save", GpDocSave },
+            { "gp_list", GpList }, { "gp_save", GpSave }, { "gp_delete", GpDelete }, { "gp_move", GpMove }, { "gp_doc_list", GpDocList }, { "gp_doc_save", GpDocSave },
             { "gp_order", GpOrder }, { "gp_requests", GpRequests }, { "gp_request", GpRequest }, { "gp_xlsx", GpXlsx }, { "gp_import", GpImport },
             { "letter_list", LetterList }, { "letter_get", LetterGet }, { "letter_save", LetterSave }, { "letter_docx", LetterDocx }, { "letter_import", LetterImport },
-            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList },
+            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList }, { "rep_mandays", RepMandays },
             { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete },
-            { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "merge", MergeRoute }, { "period_delete", PeriodDelete },
+            { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "audit_clear", AuditClear }, { "merge", MergeRoute }, { "period_delete", PeriodDelete }, { "clip", Clip },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
             { "settings", SettingsRoute }, { "settings_save", SettingsSave }, { "update_check", UpdateCheck }, { "update_state", UpdateState }, { "update_install", UpdateInstall },
             { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },
@@ -176,6 +176,8 @@ namespace PileCompile
         {
             Route r;
             if (!Routes.TryGetValue(name, out r)) return Json.Serialize(new { error = "مسیر ناشناخته: " + name });
+            bool step = name != "undo" && name != "redo";
+            long before = step ? Undo.Mark() : 0;
             try
             {
                 var a = string.IsNullOrWhiteSpace(body) ? new Dictionary<string, object>() : Json.Deserialize<Dictionary<string, object>>(body);
@@ -183,6 +185,7 @@ namespace PileCompile
             }
             catch (ArgumentException e) { return Json.Serialize(new { error = e.Message }); }
             catch (Exception e) { Log.Write(name + ": " + e); return Json.Serialize(new { error = "خطا: " + e.Message }); }
+            finally { if (step) Undo.Close(before); }
         }
 
         static string S(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? v.ToString() : null; }

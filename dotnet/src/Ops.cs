@@ -246,14 +246,36 @@ namespace PileCompile
                     { "detail", "یک نام با چند کد ملی؛ اگر یک نفر است «ادغام» کنید" }, { "ids", s.Select(e => e["id"]).ToArray() } });
             }
             var today = Iso(DateTime.Today);
-            foreach (var t in new[] { new[] { "attendance", "work_date", "حضور" }, new[] { "piecework_entry", "work_date", "کنتراتی" },
-                                      new[] { "daily_report", "report_date", "گزارش روزانه" }, new[] { "advance", "paid_on", "مساعده" } })
+            // whole database: every date column of every table (not the system time stamps), then broken links and a damaged file
+            var titles = Api.PeriodTables.ToDictionary(x => x[0], x => x[1]);
+            foreach (var kv in new Dictionary<string, string> { { "employee", "پرسنل" }, { "price", "قیمت‌ها" }, { "wage_rate", "مزد" }, { "exit_item", "اقلام خروج کالا" },
+                         { "entry_item", "اقلام ورود کالا" }, { "pile", "شمع" }, { "curing_record", "بخاردهی" }, { "production_event", "رویداد تولید" }, { "daily_report_line", "ردیف گزارش روزانه" } })
+                titles[kv.Key] = kv.Value;
+            Func<string, string> title = t => { string v; return titles.TryGetValue(t, out v) ? v : t; };
+            var system = new HashSet<string> { "alembic_version", "audit_log", "backup_history", "import_batch" };
+            var mayBeFuture = new HashSet<string> { "effective_to", "termination_date", "back_date", "deducted_on" };  // planned ends and returns
+            Action<string, string, string, string, object, string> add = (kind, sev, t, col, date, detail) =>
+                outp.Add(new Row { { "kind", kind }, { "sev", sev }, { "name", title(t) }, { "national_id", "" }, { "date", date }, { "detail", detail + " (جدول " + t + "، ستون " + col + ")" }, { "ids", new object[0] } });
+            foreach (var t in Db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'sync_%' ORDER BY name").Select(r => (string)r["name"]).Where(t => !system.Contains(t)))
+                foreach (var c in Db.Query("PRAGMA table_info(\"" + t + "\")").Where(c => ((string)c["type"] ?? "").ToUpperInvariant().Contains("DATE")).Select(c => (string)c["name"]))
+                {
+                    if (c == "created_at" || c == "updated_at") continue;
+                    var q = "SELECT COUNT(*) AS n, MIN(\"" + c + "\") AS first, MAX(\"" + c + "\") AS last FROM \"" + t + "\" WHERE \"" + c + "\" IS NOT NULL AND \"" + c + "\" != '' AND ";
+                    var r = Db.Query(q + "NOT (\"" + c + "\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*')")[0];
+                    if (Money.L(r["n"]) > 0) add("تاریخ نامعتبر", "bad", t, c, null, Money.L(r["n"]) + " ردیف تاریخ خراب دارد، مثلاً «" + r["first"] + "»");
+                    r = Db.Query(q + "\"" + c + "\" < '2000'")[0];
+                    if (Money.L(r["n"]) > 0) add("سال اشتباه", "bad", t, c, null, Money.L(r["n"]) + " ردیف سال قبل از ۲۰۰۰ میلادی دارد (احتمالاً سال شمسی به‌جای میلادی ذخیره شده)، مثلاً «" + r["first"] + "»");
+                    if (mayBeFuture.Contains(c)) continue;
+                    r = Db.Query(q + "\"" + c + "\" > ?", today)[0];
+                    if (Money.L(r["n"]) > 0) add("تاریخ آینده", "bad", t, c, r["last"], Money.L(r["n"]) + " ردیف با تاریخ بعد از امروز (احتمالاً اشتباه تایپی سال)");
+                }
+            foreach (var g in Db.Query("PRAGMA foreign_key_check").GroupBy(r => (string)r["table"] + "→" + (string)r["parent"]))
             {
-                var r = Db.Query("SELECT COUNT(*) AS n, MAX(" + t[1] + ") AS last FROM " + t[0] + " WHERE " + t[1] + " > ?", today)[0];
-                if (Money.L(r["n"]) > 0)
-                    outp.Add(new Row { { "kind", "تاریخ آینده" }, { "sev", "bad" }, { "name", t[2] }, { "national_id", "" }, { "date", r["last"] },
-                        { "detail", Money.L(r["n"]) + " سابقه با تاریخ بعد از امروز (احتمالاً اشتباه تایپی سال)" }, { "ids", new object[0] } });
+                var f = g.First();
+                add("ارتباط شکسته", "bad", (string)f["table"], "→ " + f["parent"], null, g.Count() + " ردیف به «" + title((string)f["parent"]) + "»ی اشاره می‌کند که دیگر وجود ندارد");
             }
+            var ok = Convert.ToString(Db.Scalar("PRAGMA quick_check"));
+            if (ok != "ok") add("خرابی فایل اطلاعات", "bad", "pile-compile.db", "-", null, "فایل اطلاعات آسیب دیده: " + ok + " — از «پشتیبان‌گیری» یک پشتیبان سالم را بازیابی کنید");
             foreach (var r in Db.Query("SELECT report_date, headcount, transport_count FROM daily_report WHERE transport_count IS NOT NULL AND headcount IS NOT NULL ORDER BY id"))
             {
                 long h = Money.L(r["headcount"]), t = Money.L(r["transport_count"]);

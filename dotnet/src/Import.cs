@@ -458,6 +458,8 @@ namespace PileCompile
             }).ToList();
         }
 
+        public static bool IsExcel(string path) { var e = Path.GetExtension(path).ToLowerInvariant(); return e == ".xlsx" || e == ".xlsm"; }
+
         public static List<SheetPlan> PlanFile(string path)
         {
             List<KeyValuePair<string, List<List<object>>>> book;

@@ -146,3 +146,11 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
   pre_import backup, then gp_import / fin_import / letter_import (all skip what the DB has), then stores the hash. Test: `--db <copy> --data-pack` with env PILECOMPILE_DATA_PASS.
 - Tested on live DB copies: wrong password → nothing changed; this PC → +203 expenses, 9 incomes, 300 receipts; 2nd run 0; emptied gate/letter tables (other PC) → all back (63/2365/1398, 86 letters + 25 scans).
 - Schema changes already travel with every update (Migrate.cs); فرم خام PDFs are embedded resources since 1.6.0.
+
+## Release 1.7.0 (2026-12-08)
+- Data package release, built from a clean copy (HEAD + 1.7.0 files): the uncommitted «حذف اطلاعات یک بازه» (period_delete) work of another session is NOT in it. https://github.com/chobakk/pile-compile/releases/tag/v1.7.0
+
+## 1.7.2 (built 2026-12-09, not released): گزارشات menu
+- New menu group گزارشات; first report «نفر روز و تولید کلی» (route rep_mandays, src\ApiReport.cs): pours per part/length + present person-days per contractor per Shamsi month.
+  اردیبهشت–مهر 1405 = the user's گزارش.xlsx figures (hard-coded); آبان 1405 → month of the latest attendance/daily report = DB. The DB has no محمودیان حوضچه / در اختیار شرکت split: DB months put every محمودیان day under تولید شمع. Excel via the table's own button.
+- New reports = one route in ApiReport.cs + one page + one NAV entry under 'گزارشات'.

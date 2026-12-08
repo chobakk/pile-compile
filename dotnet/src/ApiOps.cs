@@ -170,6 +170,16 @@ namespace PileCompile
             return rows;
         }
 
+        /// <summary>Empties تاریخچه تغییرات after a backup; leaves one row saying when and how many.</summary>
+        static object AuditClear(Dictionary<string, object> a)
+        {
+            Backup.Create("pre_audit_clear");
+            var n = Money.L(Db.Scalar("SELECT COUNT(*) FROM audit_log"));
+            Db.Exec("DELETE FROM audit_log");
+            AddAudit("delete", "audit", null, null, null, null, null, "تاریخچه تغییرات پاک شد (" + n + " ردیف)");
+            return n;
+        }
+
         static object MergeRoute(Dictionary<string, object> a)
         {
             var ids = Arr(a["ids"]).Select(x => Convert.ToInt64(x)).ToList();
@@ -180,7 +190,7 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- delete a period (to enter it again)
         // [key/table, title, date column, child table, child fk]; the user ticks which keys to delete.
-        static readonly string[][] PeriodTables = {
+        internal static readonly string[][] PeriodTables = {
             new[] { "attendance", "حضور و غیاب", "work_date" }, new[] { "piecework_entry", "کارکرد پرسنل (تولید پرسنل)", "work_date" },
             new[] { "daily_report", "کنترات / آمار روزانه پیمانکاران (شمع)", "report_date", "daily_report_line", "report_id" },
             new[] { "project_day", "کنترل پروژه (روز)", "day" }, new[] { "advance", "مساعده", "paid_on" },
@@ -228,6 +238,9 @@ namespace PileCompile
             catch { Db.Exec("ROLLBACK"); throw; }
             return rows.Where(r => keys.Contains((string)r["key"])).Sum(r => (long)r["count"]);
         }
+
+        /// <summary>Right-click «کپی»: the Windows clipboard (routes run on the window thread; navigator.clipboard needs focus + a real click).</summary>
+        static object Clip(Dictionary<string, object> a) { var t = S(a, "text"); if (!string.IsNullOrEmpty(t)) System.Windows.Forms.Clipboard.SetText(t); return true; }
 
         // ---------------------------------------------------------------- backup page
         static readonly string[][] BackupKinds = { new[] { "manual", "دستی" }, new[] { "auto", "خودکار روزانه" }, new[] { "pre_restore", "ایمنی قبل از بازیابی" },
@@ -288,7 +301,9 @@ namespace PileCompile
 
         static object SettingsSave(Dictionary<string, object> a)
         {
-            Ops.SetSetting("update_repo", (S(a, "repo") ?? "").Trim().Trim('/'));
+            // each page saves only its own keys: settings sends repo, prices sends service_price
+            if (a.ContainsKey("repo")) Ops.SetSetting("update_repo", (S(a, "repo") ?? "").Trim().Trim('/'));
+            if (!a.ContainsKey("service_price")) return true;
             var p = Jalali.En(S(a, "service_price") ?? "0").Replace(",", "").Replace("٬", "").Trim();
             Ops.SetSetting("service_price", (long)Math.Round(double.Parse(p == "" ? "0" : p)));
             return true;

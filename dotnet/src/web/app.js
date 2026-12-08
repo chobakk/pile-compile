@@ -629,34 +629,8 @@ const gpColor = r => ({ ...r, _color: r.left == null ? 'muted' : r.left < 0 ? 'b
 const GP_KINDS = { new: 'جدید', renew: 'تمدید', guest: 'مهمان' };
 
 // the printed «گیت پاس» / «مهمان» sheet: same columns, two header rows, seven signatures and the eight notes (A4 landscape)
-function gpPrint(req) {
-  const td = 'border:1px solid #000;padding:3px 2px;text-align:center;vertical-align:middle', th = td + ';background:#eee;font-weight:bold';
-  const box = k => `${GP_KINDS[k]} ${req.kind === k ? '☑' : '☐'}`;
-  const sign = ['سرپرست واحد / نماینده پیمانکار<br>مهر و امضاء', 'سرپرست انتظامات بنیاد تعاون ناجا<br>امضاء', 'مدیر انتظامات کنسرسیوم<br>امضاء',
-    (req.kind === 'guest' ? 'مدیر ناظر کنسرسیوم' : 'مدیر اجرایی کنسرسیوم') + '<br>امضاء', 'مدیر منابع انسانی و توسعه کنسرسیوم<br>امضاء', 'و احد آموزش HSE<br>امضاء', 'مدیر حراست کارفرما (ملی مهندسی)<br>امضاء'];
-  const notes = ['***گیت پاس سفید : صرفا جهت تردد گیت مشترک و پالایشگاه میباشد .', '***گیت پاس زرد : جهت تردد از کلیه گیت های فاز 2 به استثناء دروازه مشترک و پالایشگاه میباشد .',
-    '*** یادآوری : با توجه به اهمیت محدوده تردد متقاضی  با نوع شغل و محل فعالیت ، مستدعی است مدیر محترم ناظر در تکمیل ستون گیت پاس در جدول فوق دقت لازم بعمل آید .',
-    ' *** محل زدن فیس شامل : 55 هکتاری ، گیت C ، گیت A و مدرسه ( پرسنل کنسرسیوم  مجاز به زدن یکی از محل های فیس میباشند )',
-    '*** درخواست صدور مجوز گیت پاس بایستی حداقل از24 ساعت قبل ( بدون احتساب روزهای تعطیل ) ارائه گردد .',
-    '*** لطفاً بدون هماهنگی با امور اداری و بدون اخذ پیام معرفی به حراست جهت نفراتی که برای اولین بار گیت پاس صادر می شود به حراست مراجعه نگردد .',
-    '*** لطفاً گیت پاس های باطله تحویل امور اداری گردد . ( عدم ارائه گیت پاس باطله مشمول جریمه نقدی می گردد . )', '*** لازم به ذکر میباشد ، تکمیل  کلیه ستونهای فرم گیت پاس الزامی است .'];
-  const c = v => esc(fa(v ?? ''));
-  return printPdf(`گیت پاس ${GP_KINDS[req.kind]} ${req.date}`.replace(/\//g, '-'), true, `<div class="pg" style="font-size:8.5pt;zoom:0.85">
-    <table style="width:100%;border-collapse:collapse">
-      <tr><td colspan="22" style="${td};font-weight:bold;font-size:11pt;line-height:1.6">شرکت طراحی و ساختمان نفت<br>پروژه طرح تثبت ظرفیت و افزایش کیفیت پالایشگاه آبادان<br>Gate Pass Permissian<br>مجوز ورود پرسنل شرکت / پیمانکار</td></tr>
-      <tr><td colspan="18" style="${td};text-align:right;font-size:10pt;padding-right:20px;word-spacing:6px">${box('new')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('renew')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('guest')}</td>
-        <td colspan="4" style="${td};font-size:10pt">تاریخ : ${c(req.date)}</td></tr>
-      <tr><th rowspan="2" style="${th}">ردیف</th><th rowspan="2" style="${th}">نام</th><th rowspan="2" style="${th}">نام خانوادگی</th><th rowspan="2" style="${th}">کد ملی</th>
-        <th rowspan="2" style="${th}">شماره<br>شناسنامه</th><th rowspan="2" style="${th}">نام پدر</th><th colspan="3" style="${th}">تولد</th><th colspan="2" style="${th}">محل</th>
-        <th colspan="2" style="${th}">محل تولد</th><th colspan="2" style="${th}">گیت پاس</th><th rowspan="2" style="${th}">واحد/ بخش<br>درخواست کننده</th><th colspan="2" style="${th}">حضور</th>
-        <th rowspan="2" style="${th}">سمت</th><th rowspan="2" style="${th}">محل زدن فیس</th><th rowspan="2" style="${th}">کدرهگیری</th><th rowspan="2" style="${th};width:15%">توضیحات</th></tr>
-      <tr>${['روز', 'ماه', 'سال', 'تولد', 'صدور', 'پدر', 'مادر', 'زرد', 'سفید', 'تاریخ', 'مدت (روز)'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr>
-      ${req.rows.map((r, i) => `<tr style="height:16mm">${[i + 1, r.first_name, r.last_name, r.national_id, r.id_no, r.father, r.b_day, r.b_month, r.b_year, r.birth_place, r.issue_place,
-        r.father_place, r.mother_place, r.yellow ? '*' : '', r.white ? '*' : '', r.unit, r.start_date, r.days, r.role, r.face_place, r.tracking].map(v => `<td style="${td}">${c(v)}</td>`).join('')}
-        <td style="${td};white-space:pre-line;font-size:8pt">${c(r.v_text)}</td></tr>`).join('')}
-      <tr style="height:38mm">${sign.map((s, i) => `<td colspan="${[2, 2, 4, 4, 5, 3, 2][i]}" style="${td};vertical-align:top;font-weight:bold">${s}</td>`).join('')}</tr>
-      ${notes.map(n => `<tr><td colspan="22" style="${td};text-align:right;font-size:8.5pt">${esc(n)}</td></tr>`).join('')}
-    </table></div>`);
+function gpPrint(req) {  // the original Excel form «گیت پاس» (web/gatepass.xlsx), opened in Excel to print
+  return api('gp_xlsx', { id: req.id });
 }
 
 let GP_PICK = null;  // people handed to the گیت پاس page: { kind, rows }
@@ -1214,9 +1188,9 @@ const PAGES = {
           <tr><td colspan="4" style="${td};font-weight:bold">کارگاه : ساخت شمع احداث</td><td colspan="3" style="${td};font-weight:bold">نام پیمانکار : ${esc(con ? con.name : '')}</td>
             <td colspan="3" style="${td};font-weight:bold">نوع فعالیت : ${esc(v('#ia'))}</td><td colspan="3" style="${td};font-weight:bold">لیست بیمه : ${esc(fa(v('#im')))}</td></tr>
           <tr>${head.map(h => `<td style="${th}">${h}</td>`).join('')}</tr>
-          ${rows.map((r, i) => `<tr style="height:7mm">${[fa(i + 1), esc(r.name), fa(r.id_no || ''), fa(r.national_id || ''), esc(r.father || ''), fa(r.insurance_no || ''), esc(r.job || ''),
-              fa(r.start || ''), fa(r.end || ''), fa(r.days), '', '', ''].map(x => `<td style="${td}">${x}</td>`).join('')}</tr>`).join('')}
-          <tr style="height:18mm"><td colspan="3" style="${td};vertical-align:top;font-weight:bold">پیمانکار<br><br>تاریخ / امضاء :</td><td colspan="3" style="${td};vertical-align:top;font-weight:bold">سرپرست امور اداری<br><br>تاریخ / امضاء :</td>
+          ${rows.map((r, i) => `<tr style="height:6mm">${[fa(i + 1), esc(r.name), fa(r.id_no || ''), fa(r.national_id || ''), esc(r.father || ''), fa(r.insurance_no || ''), esc(r.job || ''),
+              fa(r.start || ''), fa(r.end || ''), fa(r.days), '', '', ''].map(x => `<td style="${td};padding:1px 3px;line-height:1.15">${x}</td>`).join('')}</tr>`).join('')}
+          <tr style="height:30mm"><td colspan="3" style="${td};vertical-align:top;font-weight:bold">پیمانکار<br><br>تاریخ / امضاء :</td><td colspan="3" style="${td};vertical-align:top;font-weight:bold">سرپرست امور اداری<br><br>تاریخ / امضاء :</td>
             <td colspan="7" style="${td};vertical-align:top;font-weight:bold">سرپرست کارگاه<br><br>تاریخ / امضاء :</td></tr></table></div>`;
       };
       const out = () => { if (!rows.length) return toast('کسی در لیست نیست'); const con = cons.find(x => String(x.id) === v('#ic')); return printPdf(`بیمه ${con ? con.name : ''} ${en(v('#im'))}`, true, html()); };

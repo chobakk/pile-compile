@@ -114,7 +114,7 @@ namespace PileCompile
 
         /// <summary>A copy of a template workbook with some cells replaced, everything else (styles, merges, signatures, print setup) kept.
         /// cells: sheet part (e.g. xl/worksheets/sheet1.xml) -> cell ref -> string / number / null (empty). Formulas recalculate when Excel opens it.</summary>
-        public static void Fill(Stream template, string path, Dictionary<string, Dictionary<string, object>> cells)
+        public static void Fill(Stream template, string path, Dictionary<string, Dictionary<string, object>> cells, Func<string, string> edit = null)  // edit: last change to each sheet's xml (e.g. hide rows)
         {
             var tmp = path + ".tmp";
             using (var fs = File.Create(tmp))
@@ -137,7 +137,7 @@ namespace PileCompile
                         xml = xml.Substring(0, m.Index) + v + xml.Substring(m.Index + m.Length);
                     }
                     xml = System.Text.RegularExpressions.Regex.Replace(xml, "(<f>[^<]*</f>)<v>[^<]*</v>", "$1");  // stale cached results out
-                    Replace(z, sheet.Key, xml);
+                    Replace(z, sheet.Key, edit == null ? xml : edit(xml));
                 }
                 Replace(z, "xl/workbook.xml", System.Text.RegularExpressions.Regex.Replace(Part(z, "xl/workbook.xml"), "<calcPr ", "<calcPr fullCalcOnLoad=\"1\" "));
                 }

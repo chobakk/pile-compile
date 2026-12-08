@@ -34,7 +34,7 @@ namespace PileCompile
             { "contractor_save", ContractorSave }, { "person", PersonRoute }, { "person_jobs", PersonJobs }, { "exit_list", ExitList }, { "exit_get", ExitGet }, { "exit_save", ExitSave }, { "exit_import", ExitImport }, { "exit_back", ExitBack },
             { "asset_list", AssetList }, { "asset_save", AssetSave }, { "asset_import", AssetImport },
             { "gp_list", GpList }, { "gp_save", GpSave }, { "gp_delete", GpDelete }, { "gp_doc_list", GpDocList }, { "gp_doc_save", GpDocSave },
-            { "gp_order", GpOrder }, { "gp_requests", GpRequests }, { "gp_request", GpRequest }, { "gp_import", GpImport },
+            { "gp_order", GpOrder }, { "gp_requests", GpRequests }, { "gp_request", GpRequest }, { "gp_xlsx", GpXlsx }, { "gp_import", GpImport },
             { "letter_list", LetterList }, { "letter_get", LetterGet }, { "letter_save", LetterSave }, { "letter_docx", LetterDocx }, { "letter_import", LetterImport },
             { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList },
             { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete },

@@ -220,6 +220,46 @@ namespace PileCompile
             return new Row { { "id", r["id"] }, { "date", Jalali.FromIso(r["req_date"]) }, { "kind", r["kind"] }, { "rows", Json.DeserializeObject((string)r["rows"]) } };
         }
 
+        public const int GpXlsxRows = 30;  // data rows 5..34 of web/gatepass.xlsx (the sheet «گیت پاس» of the old workbook); unused rows are hidden
+        /// <summary>A printed order as the original Excel form: fills web/gatepass.xlsx, hides the empty rows, opens it (or writes to "path").</summary>
+        static object GpXlsx(Dictionary<string, object> a)
+        {
+            var req = (Row)GpRequest(a);
+            var rows = ((IEnumerable)req["rows"]).Cast<Dictionary<string, object>>().ToList();
+            if (rows.Count > GpXlsxRows) throw new ArgumentException("حداکثر " + GpXlsxRows + " نفر در یک فرم");
+            var iso = Jalali.ToIso((string)req["date"]);
+            var c = new Dictionary<string, object> { { "T2", iso == null ? null : (object)DateTime.Parse(iso).ToOADate() } };  // the cell shows it as a Shamsi date
+            if ((string)req["kind"] == "guest") c["I35"] = "مدیر ناظر کنسرسیوم \n امضاء";  // as on the sheet «مهمان»
+            var cols = new[] { "first_name", "last_name", "national_id", "id_no", "father", "b_day", "b_month", "b_year", "birth_place", "issue_place",
+                               "father_place", "mother_place", "yellow", "white", "unit", "start_date", "days", "role", "face_place", "tracking", "v_text" };
+            for (int k = 0; k < rows.Count; k++)
+                for (int j = 0; j < cols.Length; j++)
+                {
+                    object v; rows[k].TryGetValue(cols[j], out v);
+                    if (cols[j] == "yellow" || cols[j] == "white") v = Truthy(v) ? "*" : null;
+                    c[(char)('B' + j) + (5 + k).ToString()] = v == null ? null : Convert.ToString(v);
+                }
+            var path = S(a, "path");
+            if (path == null)
+            {
+                var dir = Path.Combine(App.Work, "gatepass"); Directory.CreateDirectory(dir);
+                path = Path.Combine(dir, "گیت پاس " + req["id"] + " - " + ((string)req["date"]).Replace('/', '-') + ".xlsx");
+            }
+            Func<string, string> hide = xml => System.Text.RegularExpressions.Regex.Replace(xml, "<row r=\"(\\d+)\"", m =>
+            {
+                var n = int.Parse(m.Groups[1].Value);
+                return n >= 5 + rows.Count && n < 5 + GpXlsxRows ? m.Value + " hidden=\"1\"" : m.Value;
+            });
+            try
+            {
+                using (var t = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("web/gatepass.xlsx"))
+                    Xlsx.Fill(t, path, new Dictionary<string, Dictionary<string, object>> { { "xl/worksheets/sheet1.xml", c } }, hide);
+            }
+            catch (IOException e) { throw new ArgumentException("ذخیره نشد (فایل در اکسل باز است؟): " + e.Message); }
+            if (S(a, "path") == null) System.Diagnostics.Process.Start(path);
+            return path;
+        }
+
         // ------------------------------------------------------------------ import of the old workbook
         /// <summary>«گیت پاس.xlsx»: لیست اصلی (staff passes), مهمان (guests, rows from 5 until the signature row), طب کار + طب کار اصلی, کلاس ایمنی.
         /// Passes are matched by national ID (updated); طب کار / کلاس rows equal to one already stored are skipped.</summary>

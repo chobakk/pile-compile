@@ -40,6 +40,8 @@ namespace PileCompile
             foreach (var x in (List<Row>)d["recent"]) x["at"] = Jalali.FromIso(x["at"], true);
             foreach (var p in (List<object[]>)d["present_per_day"]) p[0] = Jalali.FromIso(p[0]);
             d["money"] = Fin.Dash();
+            var last = Db.Scalar("SELECT MAX(report_date) FROM daily_report");  // the last day any daily report was entered
+            d["last_day"] = last == null ? null : Jalali.FromIso(last);
             return d;
         }
 

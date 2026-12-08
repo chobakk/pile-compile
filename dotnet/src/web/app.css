@@ -225,3 +225,18 @@ table[data-cw] td, table[data-cw] th { border: 1px solid var(--border); }
 html.darkui { color-scheme: dark; }
 /* dashboard cards: yesterday's number under the hint */
 .stat .yd { font-style: normal; font-size: 12px; color: var(--accent); border-top: 1px dashed var(--border); padding-top: 4px; margin-top: 2px; }
+/* dashboard attendance trend: one thin bar per day with its number */
+.bars.days { gap: 3px; height: 200px; }
+.bars.days .stack { width: 80%; }
+.bars.days .v { font-size: 10px; font-weight: 400; color: var(--muted); }
+.bars.days small { font-size: 10px; }
+/* dashboard bar numbers: total above a column, part counts inside its pieces, amounts above money bars */
+.bcol .v { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.bcol .stack i { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 10px; color: #fff; overflow: hidden; }
+.bcol .pair .pb { width: 45%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.bcol .pair .pb .stack { width: 100%; }
+/* dashboard: all-time piles and baskets table */
+.ptab tfoot td { border-top: 2px solid var(--border); background: var(--card2); }
+.ptab td, .ptab th { border: 1px solid var(--border); }
+/* dashboard shortcuts: up to two rows of buttons beside the date */
+.hero .quick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; flex: 2; min-width: 0; }

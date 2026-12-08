@@ -322,9 +322,7 @@ namespace PileCompile
         /// <summary>PDF header logo: stored in app_setting (base64), right side falls back to the built-in logo.</summary>
         public static string LogoDataUrl(string side)
         {
-            var v = Api.Setting("project_logo_" + side) as string;
-            if (!string.IsNullOrEmpty(v)) return "data:image/png;base64," + v;
-            return side == "right" ? "logo.jpg" : null;
+            return side == "right" ? "logo.jpg" : null;  // built-in logo on the right only; the picker buttons were removed
         }
 
         public static void SetLogo(string side, byte[] data)

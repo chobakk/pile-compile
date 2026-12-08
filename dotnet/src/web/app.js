@@ -1944,7 +1944,7 @@ ${names}
     title: 'کنترل پروژه', sub: 'گزارش روزانه از روی ورودی‌های همان روز ساخته می‌شود · فقط موانع و تعداد ماشین‌ها را اینجا بنویسید',
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>تاریخ:</span><button class="prev">${icon('chevron-right')} روز قبل</button><input size="11" value="${fa(BOOT.todayJ)}" data-date><button class="next">روز بعد ${icon('chevron-left')}</button><span class="grow"></span>
-        <button class="lr">${icon('image')} لوگو راست</button><button class="ll">${icon('image')} لوگو چپ</button><button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="ppm">${icon('printer')} چاپ کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button><button class="ppd">${icon('printer')} چاپ این روز</button></div>`);
+        <button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="ppm">${icon('printer')} چاپ کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button><button class="ppd">${icon('printer')} چاپ این روز</button></div>`);
       const day = bar.querySelector('input');
       const k = [stat('تولید شمع تا دیروز', 'بتن ریزی'), stat('تولید شمع امروز'), stat('مجموع'), stat('اختلاف امروز برنامه'), stat('اختلاف کلی برنامه')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
@@ -1971,12 +1971,6 @@ ${names}
       bar.querySelector('.prev').onclick = () => step(-1); bar.querySelector('.next').onclick = () => step(1);
       day.onchange = load;
       pc.querySelector('button').onclick = async () => { await api('save_day', { date: en(day.value), problems: probs.value }); toast('ذخیره شد ✓'); };
-      const logo = async side => {
-        const r = await api('pick_logo', { side });
-        if (r === 'saved') toast('لوگو ذخیره شد؛ در PDF می‌آید ✓');
-        else if (r === 'ask' && await confirmBox('لوگوی این طرف حذف شود؟')) { await api('pick_logo', { side, remove: 'True' }); toast('لوگو حذف شد'); }
-      };
-      bar.querySelector('.lr').onclick = () => logo('right'); bar.querySelector('.ll').onclick = () => logo('left');
       const pdfOut = async month => {
         const x = await api('project_days', { date: en(day.value), problems: probs.value, month: month ? 'True' : 'False' });
         const j = en(day.value).split('/');

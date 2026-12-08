@@ -34,13 +34,18 @@ namespace PileCompile
             if (!FormNames().Contains(name)) throw new ArgumentException("فرم پیدا نشد: " + name);  // only embedded names, never a path
             var dir = Path.Combine(App.Work, "forms");
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, name);
-            try
+            string path = null;
+            for (int i = 1; path == null; i++)  // the last copy may still be open in a viewer (locked): write "name (2).pdf" etc. instead
             {
-                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(FormPrefix + name))
-                using (var f = File.Create(path)) s.CopyTo(f);
+                var p = Path.Combine(dir, i == 1 ? name : Path.GetFileNameWithoutExtension(name) + " (" + i + ")" + Path.GetExtension(name));
+                try
+                {
+                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(FormPrefix + name))
+                    using (var f = File.Create(p)) s.CopyTo(f);
+                    path = p;
+                }
+                catch (IOException) { if (i >= 20) throw new ArgumentException("فایل فرم ذخیره نشد؛ فرم‌های باز را ببندید و دوباره بزنید"); }
             }
-            catch (IOException e) { throw new ArgumentException("فایل باز است؛ آن را ببندید و دوباره بزنید: " + e.Message); }
             if (!(a.ContainsKey("open") && Equals(a["open"], false))) Process.Start(path);  // open:false = write only (tests)
             return path;
         }

@@ -116,7 +116,7 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
   #print { width: 100%; }
   #print { display: block; color: #000; background: #fff; font-family: Vazirmatn; }
   html, body { background: #fff !important; color: #000 !important; color-scheme: light; }  /* never the theme's colours on paper */
-  #print .pg + .pg { break-before: page; }
+  #print .pg ~ .pg { break-before: page; }
 }
 #print table, .paper table { border-collapse: collapse; width: 100%; }
 #print td, #print th { border: 1px solid #000; padding: 5px; text-align: center; }

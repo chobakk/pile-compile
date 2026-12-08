@@ -152,7 +152,7 @@ namespace PileCompile
             Func<int, string, bool, string> para = (i, text, sign) => {
                 var p = ps[i].Value;
                 var ppr = RX.Match(p, @"<w:pPr>.*?</w:pPr>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
-                if (sign) ppr = RX.Replace(ppr, @"<w:jc w:val=""\w+""/>", @"<w:ind w:left=""0"" w:right=""5600""/><w:jc w:val=""center""/>");
+                if (sign) ppr = RX.Replace(ppr, @"<w:jc w:val=""\w+""/>", @"<w:ind w:left=""5600"" w:right=""0""/><w:jc w:val=""center""/>");
                 var run = RX.Matches(p, @"<w:r[ >].*?</w:r>", System.Text.RegularExpressions.RegexOptions.Singleline).Cast<System.Text.RegularExpressions.Match>()
                             .First(m => RX.IsMatch(m.Value, @"<w:t[^>]*>[^<]*\S[^<]*</w:t>")).Value;
                 var rpr = RX.Match(run, @"<w:rPr>.*?</w:rPr>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;

@@ -38,6 +38,7 @@ namespace PileCompile
             d["range"] = S(a, "preset") == "all" ? "" : Jalali.FromIso(r[0]) + " تا " + Jalali.FromIso(r[1]);
             foreach (var x in (List<Row>)d["recent"]) x["at"] = Jalali.FromIso(x["at"], true);
             foreach (var p in (List<object[]>)d["present_per_day"]) p[0] = Jalali.FromIso(p[0]);
+            d["money"] = Fin.Dash();
             return d;
         }
 

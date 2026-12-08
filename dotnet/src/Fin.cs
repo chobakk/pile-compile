@@ -54,6 +54,21 @@ namespace PileCompile
                 { "income_all", Money.L(Db.Scalar("SELECT coalesce(sum(amount), 0) FROM income")) } };
         }
 
+        /// <summary>Dashboard: [year, month, spending, income] for the last 6 Jalali months (oldest first) and the all-time balance.</summary>
+        public static Row Dash()
+        {
+            var t = Money.TodayYM(); int y = t[0], m = t[1];
+            var months = new List<object[]>();
+            for (int i = 0; i < 6; i++)
+            {
+                var r = Money.MonthRange(y, m);
+                months.Insert(0, new object[] { y, m, Money.L(Db.Scalar("SELECT coalesce(sum(amount), 0) FROM expense WHERE spent_on BETWEEN ? AND ?", r[0], r[1])),
+                                                Money.L(Db.Scalar("SELECT coalesce(sum(amount), 0) FROM income WHERE received_on BETWEEN ? AND ?", r[0], r[1])) });
+                if (--m == 0) { m = 12; y--; }
+            }
+            return new Row { { "months", months }, { "balance", Money.L(Db.Scalar("SELECT coalesce(sum(amount), 0) FROM income")) - Money.L(Db.Scalar("SELECT coalesce(sum(amount), 0) FROM expense")) } };
+        }
+
         public static List<string> Categories() { return Db.Query("SELECT DISTINCT category FROM expense WHERE category IS NOT NULL ORDER BY category").Select(r => (string)r["category"]).ToList(); }
 
         // ---------------------------------------------------------------- save / delete

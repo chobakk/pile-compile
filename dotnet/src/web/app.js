@@ -61,7 +61,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
     const addInput = (k, f) => {
       const v = addVals[k] ?? f.value ?? '';
-      if (f.type === 'select') return `<select data-add="${k}">${select(f.options(), '— انتخاب —')}</select>`;
+      if (f.type === 'select') return `<select data-add="${k}">${select(f.options(), f.value == null ? '— انتخاب —' : null)}</select>`;
+      if (f.list) return `<input data-add="${k}" value="${esc(fa(v))}" list="dl-${k}"><datalist id="dl-${k}">${f.list().map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
       return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
     };
     const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (Enter)">${icon('plus')}</button></td></tr>` : '';
@@ -69,7 +70,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
         `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
-    if (add) for (const [k, f] of Object.entries(add.fields)) if (f.type === 'select' && addVals[k] != null) box.querySelector(`[data-add="${k}"]`).value = addVals[k];
+    if (add) for (const [k, f] of Object.entries(add.fields)) if (f.type === 'select' && (addVals[k] ?? f.value) != null) box.querySelector(`[data-add="${k}"]`).value = addVals[k] ?? f.value;
   }
   box.addEventListener('click', e => {
     if (e.target.closest('.plusth .plus')) {
@@ -175,7 +176,7 @@ function dialog(title, fields, onSave, { ok = 'ذخیره', note, wide } = {}) {
     else if (f.type === 'textarea') inp = `<textarea name="${f.key}" rows="3">${esc(v)}</textarea>`;
     else if (f.type === 'check') inp = `<label><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
     else if (f.type === 'html') inp = f.html;
-    else inp = `<input name="${f.key}" value="${esc(f.type === 'money' || f.type === 'date' ? fa(v) : v)}" ${f.type === 'date' ? 'placeholder="۱۴۰۵/۰۹/۰۱" data-date' : ''}>`;
+    else inp = `<input name="${f.key}" value="${esc(f.type === 'money' || f.type === 'date' ? fa(v) : v)}" ${f.type === 'date' ? 'placeholder="۱۴۰۵/۰۹/۰۱" data-date' : ''}${f.list ? ` list="dlg-${f.key}"><datalist id="dlg-${f.key}">${f.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist` : ''}>`;
     form.append($(`<label class="row"><span>${esc(f.label || '')}</span>${inp}</label>`));
     if (f.type === 'select' && f.value != null) form.querySelector(`[name="${f.key}"]`).value = f.value;
     if (f.hint) form.append($(`<small class="muted">${esc(f.hint)}</small>`));
@@ -419,7 +420,7 @@ const PAGES = {
     title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
     build(pg, t) {
       const QUICK = [['گزارش روزانه', 'clipboard-edit', 'production'], ['حضور و غیاب', 'calendar-check', 'attendance'], ['مساعده', 'cash-fast', 'advances'],
-        ['ورود از اکسل', 'database-import', 'importer'], ['پشتیبان‌گیری', 'backup-restore', 'backup']];
+        ['هزینه و درآمد', 'scale-balance', 'finance'], ['ورود از اکسل', 'database-import', 'importer'], ['پشتیبان‌گیری', 'backup-restore', 'backup']];
       const hero = $(`<div class="card hero"><div class="grow"><h3>${esc(fa(BOOT.today))}</h3><span class="muted facts"></span></div></div>`);
       QUICK.forEach(([txt, ic, id], i) => { const b = $(`<button class="${i ? '' : 'primary'}">${icon(ic)} ${esc(txt)}</button>`); b.onclick = () => go(id); hero.append(b); });
       const bar = $(`<div class="bar"><span>بازه:</span><select>${select([['از ابتدای سال', 'year'], ['این ماه', 'month'], ['ماه قبل', 'last_month'], ['امروز', 'today'], ['همه زمان‌ها', 'all']])}</select>
@@ -432,7 +433,9 @@ const PAGES = {
       const row = (a, b, fa_, fb) => { const r = $(`<div class="split"></div>`); a.style.flex = fa_; b.style.flex = fb; r.append(a, b); return r; };
       const side = $(`<div class="col" style="gap:12px"></div>`); side.append(pie, trans);
       const scroll = $(`<div class="col scrollpage"></div>`);
-      scroll.append(hero, bar, ks, row(chart, side, 3, 2), row(trend, top, 3, 2), row(split, act, 1, 1));
+      const money = card('هزینه و درآمد – ۶ ماه اخیر'), MK = [stat('هزینه این ماه', 'ریال'), stat('درآمد این ماه', 'ریال'), stat('مانده', 'جمع درآمد − جمع هزینه، از ابتدا')];
+      const mside = $(`<div class="col" style="gap:12px"></div>`); mside.append(...MK);
+      scroll.append(hero, bar, ks, row(chart, side, 3, 2), row(money, mside, 3, 2), row(trend, top, 3, 2), row(split, act, 1, 1));
       pg.append(scroll);
       const sel = bar.querySelector('select');
       const body = (c, html) => { c.querySelectorAll('.body').forEach(x => x.remove()); c.append($(`<div class="body">${html}</div>`)); };
@@ -450,6 +453,10 @@ const PAGES = {
         const months = d.monthly_pours, max = Math.max(1, ...months.map(([, , m]) => sum(m)));
         body(chart, months.length ? `<div class="bars">${months.map(([y, m, v]) => `<div class="bcol" title="${esc(fa(`${MONTHS[m - 1]} ${y}: ${sum(v)}`))}"><div class="stack" style="height:${sum(v) / max * 100}%">${Object.keys(POUR_LABELS).map((c, i) => v[c] ? `<i style="flex:${v[c]};background:${CHART[i]}"></i>` : '').join('')}</div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
           <div class="legend">${Object.values(POUR_LABELS).map((l, i) => `<span><i style="background:${CHART[i]}"></i>${esc(l)}</span>`).join('')}</div>` : `<div class="empty">${icon('table-off')}<b>در این بازه بتن‌ریزی ثبت نشده</b></div>`);
+        const M = d.money, mm = M.months, last = mm[mm.length - 1], mmax = Math.max(1, ...mm.map(x => Math.max(x[2], x[3])));
+        MK[0].set(last[2]); MK[1].set(last[3]); MK[2].set(M.balance);
+        body(money, `<div class="bars">${mm.map(([y, m, e, i]) => `<div class="bcol" title="${esc(fa(`${MONTHS[m - 1]} ${y}`) + ' · هزینه ' + num(e) + ' · درآمد ' + num(i))}"><div class="pair"><div class="stack" style="height:${e / mmax * 100}%;background:${CHART[0]}"></div><div class="stack" style="height:${i / mmax * 100}%;background:${CHART[1]}"></div></div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
+          <div class="legend"><span><i style="background:${CHART[0]}"></i>هزینه</span><span><i style="background:${CHART[1]}"></i>درآمد</span></div>`);
         const wf = Object.entries(d.workforce), wmax = Math.max(1, ...wf.map(([, n]) => n));
         body(pie, wf.map(([n, v], i) => `<div class="hbar"><span>${esc(n)}</span><b>${fa(v)}</b><div><i style="width:${v / wmax * 100}%;background:${CHART[i % CHART.length]}"></i></div></div>`).join('') || '<span class="muted">—</span>');
         const pts = d.present_per_day, pmax = Math.max(5, ...pts.map(p => p[1])) * 1.15, W = 600, H = 160;
@@ -810,8 +817,8 @@ const PAGES = {
         { key: 'receipts', title: 'رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }];
       const exp = table(expCols, { title: 'هزینه‌ها', empty: ['cash-remove', 'هزینه‌ای در این ماه نیست', ''],
         onOpen: r => editExp(r),
-        add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, ledger_title: { type: 'select', options: () => d.ledgers, keep: 1 },
-            category: { type: 'text', keep: 1 }, title: { type: 'text' }, person: { type: 'text', keep: 1 }, account: { type: 'text', keep: 1 }, amount: { type: 'money' }, notes: { type: 'text' } },
+        add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, ledger_title: { type: 'select', options: () => d.ledgers, value: 'card', keep: 1 },
+            category: { type: 'text', list: () => d.categories, keep: 1 }, title: { type: 'text' }, person: { type: 'text', keep: 1 }, account: { type: 'text', keep: 1 }, amount: { type: 'money' }, notes: { type: 'text' } },
           save: async v => { await api('fin_save', { owner: 'expense', ...v, ledger: v.ledger_title || 'card' }); toast('هزینه ثبت شد ✓'); load(); } } });
       const inc = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'kind', title: 'نوع' }, { key: 'payer', title: 'از طرف' },
         { key: 'amount', title: 'مبلغ دریافتی (ریال)', kind: 'money', total: 1 }, { key: 'receipts', title: 'رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }],
@@ -829,7 +836,7 @@ const PAGES = {
       };
       const load = async () => { const x = await api('fin_month', { month: mp.value() }); if (live(t)) { d = x; show(); } };
       const editExp = r => dialog('ویرایش هزینه', [{ key: 'date', label: 'تاریخ', type: 'date', value: r.date }, { key: 'ledger', label: 'دفتر', type: 'select', options: d.ledgers, value: r.ledger },
-        { key: 'category', label: 'نوع هزینه', value: r.category }, { key: 'title', label: 'بابت', value: r.title }, { key: 'person', label: 'نام', value: r.person },
+        { key: 'category', label: 'نوع هزینه', value: r.category, list: d.categories }, { key: 'title', label: 'بابت', value: r.title }, { key: 'person', label: 'نام', value: r.person },
         { key: 'account', label: 'کارت / حساب', value: r.account }, { key: 'qty', label: 'تعداد', value: r.qty }, { key: 'unit', label: 'واحد', value: r.unit },
         { key: 'unit_price', label: 'مبلغ واحد', type: 'money', value: r.unit_price }, { key: 'amount', label: 'مبلغ (ریال)', type: 'money', value: r.amount }, { key: 'notes', label: 'توضیحات', value: r.notes }],
         async v => { await api('fin_save', { owner: 'expense', id: r.id, ...v }); toast('ذخیره شد ✓'); load(); },
@@ -1170,8 +1177,21 @@ function open(id, a) {
 }
 
 // the exe calls this after rows arrived from another PC: repaint the page unless the user is typing in it
+// header light: green = synced, orange = changes waiting, red = error/offline; click = sync now (hidden until sync is set up)
+async function syncLight() {
+  const el = document.getElementById('sync');
+  let st; try { st = await api('sync_status'); } catch { return; }
+  el.hidden = !st.configured;
+  if (!st.configured) return;
+  const state = st.error ? 'bad' : st.running ? 'run' : st.pending ? 'wait' : 'ok';
+  el.className = 'sync ' + state;
+  el.innerHTML = `${icon('sync')}<span>${{ bad: 'همگام نیست', run: 'در حال همگام‌سازی…', wait: fa(st.pending) + ' تغییر در صف', ok: 'همگام' }[state]}</span>`;
+  el.title = st.error ? st.error : 'آخرین همگام‌سازی: ' + fa(st.last_ok || '—') + ' · برای همگام‌سازی الان کلیک کنید';
+}
+setInterval(syncLight, 20000);
+
 window.onSync = n => {
-  toast(fa(n) + ' تغییر از رایانه دیگر رسید');
+  toast(fa(n) + ' تغییر از رایانه دیگر رسید'); syncLight();
   const a = document.querySelector('#nav a.on');
   if (a && !document.querySelector('.modal') && !document.activeElement.matches('input, select, textarea')) a.click();
 };
@@ -1184,6 +1204,9 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
   document.getElementById('today').textContent = fa(BOOT.today);
   const clock = () => document.getElementById('clock').textContent = fa(new Date().toTimeString().slice(0, 5));
   clock(); setInterval(clock, 15000);
+  const sy = document.getElementById('sync');
+  sy.onclick = async () => { await api('sync_now'); syncLight(); setTimeout(syncLight, 3000); setTimeout(syncLight, 10000); };
+  syncLight();
   const nav = document.getElementById('nav');
   let first;
   for (const n of NAV) {

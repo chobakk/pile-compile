@@ -86,3 +86,8 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
   unique clashes merge into the smaller id; later push stamp wins. Setup in تنظیمات (create = upload base/base.db.gz, join = backup + replace DB).
   Key file App.Work\sync.key (DPAPI). Tested with two windows on scrubbed copies + repo chobakk/pile-compile-synctest (private, test only): all tables equal after rounds.
 - Test switches: PILECOMPILE_TEST_PICK (paths instead of the open-file dialog); sync starts only in the real app or under PILECOMPILE_HOME.
+
+## 1.1.1 (2026-12-08): small finance/sync polish
+- Spending entry row: دفتر defaults to هزینه کارت; نوع هزینه offers the existing types (datalist, new text still allowed) in the row and the edit dialog.
+- Header sync light (#sync): green همگام / orange n تغییر در صف / blue running / red error; click = sync now; hidden until sync is set up; refreshed every 20 s.
+- Dashboard: «هزینه و درآمد – ۶ ماه اخیر» paired bars + this month spending/income + all-time balance (Fin.Dash); quick button to the page.

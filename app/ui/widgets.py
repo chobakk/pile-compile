@@ -3,9 +3,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import jdatetime
-from PySide6.QtGui import QColor
-from PySide6.QtCore import (QAbstractTableModel, QEasingCurve, QVariantAnimation, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal)
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtCore import (QAbstractTableModel, QEasingCurve, QLocale, QVariantAnimation, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QSpinBox, QStackedLayout, QTableView, QVBoxLayout, QWidget)
 
 from app.core import config
@@ -62,17 +61,12 @@ class Card(QFrame):
 
 class KpiCard(QFrame):
     def __init__(self, title: str, icon_name: str, color: str, hint: str = ""):
+        # icon_name/color are no longer drawn: a stat card is label, number, hint (callers keep passing them)
         super().__init__()
         self.setObjectName("Card")
-        self.setMinimumHeight(118)
+        self.setMinimumHeight(112)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(18, 14, 18, 14)
-        badge = QLabel()
-        badge.setFixedSize(52, 52)
-        badge.setAlignment(Qt.AlignCenter)
-        c = QColor(color)  # Qt reads 8-digit hex as #AARRGGBB, so build the tint with rgba()
-        badge.setStyleSheet(f"background: rgba({c.red()},{c.green()},{c.blue()},40); border-radius: 14px;")
-        badge.setPixmap(theme.icon(icon_name, color).pixmap(28, 28))
+        lay.setContentsMargins(20, 16, 20, 16)
         col = QVBoxLayout()
         col.setSpacing(2)
         self.t = QLabel(title)
@@ -84,21 +78,7 @@ class KpiCard(QFrame):
         for w in (self.t, self.v, self.h):
             col.addWidget(w)
         lay.addLayout(col, 1)
-        lay.addWidget(badge, 0, Qt.AlignTop)
-        stripe = QFrame(self)
-        stripe.setStyleSheet(f"background: {color}; border-radius: 2px;")
-        stripe.setGeometry(0, 18, 4, 40)  # accent tick on the card's edge
-        self._stripe = stripe
-        sh = QGraphicsDropShadowEffect(self)
-        sh.setBlurRadius(28)
-        sh.setOffset(0, 6)
-        sh.setColor(QColor(0, 0, 0, 70))
-        self.setGraphicsEffect(sh)
         self._anim = None
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._stripe.move(self.width() - 4 if self.layoutDirection() == Qt.RightToLeft else 0, 18)
 
     def set(self, value, hint: str | None = None):
         if hint is not None:
@@ -109,7 +89,7 @@ class KpiCard(QFrame):
         self._anim = QVariantAnimation(self)  # count up: numbers "roll" into place
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(float(value))
-        self._anim.setDuration(700)
+        self._anim.setDuration(400)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(lambda v: self.v.setText(num(round(v))))
         self._anim.finished.connect(lambda: self.v.setText(num(value)))
@@ -518,6 +498,7 @@ class MonthPicker(QWidget):
         self.month.addItems(MONTHS)
         self.month.setCurrentIndex(today.month - 1)
         self.year = QSpinBox()
+        self.year.setLocale(QLocale(QLocale.Persian, QLocale.Iran))  # ۱۴۰۵, like every other number on screen
         self.year.setRange(1390, 1499)
         self.year.setValue(today.year)
         lay.addWidget(self.month)

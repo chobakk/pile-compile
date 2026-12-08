@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "PILE COMPILE"
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.3.3"
 UPDATE_REPO = "chobakk/pile-compile"  # GitHub Releases this exe updates from (Settings can change it)
 DB_FILENAME = "pile-compile.db"
 

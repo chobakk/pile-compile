@@ -23,20 +23,20 @@ def _pages():
     from app.ui.pages.project import ProjectControlPage
     from app.ui.pages.production import PieceworkPage, ProductionPage
     from app.ui.pages.system import AuditPage, BackupPage, SettingsPage
-    # (icon, colour, page) — a str entry is a section title in the menu
-    return [("view-dashboard-variant", "#F5A524", DashboardPage),
-            ("chart-timeline-variant", "#F43F5E", ProjectControlPage),
+    # (icon, page) — a str entry is a section title in the menu
+    return [("view-dashboard-variant", DashboardPage),
+            ("chart-timeline-variant", ProjectControlPage),
             "تولید و نیرو",
-            ("pillar", "#F97316", ProductionPage), ("calendar-check", "#22C55E", AttendancePage),
-            ("file-document-outline", "#60A5FA", DailyFormPage),
-            ("hammer-wrench", "#38BDF8", PieceworkPage), ("account-hard-hat", "#A78BFA", EmployeesPage),
-            ("domain", "#2DD4BF", ContractorsPage),
+            ("pillar", ProductionPage), ("calendar-check", AttendancePage),
+            ("file-document-outline", DailyFormPage),
+            ("hammer-wrench", PieceworkPage), ("account-hard-hat", EmployeesPage),
+            ("domain", ContractorsPage),
             "مالی",
-            ("cash-multiple", "#FACC15", PayrollPage), ("cash-check", "#22C55E", PayDayPage), ("cash-fast", "#FB7185", AdvancesPage),
-            ("tag-multiple", "#34D399", PricesPage),
+            ("cash-multiple", PayrollPage), ("cash-check", PayDayPage), ("cash-fast", AdvancesPage),
+            ("tag-multiple", PricesPage),
             "داده و سیستم",
-            ("database-import", "#38BDF8", ImporterPage), ("shield-check", "#F43F5E", ChecksPage), ("backup-restore", "#22C55E", BackupPage),
-            ("history", "#A78BFA", AuditPage), ("cog", "#94A3B8", SettingsPage)]
+            ("database-import", ImporterPage), ("shield-check", ChecksPage), ("backup-restore", BackupPage),
+            ("history", AuditPage), ("cog", SettingsPage)]
 
 
 class MainWindow(QMainWindow):
@@ -74,7 +74,7 @@ class MainWindow(QMainWindow):
         sv.addSpacing(22)
         self.nav = QListWidget()
         self.nav.setObjectName("NavList")
-        self.nav.setIconSize(QSize(20, 20))
+        self.nav.setIconSize(QSize(18, 18))
         self.nav.setCursor(Qt.PointingHandCursor)
         sv.addWidget(self.nav, 1)
         ver = QLabel(f"v{config.APP_VERSION} · آفلاین")
@@ -90,12 +90,6 @@ class MainWindow(QMainWindow):
         top.setFixedHeight(74)
         th = QHBoxLayout(top)
         th.setContentsMargins(24, 10, 24, 10)
-        self.badge = QLabel()
-        self.badge.setObjectName("PageBadge")
-        self.badge.setFixedSize(48, 48)
-        self.badge.setAlignment(Qt.AlignCenter)
-        th.addWidget(self.badge)
-        th.addSpacing(12)
         tv = QVBoxLayout()
         tv.setSpacing(0)
         self.page_title, self.page_sub = QLabel(), QLabel()
@@ -131,7 +125,7 @@ class MainWindow(QMainWindow):
             if isinstance(e, str):
                 sep = QListWidgetItem(e)
                 sep.setFlags(Qt.NoItemFlags)
-                sep.setForeground(QColor("#5E6B85"))
+                sep.setForeground(QColor("#75716A"))
                 f = sep.font()
                 f.setPointSize(8)
                 f.setBold(True)
@@ -139,14 +133,14 @@ class MainWindow(QMainWindow):
                 sep.setSizeHint(QSize(10, 34))
                 self.nav.addItem(sep)
                 continue
-            self.nav.addItem(QListWidgetItem(e[2].title))
+            self.nav.addItem(QListWidgetItem(e[1].title))
         self.nav.currentRowChanged.connect(self.go)
         timer = QTimer(self)
         timer.timeout.connect(self._tick)
         timer.start(15_000)
         self.apply_theme()
         self.nav.setCurrentRow(0)
-        self.nav.setIconSize(QSize(22, 22))
+        self.nav.setIconSize(QSize(18, 18))
 
     def check_updates(self, manual: bool = False):
         """Runs off the UI thread so a slow or missing network never freezes the app (it is used offline)."""
@@ -219,13 +213,13 @@ class MainWindow(QMainWindow):
     def open_page(self, cls_name: str):
         """Quick actions (dashboard buttons) jump to a page by class name."""
         for i, e in enumerate(self.entries):
-            if not isinstance(e, str) and e[2].__name__ == cls_name:
+            if not isinstance(e, str) and e[1].__name__ == cls_name:
                 self.nav.setCurrentRow(i)
 
     def go(self, row: int):
         if row < 0 or isinstance(self.entries[row], str):
             return
-        ic, color, cls = self.entries[row]
+        cls = self.entries[row][1]
         if row not in self.built:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
@@ -239,9 +233,6 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.built[row])
         self.page_title.setText(cls.title)
         self.page_sub.setText(cls.subtitle)
-        c = QColor(color)
-        self.badge.setStyleSheet(f"background: rgba({c.red()},{c.green()},{c.blue()},45); border-radius: 14px;")
-        self.badge.setPixmap(theme.icon(ic, color).pixmap(28, 28))
 
     def apply_theme(self):
         QApplication.instance().setStyleSheet(theme.stylesheet(self.dark))
@@ -249,7 +240,7 @@ class MainWindow(QMainWindow):
         self.print_btn.setIcon(theme.icon("printer"))
         for i, e in enumerate(self.entries):
             if not isinstance(e, str):
-                self.nav.item(i).setIcon(theme.icon(e[0], e[1], "#1A1203"))
+                self.nav.item(i).setIcon(theme.icon(e[0], "#9C988F", "#FFFFFF"))
 
     def toggle_theme(self):
         self.dark = not self.dark

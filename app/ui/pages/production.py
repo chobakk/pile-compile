@@ -8,7 +8,7 @@ from app.services import employee_service as es
 from app.services import production_service as ps
 from app.ui import theme
 from app.ui.widgets import (Card, Col, DataTable, JalaliDateEdit, MonthPicker, button, combo, error, set_combo, toast)
-from app.utils.jalali import en_digits, jalali_month_range
+from app.utils.jalali import en_digits, fa, jalali_month_range
 
 GROUP_TITLES = {"basket": "سبدبافی (عدد)", "concrete": "بتن‌ریزی (عدد شمع)", "concrete_op": "عملیات",
                 "consumption": "مصرف مصالح", "rebar_cut": "برش میلگرد (بندل)", "stirrup": "خاموت", "box_weld": "فول جوش باکس",
@@ -135,7 +135,7 @@ def _short(w) -> str:
     """Column title like the Excel sheets: «پارت1 12», «میلگرد ۸», «نوک»."""
     parts = w.code.split("_")
     if w.group in ("basket", "concrete"):
-        return f"پارت{parts[1][1]} {parts[2]}"
+        return fa(f"پارت{parts[1][1]} {parts[2]}")
     return {"tip": "نوک", "mid": "میانی", "hammer": "چکش‌خور"}.get(parts[-1]) or         w.title.replace("برش ", "").replace("مونتاژ باکس ", "").replace("فول جوش باکس ", "")
 
 

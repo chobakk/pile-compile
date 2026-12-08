@@ -14,29 +14,23 @@ from app.core.logging_config import setup_logging
 def _splash(theme):
     """Branded start screen while the database opens."""
     from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+    from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
     from PySide6.QtWidgets import QSplashScreen
     pm = QPixmap(560, 320)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    g = QLinearGradient(0, 0, 560, 320)
-    g.setColorAt(0, QColor("#0B1220"))
-    g.setColorAt(1, QColor("#1C2A47"))
-    p.fillRect(pm.rect(), g)
-    a = QLinearGradient(0, 0, 560, 0)
-    a.setColorAt(0, QColor("#E11D48"))
-    a.setColorAt(1, QColor("#F5A524"))
-    p.fillRect(QRectF(0, 312, 560, 8), a)
+    p.fillRect(pm.rect(), QColor("#1C1C1A"))
+    p.fillRect(QRectF(0, 316, 560, 4), QColor("#E8920C"))
     p.drawPixmap(236, 34, QPixmap(str(config.ICON)).scaled(88, 88, Qt.KeepAspectRatio, Qt.SmoothTransformation))
     f = QFont("Vazirmatn", 26)
     f.setBold(True)
     p.setFont(f)
-    p.setPen(QColor("#F5A524"))
+    p.setPen(QColor("#ECEAE6"))
     p.drawText(QRectF(0, 140, 560, 50), Qt.AlignCenter, config.APP_NAME)
     p.setFont(QFont("Vazirmatn", 11))
-    p.setPen(QColor("#B8C2D8"))
+    p.setPen(QColor("#B9B5AC"))
     p.drawText(QRectF(0, 192, 560, 30), Qt.AlignCenter, "سامانه مدیریت تولید شمع بتنی · محمودیان")
-    p.setPen(QColor("#5E6B85"))
+    p.setPen(QColor("#75716A"))
     p.drawText(QRectF(0, 250, 560, 30), Qt.AlignCenter, f"نسخه {config.APP_VERSION} · در حال باز کردن اطلاعات…")
     p.end()
     s = QSplashScreen(pm)

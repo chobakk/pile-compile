@@ -267,7 +267,7 @@ class PayrollPage(QWidget):
 
 class PayDayPage(QWidget):
     """Like «پرداخت حقوق شهریور مهر.xlsx»: pick the unpaid month(s); the database fills each person's pay."""
-    title, subtitle = "Pay day", ("پرسنل محمودیان · پرداخت = جمع حقوق نهایی ماه‌ها − مساعده‌های همان ماه‌ها − بدهی قبلی · "
+    title, subtitle = "روز پرداخت", ("پرسنل محمودیان · پرداخت = جمع حقوق نهایی ماه‌ها − مساعده‌های همان ماه‌ها − بدهی قبلی · "
                                   "منفی یعنی بدهی به ما")
 
     def __init__(self):

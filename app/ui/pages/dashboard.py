@@ -1,12 +1,12 @@
-from datetime import date, datetime
+from datetime import date
 
 import jdatetime
 from PySide6.QtCharts import (QAreaSeries, QBarCategoryAxis, QBarSet, QChart, QChartView, QLineSeries, QPieSeries,
                               QStackedBarSeries, QValueAxis)
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                               QProgressBar, QScrollArea, QVBoxLayout, QWidget)
 
 from app.services import production_service as ps
 from app.ui import theme
@@ -35,61 +35,33 @@ def _range(preset: str) -> tuple[date, date]:
     return date(2000, 1, 1), date(2100, 1, 1)
 
 
-def _greeting() -> str:
-    h = datetime.now().hour
-    return "صبح بخیر" if h < 12 else "ظهر بخیر" if h < 16 else "عصر بخیر" if h < 20 else "شب بخیر"
-
-
 class Hero(QFrame):
-    """Gradient banner: greeting, date, live chips and quick actions."""
+    """Today at a glance: date, three live facts and quick actions."""
 
     def __init__(self, page):
         super().__init__()
-        self.setObjectName("Hero")
-        self.setMinimumHeight(170)
+        self.setObjectName("Card")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(28, 22, 28, 22)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(16)
         col = QVBoxLayout()
-        col.setSpacing(6)
-        self.title = QLabel()
-        self.title.setObjectName("HeroTitle")
-        sub = QLabel(today_jalali_long() + "  ·  PILE COMPILE · مدیریت تولید شمع بتنی")
-        sub.setObjectName("HeroSub")
-        chips = QHBoxLayout()
-        chips.setSpacing(8)
-        self.chips = [QLabel() for _ in range(3)]
-        for c in self.chips:
-            c.setObjectName("Chip")
-            chips.addWidget(c)
-        chips.addStretch()
-        acts = QHBoxLayout()
-        acts.setSpacing(8)
-        for text, ic, target in QUICK:
-            b = QPushButton(text)
-            b.setObjectName("HeroBtn")
-            b.setIcon(theme.icon(ic, "#1A0E02"))
+        col.setSpacing(4)
+        title = QLabel(today_jalali_long())
+        title.setObjectName("SectionTitle")
+        self.facts = QLabel()
+        self.facts.setObjectName("Muted")
+        col.addWidget(title)
+        col.addWidget(self.facts)
+        lay.addLayout(col, 1)
+        for i, (text, ic, target) in enumerate(QUICK):
+            b = button(text, ic, "Primary" if i == 0 else "")
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, t=target: page.window().open_page(t))
-            acts.addWidget(b)
-        acts.addStretch()
-        for w in (self.title, sub):
-            col.addWidget(w)
-        col.addLayout(chips)
-        col.addStretch()
-        col.addLayout(acts)
-        lay.addLayout(col, 1)
-        art = QLabel()
-        art.setPixmap(theme.icon("pillar", "#1A0E02").pixmap(120, 120))
-        art.setStyleSheet("background: rgba(255,255,255,0.18); border-radius: 60px;")
-        art.setFixedSize(150, 150)
-        art.setAlignment(Qt.AlignCenter)
-        lay.addWidget(art, 0, Qt.AlignVCenter)
+            lay.addWidget(b)
 
     def set(self, d: dict, total_pours: float):
-        self.title.setText(f"{_greeting()} 👋")
-        self.chips[0].setText(fa(f"👷  {d['active_employees']} پرسنل فعال"))
-        self.chips[1].setText(fa(f"✅  امروز {d['today_present']} نفر حاضر"))
-        self.chips[2].setText(fa(f"🏗  {num(total_pours)} شمع در بازه"))
+        self.facts.setText(fa(f"{d['active_employees']} پرسنل فعال  ·  امروز {d['today_present']} نفر حاضر  ·  "
+                              f"{num(total_pours)} شمع بتن‌ریزی‌شده در بازه"))
 
 
 class DashboardPage(QWidget):
@@ -249,8 +221,10 @@ class DashboardPage(QWidget):
         chart.setTitleBrush(QColor(c["text"]))
         chart.legend().setLabelColor(QColor(c["text"]))
         chart.legend().setFont(QFont("Vazirmatn", 9))
+        chart.setLocale(QLocale(QLocale.Persian, QLocale.Iran))  # axis numbers in Persian digits like the rest
+        chart.setLocalizeNumbers(True)
         chart.setAnimationOptions(QChart.SeriesAnimations)
-        chart.setAnimationDuration(700)
+        chart.setAnimationDuration(400)
         chart.layout().setContentsMargins(0, 0, 0, 0)
 
     def _axes(self, *axes):
@@ -275,7 +249,7 @@ class DashboardPage(QWidget):
         ax = QBarCategoryAxis()
         ax.append([f"{MONTHS[m - 1]} {fa(y % 100)}" for (y, m) in monthly] or ["—"])
         ay = QValueAxis()
-        ay.setLabelFormat("%d")
+        ay.setLabelFormat("%.0f")  # Persian-localized axes ignore %d
         self._axes(ax, ay)
         chart.addAxis(ax, Qt.AlignBottom)
         chart.addAxis(ay, Qt.AlignLeft)
@@ -308,17 +282,16 @@ class DashboardPage(QWidget):
             lower.append(i, 0)
         area = QAreaSeries(upper, lower)
         self._keep = (upper, lower)  # QAreaSeries doesn't own its lines; without this Python frees them → crash
-        g = QLinearGradient(0, 0, 0, 240)
-        g.setColorAt(0, QColor(34, 197, 94, 170))
-        g.setColorAt(1, QColor(34, 197, 94, 10))
-        area.setBrush(g)
-        area.setPen(QPen(QColor("#22C55E"), 2.5))
+        line = QColor(theme.colors()["muted"])
+        area.setPen(QPen(line, 2))
+        line.setAlpha(40)
+        area.setBrush(line)
         chart.addSeries(area)
         ax, ay = QValueAxis(), QValueAxis()
         ax.setRange(0, max(len(points) - 1, 1))
         ax.setLabelsVisible(False)
         ax.setGridLineVisible(False)
-        ay.setLabelFormat("%d")
+        ay.setLabelFormat("%.0f")  # Persian-localized axes ignore %d
         ay.setRange(0, max([n for _, n in points] + [5]) * 1.15)
         self._axes(ax, ay)
         chart.addAxis(ax, Qt.AlignBottom)
@@ -338,7 +311,6 @@ class DashboardPage(QWidget):
             if it.widget():
                 it.widget().deleteLater()
         best = max([n for *_, n in top] + [1])
-        medals = ["🥇", "🥈", "🥉"]
         for i, (name, job, n) in enumerate(top):
             w = QWidget()
             h = QHBoxLayout(w)
@@ -347,7 +319,7 @@ class DashboardPage(QWidget):
             av.setPixmap(theme.avatar(name, 18))
             col = QVBoxLayout()
             col.setSpacing(3)
-            t = QLabel(f"{medals[i] if i < 3 else '  '}  <b>{name}</b>  <span style='color:{theme.colors()['muted']}'>"
+            t = QLabel(f"<b>{name}</b>  <span style='color:{theme.colors()['muted']}'>"
                        f"{job or ''}</span>")
             bar = QProgressBar()
             bar.setObjectName("Thin")

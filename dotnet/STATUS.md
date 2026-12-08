@@ -107,3 +107,9 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - خروج موقت page: every form stays in the DB; filter by date range or «فقط کالاهای بیرون»; status بیرون / بخشی عودت شد / عودت شد; عودت شد button sets the return date; form editor (header + item rows, every cell editable, keyboard entry); PDF in the same A4 layout as the Excel form. New forms default to today and مصطفی داودی.
 - ورود از اکسل reads the old خروج موقت xlsx files (date L1, header row 6, items rows 10-19); duplicates skipped (10 files → 9 forms; the "- Copy" file is a duplicate).
 - فهرست اموال page: editable list imported from اموال.xlsx (95 rows), status from forms still out.
+
+## 1.3.0 (built 2026-12-08, not released)
+- Migration 0009: statement + statement_line, payment, piecework_entry.solo (pre_migration backup is automatic).
+- صورت وضعیت page (مالی): every statement kept; import of the old workbooks (sheet WPA: C9 number, C10 period, rows from 13; monthly sheet: H1 date, approved column; 1.xlsx/2.xlsx sit one column right). New statement = last one's rows and prices, number +1, next month, pile counts = all concrete pours of that part/length up to the month's last day (matches statements 4-6 exactly). Excel = the base workbook (6.xlsx, embedded) with WPA and the monthly sheet filled; exporting #6 gives the original cell for cell. Shortcut: the template has 4 rows on WPA.
+- برش «تکی» tick on each row of the برش sheet: that person cut alone that day, gets his own bundles and is left out of that day's shared pool (tested: 29.5M + 29.5M → 34M + 25M).
+- پرداخت‌ها page (مالی): every payment to personnel or contractors: date, payee (personnel by «name – national ID»: ID and card filled in), amount, method, card/account, tracking no, بابت, notes, receipt files (owner 'payment', synced like the others).

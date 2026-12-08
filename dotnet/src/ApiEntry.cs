@@ -136,6 +136,19 @@ namespace PileCompile
             return new Row { { key, Truthy(val) ? val : null } };
         }
 
+        /// <summary>برش «تکی» on/off for one person and day: all his cut rows of that day.</summary>
+        static object PieceSolo(Dictionary<string, object> a)
+        {
+            var date = Iso(a, "date");
+            var emp = N(a, "employee_id").Value;
+            bool on = !string.IsNullOrEmpty(S(a, "on"));
+            Db.Exec("UPDATE piecework_entry SET solo=?, updated_at=? WHERE work_date=? AND employee_id=? AND work_item_id IN (SELECT id FROM work_item WHERE \"group\"='rebar_cut')",
+                    on ? 1 : 0, Entry.Now, date, emp);
+            AddAudit("update", "piecework", "PieceworkEntry", null, null, null, null,
+                     "برش " + Jalali.FromIso(date) + " – " + Db.Scalar("SELECT first_name || ' ' || last_name FROM employee WHERE id=?", emp) + (on ? ": تکی (تنها بریده)" : ": گروهی"));
+            return on;
+        }
+
         static object PieceForm(Dictionary<string, object> a)
         {
             var items = Money.Items().Values.Where(w => w.Active && w.PerPerson).OrderBy(w => w.Sort)

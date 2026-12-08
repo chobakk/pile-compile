@@ -11,7 +11,7 @@ namespace PileCompile
     {
         static Db Db { get { return Api.Db; } }
         public static readonly Dictionary<string, string> Ledgers = new Dictionary<string, string> { { "card", "هزینه کارت" }, { "tax", "هزینه مالیاتی" } };
-        public static readonly string[] Owners = { "expense", "income", "advance" };
+        public static readonly string[] Owners = { "expense", "income", "advance", "payment" };
 
         static string Txt(object v) { var s = v == null ? null : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture).Trim(); return string.IsNullOrEmpty(s) ? null : s; }
 
@@ -136,7 +136,7 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- receipts (file bytes kept in the DB as base64, so they sync with it)
         public const long MaxReceipt = 15L * 1024 * 1024;
-        static readonly Dictionary<string, string> OwnerTable = new Dictionary<string, string> { { "expense", "expense" }, { "income", "income" }, { "advance", "advance" } };
+        static readonly Dictionary<string, string> OwnerTable = new Dictionary<string, string> { { "expense", "expense" }, { "income", "income" }, { "advance", "advance" }, { "payment", "payment" } };
 
         public static List<Row> Receipts(string owner, long ownerId)
         {

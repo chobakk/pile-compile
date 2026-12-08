@@ -71,6 +71,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     if (c.kind === 'bool') return v ? '✔' : '✖';
     return esc(fa(v));
   };
+  const cellOf = (c, v) => c.kind === 'tick' ? (v ? '☑' : '☐') : cell(c, v);  // tick: a checkbox the user flips (click, Enter or Space)
   function draw() {
     const fk = add && document.activeElement && document.activeElement.closest && document.activeElement.closest('tr.addrow [data-add]');
     const keepFocus = fk && box.contains(fk) ? fk.dataset.add : null;  // a reload after «+» redraws the table: stay in the entry row
@@ -94,7 +95,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
     box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
-        `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
+        `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cellOf(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
     onDraw && onDraw();
     mark();
     const kf = keepFocus && box.querySelector(`tr.addrow [data-add="${keepFocus}"]`); if (kf) { kf.focus(); kf.select && kf.select(); }
@@ -113,11 +114,13 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel);
       const td = e.target.closest('td.ed');
       if (td && !e.target.closest('input')) { cur = { i: +tr.dataset.i, k: td.dataset.k }; mark(); box.focus({ preventScroll: true }); }
+      if (td && (cols.find(c => c.key === td.dataset.k) || {}).kind === 'tick') edit(td, null);  // one click flips a tick
     }
   });
   box.addEventListener('dblclick', e => {
     const tr = e.target.closest('tr[data-i]'), td = e.target.closest('td.ed');
     if (!tr || e.target.closest('input')) return;
+    if (td && (cols.find(c => c.key === td.dataset.k) || {}).kind === 'tick') return;  // the clicks already flipped it
     if (!td) return onOpen && onOpen(shown[tr.dataset.i]);
     edit(td, null);
   });
@@ -148,6 +151,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   function edit(td, first) {
     const i = +td.closest('tr[data-i]').dataset.i, r = shown[i], k = td.dataset.k, kind = (cols.find(c => c.key === k) || {}).kind;
     cur = { i, k };
+    if (kind === 'tick') {  // flip at once, no text box
+      (async () => { try { Object.assign(r, await onEdit(r, k, r[k] ? '' : '1')); } catch { } draw(); box.focus({ preventScroll: true }); })();
+      return;
+    }
     const inp = $(`<input class="cell" value="${esc(first != null ? first : r[k] == null ? '' : fa(r[k]))}">`);
     td.innerHTML = ''; td.append(inp); inp.focus();
     if (first != null) inp.setSelectionRange(inp.value.length, inp.value.length); else inp.select();
@@ -538,6 +545,77 @@ async function exitForm(id, onDone) {
   (id ? box.querySelector('tr.addrow [data-add]') : head('date')).focus();
 }
 
+// StatementForm (صورت وضعیت): header (number, month, C10 period, date) + rows; «ساخت شمع» rows take their count from production for the month
+async function statementForm(id, onDone) {
+  const f = await api('st_get', { id });
+  const lines = f.lines.map(l => ({ ...l }));
+  const calc = l => (+l.quantity || 0) * (l.weight == null || l.weight === '' ? 1 : +l.weight) * (+l.unit_price || 0);
+  lines.forEach(l => l.total = calc(l));
+  const mo = (f.month || '').replace('-', '/');
+  const bg = $(`<div class="modal"><div class="dlg big"><div class="bar"><h3 class="grow">${id ? 'ویرایش' : 'جدید:'} صورت وضعیت</h3>
+    <button class="cancel">انصراف</button><button class="fill">${icon('pillar')} مقادیر از تولید</button><button class="xls">${icon('microsoft-excel')} ذخیره و اکسل</button><button class="primary ok">${icon('content-save')} ذخیره</button></div>
+    <div class="exhead">
+      <label>شماره صورت وضعیت <input name="number" value="${esc(fa(f.number ?? ''))}" size="5"></label>
+      <label>ماه کارکرد <input name="month" value="${esc(fa(mo))}" size="8" placeholder="۱۴۰۵/۰۸"></label>
+      <label>دوره (C10) <input name="period" value="${esc(f.period || '')}"></label>
+      <label>تاریخ <input name="sheet_date" value="${esc(fa(f.sheet_date || ''))}" size="11"></label>
+      <label>پیمانکار <input name="contractor" value="${esc(f.contractor || '')}"></label>
+      <label>شماره قرارداد <input name="contract_no" value="${esc(f.contract_no || '')}"></label>
+      <label class="wide">موضوع قرارداد <input name="subject" value="${esc(f.subject || '')}"></label>
+      <label class="wide">توضیحات <input name="notes" value="${esc(f.notes || '')}"></label>
+    </div></div></div>`);
+  const box = bg.firstChild, head = n => box.querySelector(`[name="${n}"]`);
+  const cols = [{ key: 'description', title: 'شرح', edit: 1 }, { key: 'unit', title: 'واحد', edit: 1 }, { key: 'quantity', title: 'مقدار', kind: 'num', edit: 1 },
+    { key: 'weight', title: 'ضریب وزنی', kind: 'num', edit: 1 }, { key: 'unit_price', title: 'بهای واحد (ریال)', kind: 'money', edit: 1 },
+    { key: 'total', title: 'بهای کل (ریال)', kind: 'money', total: 1 }, { key: 'approved', title: 'مقدار تایید شده', kind: 'num', edit: 1 }, { key: 'notes', title: 'توضیحات', edit: 1 }];
+  const numKeys = ['quantity', 'weight', 'unit_price', 'approved'];
+  const tb = table(cols, { search: false, title: 'صورت وضعیت', empty: ['clipboard-text-off', 'ردیفی نیست', ''],
+    onEdit: async (r, k, v) => {
+      const val = numKeys.includes(k) ? (v === '' ? null : Number(v.replace(/[,٬]/g, ''))) : v;
+      if (numKeys.includes(k) && val != null && isNaN(val)) { toast('عدد بنویسید'); throw 0; }
+      const n = { ...r, [k]: val }; return { [k]: val, total: calc(n) };
+    },
+    add: { fields: { description: { type: 'text' }, unit: { type: 'text', value: 'عدد', keep: 1 }, quantity: { type: 'num' }, weight: { type: 'num', value: '1', keep: 1 },
+        unit_price: { type: 'money' }, approved: { type: 'num' }, notes: { type: 'text' } },
+      save: async v => {
+        if (!v.description) { toast('شرح را بنویسید'); throw 0; }
+        const l = { ...v }; numKeys.forEach(k => l[k] = l[k] === '' || l[k] == null ? null : Number(String(l[k]).replace(/[,٬]/g, '')));
+        l.total = calc(l); lines.push(l); tb.set(lines);
+      } } });
+  tb.set(lines);
+  box.append(tb);
+  // month typed by hand → C10 and the date follow (until the user changes them), counts refreshed
+  head('month').addEventListener('change', async () => {
+    const m = en(head('month').value).trim().match(/^(1[34]\d\d)\/(\d{1,2})$/);
+    if (!m) return toast('ماه را مثل ۱۴۰۵/۰۸ بنویسید');
+    const y = +m[1], mm = +m[2];
+    head('period').value = MONTHS[mm - 1] + y;
+    head('sheet_date').value = fa(`${y}/${pad2(mm)}/${pad2(jDays(y, mm))}`);
+    await fill();
+  });
+  const fill = async () => {
+    const c = await api('st_fill', { month: en(head('month').value) });
+    let n = 0;
+    lines.forEach(l => { if (l.item_code) { l.quantity = c[l.item_code] || 0; l.total = calc(l); n++; } });
+    tb.set(lines); toast(fa(`${n} ردیف از تولید به‌روز شد`));
+  };
+  box.querySelector('.fill').onclick = fill;
+  const close = () => bg.remove();
+  const save = async () => {
+    const pending = box.querySelector('tr.addrow [data-add="description"]');
+    if (pending && pending.value.trim()) { toast('ردیف آخر را با Enter یا + ثبت کنید'); pending.focus(); throw 0; }
+    const v = Object.fromEntries(['number', 'month', 'period', 'sheet_date', 'contractor', 'contract_no', 'subject', 'notes'].map(n => [n, en(head(n).value).trim()]));
+    const nid = await api('st_save', { ...v, id, lines });
+    toast('ذخیره شد ✓'); onDone && onDone(); return nid;
+  };
+  box.querySelector('.cancel').onclick = close;
+  box.querySelector('.ok').onclick = async () => { try { await save(); close(); } catch { } };
+  box.querySelector('.xls').onclick = async () => { try { const nid = await save(); close(); if (await api('st_xlsx', { id: nid })) toast('فایل اکسل ذخیره شد ✓'); } catch { } };
+  bg.addEventListener('keydown', e => e.key === 'Escape' && !e.target.closest('input.cell') && close());
+  document.body.append(bg);
+  head('number').focus();
+}
+
 // the printed form: same layout as the old Excel «خروج موقت کالا» sheet (10 item rows, two opinions, six signatures)
 async function exitPdf(id) {
   const f = await api('exit_get', { id });
@@ -854,6 +932,80 @@ const PAGES = {
       imp.onclick = async () => {
         const x = await api('exit_import', {}); if (!x) return;
         toast(fa(`${x.added.length} فرم وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
+        load();
+      };
+      load();
+    } },
+  payments: {
+    title: 'پرداخت‌ها', sub: 'هر پولی که به پرسنل یا پیمانکار داده می‌شود · ردیف آخر: بخشی از نام را بنویسید، ← کد ملی و کارت را خودش پر می‌کند · خانه‌ها با کلیک ویرایش · دوبار کلیک = رسیدها',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span>از:</span><input id="pf" size="11" data-date placeholder="همه"><span>تا:</span><input id="pt" size="11" data-date placeholder="همه">
+        <select id="pk">${select([['پرسنل', 'personnel'], ['پیمانکار', 'contractor'], ['سایر', 'other']], 'همه')}</select><span class="grow"></span></div>`);
+      const rec = $(`<button>${icon('paperclip')} رسیدها</button>`), del = $(`<button class="danger">${icon('delete')} حذف</button>`);
+      bar.append(rec, del);
+      const k = { all: stat('جمع پرداخت', 'ریال'), per: stat('به پرسنل', 'ریال'), con: stat('به پیمانکار و سایر', 'ریال') };
+      const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
+      let people = [];
+      const METHODS = ['کارت به کارت', 'نقد', 'چک', 'حواله / پایا', 'ساتنا'];
+      const tb = table([{ key: 'date', title: 'تاریخ', kind: 'date', edit: 1 }, { key: 'kind', title: 'نوع' }, { key: 'payee', title: 'گیرنده', edit: 1 },
+        { key: 'national_id', title: 'کد ملی', kind: 'nid', edit: 1 }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1, edit: 1 },
+        { key: 'method', title: 'روش', edit: 1 }, { key: 'account', title: 'شماره کارت / حساب', kind: 'nid', edit: 1 }, { key: 'ref_no', title: 'شماره پیگیری / رسید', kind: 'nid', edit: 1 },
+        { key: 'purpose', title: 'بابت', edit: 1 }, { key: 'notes', title: 'توضیحات', edit: 1 }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }],
+        { title: 'پرداخت‌ها', empty: ['cash-remove', 'پرداختی ثبت نشده', 'در ردیف آخر بنویسید'],
+          onEdit: (r, key, v) => api('pay_save', { id: r.id, key: key === 'date' ? 'paid_on' : key, text: v }).then(x => { setTimeout(load, 0); return x; }),
+          onOpen: r => receiptsDialog('payment', r.id, `${r.payee} – ${num(r.amount)} ریال`, () => load()),
+          add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, payee: { type: 'text', list: () => people.map(p => p.label) },
+              national_id: { type: 'text' }, amount: { type: 'money' }, method: { type: 'text', value: 'کارت به کارت', keep: 1, list: () => METHODS },
+              account: { type: 'text' }, ref_no: { type: 'text' }, purpose: { type: 'text', list: () => ['حقوق', 'کارکرد', 'مساعده', 'صورت وضعیت', 'علی‌الحساب', 'تسویه'] }, notes: { type: 'text' } },
+            save: async v => {
+              if (!v.payee) { toast('گیرنده را بنویسید'); throw 0; }
+              if (!v.amount) { toast('مبلغ را بنویسید'); throw 0; }
+              await api('pay_save', { ...v, paid_on: v.date }); toast('ثبت شد ✓'); load();
+            } } });
+      const c = card(); c.append(tb); pg.append(bar, ks, c);
+      // picking a person fills national ID and card in the entry row
+      const fillWho = e => {
+        const i = e.target.closest('[data-add="payee"]'); if (!i) return;
+        const p = people.find(x => x.label === i.value.trim()); if (!p) return;
+        const row = i.closest('tr'), set = (n, v) => { const f = row.querySelector(`[data-add="${n}"]`); if (f && !f.value && v) f.value = fa(v); };
+        set('national_id', p.national_id); set('account', p.account);
+      };
+      c.addEventListener('change', fillWho); c.addEventListener('focusout', fillWho);
+      const val = id => en(bar.querySelector(id).value) || null;
+      async function load() {
+        const [rows, ppl] = await Promise.all([api('pay_list', { from: val('#pf'), to: val('#pt'), kind: bar.querySelector('#pk').value || null }), api('pay_people', {})]);
+        if (!live(t)) return;
+        people = ppl;
+        tb.set(rows);
+        const sum = f => rows.filter(f).reduce((s, r) => s + r.amount, 0);
+        k.all.set(sum(() => true)); k.per.set(sum(r => r.payee_kind === 'personnel')); k.con.set(sum(r => r.payee_kind !== 'personnel'));
+      }
+      const pick = () => { const r = tb.current(); if (!r) toast('یک ردیف را انتخاب کنید'); return r; };
+      bar.addEventListener('change', e => e.target.matches('#pf,#pt,#pk') && load());
+      rec.onclick = () => { const r = pick(); r && receiptsDialog('payment', r.id, `${r.payee} – ${num(r.amount)} ریال`, () => load()); };
+      del.onclick = async () => { const r = pick(); if (r && await confirmBox(`پرداخت ${num(r.amount)} ریال به ${r.payee} (${fa(r.date)}) و رسیدهایش حذف شود؟`)) { await api('pay_delete', { id: r.id }); toast('حذف شد'); load(); } };
+      load();
+    } },
+  statements: {
+    title: 'صورت وضعیت', sub: 'هر ماه یک صورت وضعیت؛ «جدید» ردیف‌های آخری را برمی‌دارد، شماره و ماه را یکی جلو می‌برد و تعداد شمع را از تولید تا آخر ماه می‌گیرد · دوبار کلیک = ویرایش',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`);
+      const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), xls = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
+        edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} صورت وضعیت جدید</button>`);
+      bar.append(imp, xls, edit, add);
+      const tb = table([{ key: 'number', title: 'شماره', kind: 'num' }, { key: 'period', title: 'دوره' }, { key: 'sheet_date', title: 'تاریخ' }, { key: 'contractor', title: 'پیمانکار' },
+        { key: 'items', title: 'ردیف‌ها' }, { key: 'total', title: 'جمع کل (ریال)', kind: 'money' }, { key: 'notes', title: 'توضیحات' }],
+        { title: 'صورت وضعیت', empty: ['file-document-outline', 'صورت وضعیتی نیست', '«صورت وضعیت جدید» بزنید یا فایل‌های قبلی را از اکسل وارد کنید'],
+          onOpen: r => statementForm(r.id, load), plus: () => statementForm(null, load) });
+      const c = card(); c.append(tb); pg.append(bar, c);
+      async function load() { const rows = await api('st_list', {}); if (live(t)) tb.set(rows); }
+      const pick = () => { const r = tb.current(); if (!r) toast('یک صورت وضعیت را انتخاب کنید'); return r; };
+      add.onclick = () => statementForm(null, load);
+      edit.onclick = () => { const r = pick(); r && statementForm(r.id, load); };
+      xls.onclick = async () => { const r = pick(); if (r && await api('st_xlsx', { id: r.id })) toast('فایل اکسل ذخیره شد ✓'); };
+      imp.onclick = async () => {
+        const x = await api('st_import', {}); if (!x) return;
+        toast(fa(`${x.added.length} صورت وضعیت وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
         load();
       };
       load();
@@ -1184,7 +1336,7 @@ const PAGES = {
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، ← و عددها، + یا Enter ثبت می‌کند · خانه‌های قبلی: کلیک و عدد',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، ← و عددها، + یا Enter ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · برش «تکی» = آن روز تنها بریده و پولش فقط مال خودش است',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
@@ -1201,9 +1353,11 @@ const PAGES = {
                 ...[['برش', 'rebar_cut'], ['خاموت', 'stirrup'], ['فول جوش', 'box_weld'], ['مونتاژ', 'box_assembly']].map(([tt, g]) => ({ key: 'q_' + g, title: tt, kind: 'num', total: 1 }))],
                 { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
-                ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 }],
+                ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 },
+                ...(sh.group === 'rebar_cut' ? [{ key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }] : [])],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
-                  onEdit: (r, k, v) => api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
+                  // «تکی»: he cut alone that day: his bundles are paid to him only, not pooled with the others of that day
+                  onEdit: (r, k, v) => k === 'solo' ? api('piece_solo', { date: r.date, employee_id: r.employee_id, on: v ? '1' : '' }).then(() => (load(), { solo: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
                   onOpen: r => pieceDialog(r.employee_id, r.date, load),
                   add: { fields: { name: { type: 'select', options: () => people.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]) },
@@ -1489,7 +1643,7 @@ const PAGES = {
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
-  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['scale-balance', 'finance'], ['tag-multiple', 'prices'], 'اموال',
+  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 

@@ -172,10 +172,68 @@ namespace PileCompile
 	CONSTRAINT pk_asset PRIMARY KEY (id)
 )");
                     break;
+                case "0009":  // 1.3.0 (C# only): صورت وضعیت (monthly contractor statement) + its rows
+                    db.Exec(@"CREATE TABLE statement (
+	id INTEGER NOT NULL,
+	number INTEGER NOT NULL,
+	period VARCHAR(50) NOT NULL,
+	month VARCHAR(7),
+	sheet_date VARCHAR(20),
+	contract_no VARCHAR(100),
+	subject VARCHAR(300),
+	contractor VARCHAR(100),
+	notes TEXT,
+	source VARCHAR(20) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_statement PRIMARY KEY (id)
+)");
+                    db.Exec(@"CREATE TABLE statement_line (
+	id INTEGER NOT NULL,
+	statement_id INTEGER NOT NULL,
+	row_no INTEGER NOT NULL,
+	description VARCHAR(200),
+	unit VARCHAR(30),
+	quantity FLOAT,
+	weight FLOAT,
+	unit_price INTEGER,
+	approved FLOAT,
+	item_code VARCHAR(50),
+	notes TEXT,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_statement_line PRIMARY KEY (id),
+	CONSTRAINT fk_statement_line_statement FOREIGN KEY(statement_id) REFERENCES statement (id)
+)");
+                    db.Exec("CREATE INDEX ix_statement_line_statement ON statement_line (statement_id)");
+                    // برش «تکی»: the person cut alone that day, so his bundles are not shared with that day's crew
+                    db.Exec("ALTER TABLE piecework_entry ADD COLUMN solo BOOLEAN DEFAULT 0 NOT NULL");
+                    // پرداخت‌ها: every payment to personnel or contractors (receipt files ride in receipt with owner 'payment')
+                    db.Exec(@"CREATE TABLE payment (
+	id INTEGER NOT NULL,
+	paid_on DATE NOT NULL,
+	payee_kind VARCHAR(20) NOT NULL,
+	employee_id INTEGER,
+	contractor_id INTEGER,
+	payee VARCHAR(150) NOT NULL,
+	national_id VARCHAR(20),
+	amount INTEGER NOT NULL,
+	method VARCHAR(30),
+	account VARCHAR(100),
+	ref_no VARCHAR(100),
+	purpose VARCHAR(200),
+	notes TEXT,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_payment PRIMARY KEY (id),
+	CONSTRAINT ck_payment_amount_positive CHECK (amount > 0)
+)");
+                    db.Exec("CREATE INDEX ix_payment_paid_on ON payment (paid_on)");
+                    break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

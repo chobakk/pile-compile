@@ -89,11 +89,16 @@ namespace PileCompile
         public static readonly string[][] PersonSheets = { new[] { "برش", "rebar_cut" }, new[] { "خاموت", "stirrup" }, new[] { "فول جوش", "box_weld" }, new[] { "مونتاژ", "box_assembly" } };
 
         class Emp { public long Id; public string First, Last, Nid; public string Name { get { return (First + " " + Last).Trim(); } } }
-        class Entry { public Item W; public Emp E; public string D; public double? Qty; public string Notes; public double PayQty; }
+        class Entry { public Item W; public Emp E; public string D; public double? Qty; public string Notes; public double PayQty; public bool Solo; }
 
+        /// <summary>برش is paid per day as a crew: each item's bundles of the day are shared equally by everyone who cut that day.
+        /// A person marked «تکی» that day (any of his cut rows) cut alone: he gets his own bundles and is not in that day's crew.</summary>
         static List<Entry> ShareCut(List<Entry> entries)
         {
             var outl = new List<Entry>();
+            var solo = new HashSet<string>(entries.Where(x => x.W.Group == "rebar_cut" && x.Solo).Select(x => x.D + "|" + x.E.Id));
+            foreach (var x in entries.Where(x => x.W.Group == "rebar_cut" && solo.Contains(x.D + "|" + x.E.Id))) { x.Solo = true; x.PayQty = x.Qty ?? 0; outl.Add(x); }
+            entries = entries.Where(x => !(x.W.Group == "rebar_cut" && solo.Contains(x.D + "|" + x.E.Id))).ToList();
             var totKeys = new List<Tuple<string, Item>>();
             var tot = new Dictionary<Tuple<string, long>, double>();
             var own = new Dictionary<Tuple<string, long, long>, Entry>();
@@ -128,13 +133,13 @@ namespace PileCompile
             var tab = PriceTable();
             var items = Items().Values.Where(w => w.PerPerson).ToDictionary(w => w.Id);
             var entries = new List<Entry>();
-            foreach (var p in Db.Query(@"SELECT p.work_item_id, p.work_date, p.quantity, p.notes, e.id, e.first_name, e.last_name, e.national_id
+            foreach (var p in Db.Query(@"SELECT p.work_item_id, p.work_date, p.quantity, p.notes, p.solo, e.id, e.first_name, e.last_name, e.national_id
                     FROM piecework_entry p JOIN employee e ON e.id = p.employee_id WHERE p.work_date BETWEEN ? AND ?
                     ORDER BY p.work_date, e.last_name", start, end))
             {
                 Item w;
                 if (!items.TryGetValue(L(p["work_item_id"]), out w)) continue;
-                entries.Add(new Entry { W = w, D = (string)p["work_date"], Qty = p["quantity"] == null ? (double?)null : D(p["quantity"]), Notes = (string)p["notes"],
+                entries.Add(new Entry { W = w, D = (string)p["work_date"], Qty = p["quantity"] == null ? (double?)null : D(p["quantity"]), Notes = (string)p["notes"], Solo = Truthy(p["solo"]),
                     E = new Emp { Id = L(p["id"]), First = (string)p["first_name"], Last = (string)p["last_name"], Nid = (string)p["national_id"] } });
             }
             var rowKeys = new List<Tuple<string, long, string>>();
@@ -155,6 +160,7 @@ namespace PileCompile
                 r["m_" + x.W.Code] = (r.ContainsKey("m_" + x.W.Code) ? L(r["m_" + x.W.Code]) : 0) + (money ?? 0);
                 r["total"] = L(r["total"]) + (money ?? 0);
                 r["notes"] = r["notes"] ?? x.Notes;
+                if (x.Solo) r["solo"] = true;
                 Row kr;
                 if (!kol.TryGetValue(x.E.Id, out kr))
                 {

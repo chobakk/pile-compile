@@ -112,6 +112,42 @@ namespace PileCompile
             Write(path, title, rows, widths, "A4");
         }
 
+        /// <summary>A copy of a template workbook with some cells replaced, everything else (styles, merges, signatures, print setup) kept.
+        /// cells: sheet part (e.g. xl/worksheets/sheet1.xml) -> cell ref -> string / number / null (empty). Formulas recalculate when Excel opens it.</summary>
+        public static void Fill(Stream template, string path, Dictionary<string, Dictionary<string, object>> cells)
+        {
+            var tmp = path + ".tmp";
+            using (var fs = File.Create(tmp))
+            {
+                template.CopyTo(fs);
+                fs.Position = 0;
+                using (var z = new ZipArchive(fs, ZipArchiveMode.Update))
+                {
+                foreach (var sheet in cells)
+                {
+                    var xml = Part(z, sheet.Key);
+                    foreach (var c in sheet.Value)
+                    {
+                        var re = new System.Text.RegularExpressions.Regex("<c r=\"" + c.Key + "\"( s=\"\\d+\")?[^>]*?(/>|>.*?</c>)");
+                        var m = re.Match(xml);
+                        if (!m.Success) throw new InvalidOperationException("template has no cell " + c.Key);
+                        string head = "<c r=\"" + c.Key + "\"" + m.Groups[1].Value, v = c.Value == null ? head + "/>"
+                            : c.Value is string ? head + " t=\"inlineStr\"><is><t xml:space=\"preserve\">" + SecurityElement.Escape((string)c.Value) + "</t></is></c>"
+                            : head + "><v>" + Convert.ToDouble(c.Value).ToString("R", CultureInfo.InvariantCulture) + "</v></c>";
+                        xml = xml.Substring(0, m.Index) + v + xml.Substring(m.Index + m.Length);
+                    }
+                    xml = System.Text.RegularExpressions.Regex.Replace(xml, "(<f>[^<]*</f>)<v>[^<]*</v>", "$1");  // stale cached results out
+                    Replace(z, sheet.Key, xml);
+                }
+                Replace(z, "xl/workbook.xml", System.Text.RegularExpressions.Regex.Replace(Part(z, "xl/workbook.xml"), "<calcPr ", "<calcPr fullCalcOnLoad=\"1\" "));
+                }
+            }
+            if (File.Exists(path)) File.Delete(path);  // throws if Excel has it open: caller shows "file open?"
+            File.Move(tmp, path);
+        }
+        static string Part(ZipArchive z, string name) { using (var r = new StreamReader(z.GetEntry(name).Open(), Encoding.UTF8)) return r.ReadToEnd(); }
+        static void Replace(ZipArchive z, string name, string text) { z.GetEntry(name).Delete(); Put(z, name, text); }
+
         // ------------------------------------------------------------------ reader (import)
         /// <summary>All sheets: name -> rows of cell values (string / double / null), like openpyxl values_only (dates come back as the serial number).</summary>
         public static List<KeyValuePair<string, List<List<object>>>> Read(string path)

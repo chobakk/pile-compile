@@ -21,9 +21,9 @@ namespace PileCompile
             return rows.Select(e => {
                 Dictionary<string, object> x = null;
                 if (e["extra"] != null) try { x = (Dictionary<string, object>)Json.DeserializeObject((string)e["extra"]); } catch { }
-                object idNo = null; if (x != null) x.TryGetValue("ش ش", out idNo);
+                object idNo = null, bime = null; if (x != null) { x.TryGetValue("ش ش", out idNo); x.TryGetValue("per_bime", out bime); }
                 return new Row { { "employee_id", e["id"] }, { "name", (e["first_name"] + " " + e["last_name"]).Trim() }, { "id_no", T(idNo) ?? e["national_id"] },
-                    { "national_id", e["national_id"] }, { "father", e["father_name"] }, { "insurance_no", e["insurance_no"] }, { "job", e["job_title"] },
+                    { "national_id", e["national_id"] }, { "father", e["father_name"] }, { "insurance_no", T(e["insurance_no"]) ?? T(bime) }, { "job", e["job_title"] },
                     { "start", Jalali.FromIso(e["hire_date"]) }, { "end", Jalali.FromIso(e["termination_date"]) }, { "days", e["days"] } };
             }).ToList();
         }

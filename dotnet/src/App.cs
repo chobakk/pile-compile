@@ -283,6 +283,7 @@ namespace PileCompile
             var ps = web.CoreWebView2.Environment.CreatePrintSettings();
             ps.Orientation = land ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
             ps.ShouldPrintBackgrounds = true;
+            ps.PageWidth = 8.27; ps.PageHeight = 11.69;  // A4 (the default was US Letter)
             ps.ShouldPrintHeaderAndFooter = false;
             ps.MarginTop = ps.MarginBottom = ps.MarginLeft = ps.MarginRight = 0.3;
             bool ok = await web.CoreWebView2.PrintToPdfAsync(path, ps);

@@ -409,6 +409,45 @@ async function pieceDialog(empId, dateJ, done) {
   dlg.querySelector('[name=date]').addEventListener('change', reload); dlg.querySelector('[name=employee_id]').addEventListener('change', reload);
 }
 
+// «نفر روز و تولید کلی»: one A4 landscape sheet, same look as «آمار روزانه کلی» (blue header, zebra rows, shaded total column)
+function mandaysHtml(d) {
+  const B = 'border:1px solid #555;padding:5px 4px;text-align:center;vertical-align:middle;', head = '#2F5597';
+  const th = (v, x = '') => `<th style="${B}background:${head};color:#fff;font-weight:bold;${x}">${v}</th>`;
+  const v = x => x == null ? '' : num(x);
+  return `<div class="pg"><table dir="rtl" style="border-collapse:collapse;width:100%;font-size:10pt;color:#000">
+    <tr><td colspan="${d.months.length + 3}" style="border:none;padding:0 0 8px"><div style="display:flex;align-items:center;justify-content:space-between">
+      <img src="logo.jpg" style="height:50px"><div style="font-size:18pt;font-weight:bold">نفر روز و تولید کلی</div><div style="font-size:9pt;text-align:left">${esc(fa(BOOT.todayJ))}</div></div></td></tr>
+    <tr>${th('ردیف', 'width:4%')}${th('شرح', 'width:24%')}${d.months.map(m => th(esc(m))).join('')}${th('جمع کل', 'width:9%')}</tr>
+    ${d.rows.map((r, i) => { const sec = r.n == null, z = sec ? '#D9E1F2' : i % 2 ? '#F7F7F7' : '#fff', b = sec ? 'font-weight:bold;' : '';
+      return `<tr><td style="${B}background:${z};${b}">${fa(r.n ?? '')}</td><td style="${B}background:${z};${b}text-align:right;padding-right:8px;white-space:nowrap">${esc(r.title)}</td>${d.months.map((m, j) => `<td style="${B}background:${z};${b}">${v(r['m' + j])}</td>`).join('')}<td style="${B}background:${sec ? '#B4C6E7' : '#D9E1F2'};font-weight:bold">${v(r.total)}</td></tr>`; }).join('')}
+  </table></div>`;
+}
+
+// «آمار روزانه کلی»: the month grid on 2 A4 landscape sheets (people split in half), coloured marks, Fridays shaded
+function attendanceHtml(title, d, total) {
+  const B = 'border:1px solid #555;padding:4px 2px;text-align:center;vertical-align:middle;';
+  const head = '#2F5597', fri = '#E3E3E3', COL = { present: ['#E2EFDA', '#1E6B1E'], absent: ['#F8D7DA', '#B00020'], leave: ['#FFF2CC', '#8A6100'], mission: ['#DDEBF7', '#1F4E79'] };
+  const half = Math.ceil(d.rows.length / 2), parts = [d.rows.slice(0, half), d.rows.slice(half)].filter(p => p.length);
+  const perDay = x => d.rows.filter(r => r.marks[x.iso] === 'present').length;
+  const all = d.rows.reduce((s, r) => s + total(r), 0);
+  const th = (v, extra = '') => `<th style="${B}background:${head};color:#fff;font-weight:bold;${extra}">${v}</th>`;
+  let n = 0;
+  return parts.map((rows, pi) => `<div class="pg"><table dir="rtl" style="border-collapse:collapse;width:100%;font-size:9pt;color:#000">
+    <tr><td colspan="${d.days.length + 4}" style="${B}background:#fff;border:none;padding:0 0 6px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <img src="logo.jpg" style="height:46px">
+        <div style="font-size:16pt;font-weight:bold">${esc(title)}</div>
+        <div style="font-size:9pt;text-align:left">صفحه ${fa(pi + 1)} از ${fa(parts.length)}<br>${fa(d.rows.length)} نفر · ${fa(all)} نفر-روز</div></div></td></tr>
+    <tr>${th('ردیف', 'width:3%')}${th('نام و نام خانوادگی', 'width:15%')}${th('کد ملی', 'width:8%')}${d.days.map((x, i) => th(`${fa(i + 1)}<br><span style="font-weight:normal;font-size:7pt">${WD[x.wd][0]}</span>`, x.wd === 6 ? 'background:#7F7F7F' : '')).join('')}${th('جمع', 'width:3.5%')}</tr>
+    ${rows.map((r, i) => { n++; const z = i % 2 ? '#F7F7F7' : '#fff';
+      return `<tr><td style="${B}background:${z}">${fa(n)}</td><td style="${B}background:${z};text-align:right;padding-right:6px;white-space:nowrap">${esc(r.name)}</td><td style="${B}background:${z}">${fa(r.national_id)}</td>${d.days.map(x => {
+        const s = r.marks[x.iso], c = COL[s]; return `<td style="${B}background:${c ? c[0] : x.wd === 6 ? fri : z};color:${c ? c[1] : '#000'};font-weight:bold">${s ? MARK[s] : ''}</td>`; }).join('')}<td style="${B}background:#D9E1F2;font-weight:bold">${fa(total(r))}</td></tr>`; }).join('')}
+    ${pi === parts.length - 1 ? `<tr><td colspan="3" style="${B}background:#D9E1F2;font-weight:bold">جمع حاضرین روز</td>${d.days.map(x => `<td style="${B}background:#D9E1F2;font-weight:bold">${fa(perDay(x))}</td>`).join('')}<td style="${B}background:${head};color:#fff;font-weight:bold">${fa(all)}</td></tr>` : ''}
+    <tr><td colspan="${d.days.length + 4}" style="border:none;padding-top:6px;font-size:8pt;text-align:right">
+      ${Object.entries(COL).map(([k, c]) => `<span style="display:inline-block;margin-left:14px"><b style="background:${c[0]};color:${c[1]};border:1px solid #555;padding:0 6px">${MARK[k]}</b> ${{ present: 'حاضر', absent: 'غایب', leave: 'مرخصی', mission: 'مأموریت' }[k]}</span>`).join('')}
+      <span style="display:inline-block"><b style="background:${fri};border:1px solid #555;padding:0 8px">&nbsp;</b> جمعه</span></td></tr></table></div>`).join('');
+}
+
 // «آمار روزانه پیمانکاری»: page 1 محمودیان, page 2 the other contractors; ردیف continues across pages
 function dailyFormHtml(d) {
   const day = d.date, has = r => r.marks[day] === 'present' && (!d.opt_in.includes(r.contractor_id) || r.lunch.includes(day));
@@ -419,9 +458,10 @@ function dailyFormHtml(d) {
   const green = 'style="border:1px solid #000;padding:7px;text-align:center;vertical-align:middle;font-weight:bold;background:#A9D08E"';
   const cols = [['ردیف', 4], ['نام و نام خانوادگی', 20], ['شماره ملی', 13], ['سمت', 11], ['از ساعت', 6], ['الی ساعت', 6], ['تعداد حضور', 7], ['تعداد ناهار', 8], ['توضیحات', 25]];
   const NOTE = { absent: 'غایب', leave: 'مرخصی', mission: 'مأموریت' };
+  // header counts are for the whole day, both pages (the Excel form: H2 =SUM(H4:H70), J2 =SUM(I4:J70))
+  const present = here.filter(r => r.marks[day] === 'present').length, lunches = here.filter(has).length;
   let n = 0;
   return pages.map(page => {
-    const present = page.filter(r => r.marks[day] === 'present').length, lunches = page.filter(has).length;
     const body = page.map(r => { n++; const cells = [fa(n), esc(r.name), fa(r.national_id), esc(r.job), '', '', r.marks[day] === 'present' ? fa(1) : '', has(r) ? fa(1) : '', NOTE[r.marks[day]] || ''];
       return `<tr>${cells.map((v, i) => `<td ${td} width="${cols[i][1]}%">${v}</td>`).join('')}</tr>`; }).join('');
     return `<div class="pg"><table dir="rtl" style="border-collapse:collapse;font-size:9pt;width:100%;color:#000;font-family:Vazirmatn">
@@ -445,9 +485,8 @@ function dayHtml(r, x) {
   const work = r.work.map((w, i) => [[fa(i + 1), {}], [esc(w.label), { align: 'right' }], [n(w.before), {}], [n(w.today), { bold: 1, bg: todayBg }], [n(w.total), { bold: 1 }], [w.unit, {}]]);
   const st = (t, v) => `<td style="width:20%"><span style="color:#555">${t}</span><br><span style="font-size:20pt;font-weight:bold">${n(v)}</span></td>`;
   const logo = s => x['logo_' + s] ? `<td style="width:9%;background:#fff"><img src="${x['logo_' + s]}" style="height:64px"></td>` : '';
-  const closed = r.worked ? '' : '<br><span style="font-size:10pt;color:#444">بدون بتن ریزی – در برنامه حساب نشد</span>';
   return `<div style="font-family:Vazirmatn;font-size:8pt;color:#000" dir="rtl">
-    <table><tr>${logo('right')}${cell('گزارش روزانه گروه اجرایی  ساخت شمع ( کاروان)' + closed, { bg: grey, bold: 1, size: '17pt' })}${cell('تاریخ: <b>' + fa(r.dayJ) + '</b>', { bg: grey, size: '14pt' })}${logo('left')}</tr></table><br>
+    <table><tr>${logo('right')}${cell('گزارش روزانه گروه اجرایی  ساخت شمع ( کاروان)', { bg: grey, bold: 1, size: '17pt' })}${cell('تاریخ: <b>' + fa(r.dayJ) + '</b>', { bg: grey, size: '14pt' })}${logo('left')}</tr></table><br>
     <table style="border:0"><tr><td style="width:47%;vertical-align:top;border:0;padding:0 0 0 4px">${block('کار های اجرایی', ['ردیف', 'شرح', 'تا دیروز', 'امروز', 'مجموع', 'واحد'], work)}</td>
       <td style="width:22%;vertical-align:top;border:0;padding:0 4px">${block('نیروی انسانی', ['شرح نفرات', 'تعداد کلی', 'حضور'], staff)}</td>
       <td style="width:31%;vertical-align:top;border:0;padding:0 4px 0 0">${block('ماشین آلات', ['نام دستگاه', 'فعال', 'آماده به کار', 'واحد'], mach)}</td></tr></table><br>
@@ -709,22 +748,34 @@ function gpDocPage(pg, t, table_) {
   load();
 }
 
-// the printed form: same layout as the old Excel «خروج موقت کالا» sheet (10 item rows, two opinions, six signatures)
+// the printed form: the Excel «خروج موقت کالا» sheet cell for cell (13 columns A–M right to left, same widths, row heights, merges and borders)
 async function exitPdf(id) {
   const f = await api('exit_get', { id });
-  const td = 'border:1px solid #000;padding:5px 4px;text-align:center', rows = [...f.items];
-  while (rows.length < 10) rows.push({});
-  const sign = ['مدیرکارگاه پیمانکار', 'مدیر ناحیه کنسرسیوم', 'مدیر انتظامات بنیاد تعاون ناجا', 'نماینده پیمانکار', 'مسؤل کنترل کالا', 'نماینده کنسرسیوم :<br>مدیر ساختمان و نصب/مدیر سایت'];
-  await printPdf(`خروج موقت ${f.date} ${f.items.map(i => i.description).filter(Boolean).slice(0, 2).join(' و ')}`.replace(/\//g, '-'), false, `<div class="pg" style="font-size:11pt">
-    <table style="width:100%;border:none"><tr><td style="width:30%"></td><td style="text-align:center;font-size:16pt;font-weight:bold">خروج موقت کالا</td><td style="width:30%;text-align:left">تاریخ : ${esc(fa(f.date))}</td></tr></table>
-    <p style="margin:18px 0 6px;line-height:2.2">احتراماً اقلام مشروحه ذیل توسط آقای <b>${esc(f.person)}</b> نماینده شرکت/پیمانکاری <b>${esc(f.company || '')}</b> به طور موقت ازگیت <b>${esc(fa(f.gate || ''))}</b> ${esc(f.purpose || '')}
-      خارج و پس از تعمیر به این شرکت عودت خواهد شد.</p>
-    <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr>${['ردیف', 'شرح کالا', 'شماره سریال / اموال', 'تعداد', 'واحد', 'علت خروج', 'تاریخ خروج', 'تاریخ عودت'].map(h => `<th style="${td};background:#eee">${h}</th>`).join('')}</tr>
-      ${rows.map((r, i) => `<tr><td style="${td}">${fa(i + 1)}</td><td style="${td}">${esc(r.description || '')}</td><td style="${td}">${esc(fa(r.serial || ''))}</td><td style="${td}">${r.quantity != null ? fa(r.quantity) : ''}</td>
-        <td style="${td}">${esc(r.unit || '')}</td><td style="${td}">${esc(r.reason || '')}</td><td style="${td}">${esc(fa(r.out_date || ''))}</td><td style="${td}">${esc(fa(r.back_date || ''))}</td></tr>`).join('')}</table>
-    <table style="width:100%;margin-top:14px;border-collapse:collapse"><tr><td style="${td};text-align:right;height:70px;vertical-align:top;width:50%">نظریه نماینده ی حراست ملی مهندسی :</td>
-      <td style="${td};text-align:right;vertical-align:top">نظریه مدیر انتظامات کنسرسیوم :</td></tr></table>
-    <table style="width:100%;margin-top:14px;border-collapse:collapse"><tr>${sign.map(x => `<td style="${td};height:80px;vertical-align:top;font-size:9pt">${x}</td>`).join('')}</tr></table></div>`);
+  const W = [9, 8.4, 13.8, 9, 8.4, 11.2, 9, 10, 9, 8.4, 10.9, 13.2, 14.5], H = r => ({ 1: 14, 2: 14, 3: 14, 4: 37, 5: 21, 6: 34, 7: 34, 8: 20, 9: 30, 20: 23, 21: 32, 22: 43 })[r] || (r >= 10 && r <= 19 ? 44 : 20);
+  const K = '2px solid #000', T = '1px solid #000';
+  const c = (v, span, o = {}) => `<td colspan="${span}"${o.rows ? ` rowspan="${o.rows}"` : ''} style="border:${o.b || T};text-align:${o.al || 'center'};vertical-align:${o.va || 'middle'};font-size:${o.sz || 12}pt;${o.bold ? 'font-weight:bold;' : ''}padding:2px 4px">${v}</td>`;
+  const tr = (r, cells) => `<tr style="height:${H(r)}pt">${cells}</tr>`;
+  const items = [...f.items]; while (items.length < 10) items.push({});
+  const sign = ['مدیرکارگاه پیمانکار', 'مدیر اجرایی کنسرسیوم', 'مدیر انتظامات بنیاد تعاون ناجا', 'نماینده پیمانکار', 'مسؤل کنترل کالا', 'نماینده کنسرسیوم :<br>مدیر ساختمان و نصب/مدیر سایت'];
+  const free = 'border:none';
+  const html = `<div class="pg"><table dir="rtl" style="border-collapse:collapse;width:100%;table-layout:fixed;color:#000;border:${K}">
+    <colgroup>${W.map(w => `<col style="width:${(w / 135.2 * 100).toFixed(2)}%">`).join('')}</colgroup>
+    ${tr(1, c('<img src="logo.jpg" style="max-height:70pt;max-width:95%">', 4, { rows: 4, b: K }) + c('خروج موقت کالا', 5, { rows: 4, b: K, sz: 20 }) + c('تاریخ :', 2, { rows: 4, b: K, sz: 16 }) + c(esc(fa(f.date)), 2, { rows: 4, b: K, sz: 16 }))}
+    ${tr(2, '')}${tr(3, '')}${tr(4, '')}
+    ${tr(5, `<td colspan="13" style="${free}"></td>`)}
+    ${tr(6, c('احتراماً اقلام مشروحه ذیل توسط آقای', 3, { al: 'right', b: 'none' }) + c(`<b>${esc(f.person)}</b>`, 2, { b: 'none' }) + c('نماینده شرکت/پیمانکاری', 2, { b: 'none' })
+      + c(`<b>${esc(f.company || '')}</b>`, 1, { b: 'none' }) + c('به طور موقت ازگیت', 2, { b: 'none' }) + c(`<b>${esc(fa(f.gate || ''))}</b>`, 1, { b: 'none' }) + c(esc(f.purpose || ''), 2, { al: 'right', b: 'none' }))}
+    ${tr(7, c('خارج و پس از تعمیر به این شرکت عودت خواهد شد.', 13, { al: 'right', b: 'none' }))}
+    ${tr(8, `<td colspan="13" style="${free}"></td>`)}
+    ${tr(9, [['ردیف', 1], ['شرح کالا', 4], ['شماره سریال / اموال', 2], ['تعداد', 1], ['واحد', 1], ['علت خروج', 2], ['تاریخ خروج', 1], ['تاریخ عودت', 1]].map(([h, n]) => c(h, n, { b: K, sz: 14 })).join(''))}
+    ${items.map((r, i) => tr(10 + i, c(fa(i + 1), 1, { sz: 11 }) + c(esc(r.description || ''), 4, { sz: 14 }) + c(esc(fa(r.serial || '')), 2, { sz: 14 }) + c(r.quantity != null ? fa(r.quantity) : '', 1, { sz: 14 })
+      + c(esc(r.unit || ''), 1, { sz: 14 }) + c(esc(r.reason || ''), 2, { sz: 14 }) + c(esc(fa(r.out_date || '')), 1, { sz: 12 }) + c(esc(fa(r.back_date || '')), 1, { sz: 12 }))).join('')}
+    ${tr(20, c('نظریه نماینده ی حراست ملی مهندسی :', 7, { rows: 3, b: K, al: 'right', va: 'top', sz: 14 }) + c('نظریه مدیر انتظامات کنسرسیوم :', 6, { rows: 3, b: K, al: 'right', va: 'top', sz: 14 }))}
+    ${tr(21, '')}${tr(22, '')}
+    ${tr(23, sign.map((x, i) => c(x, i === 5 ? 3 : 2, { rows: 3, b: K, bold: 1 })).join(''))}${tr(24, '')}${tr(25, '')}
+    ${tr(26, sign.map((x, i) => c('', i === 5 ? 3 : 2, { rows: 7, b: K })).join(''))}${[27, 28, 29, 30, 31, 32].map(r => tr(r, '')).join('')}
+  </table></div>`;
+  await printPdf(`خروج موقت ${f.date} ${f.items.map(i => i.description).filter(Boolean).slice(0, 2).join(' و ')}`.replace(/\//g, '-'), false, html);
 }
 
 // PriceDialog: a price for a period, past or future
@@ -1238,8 +1289,7 @@ ${names}
       const bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(prn, pdf);
       const c = card(); c.append(tb); pg.append(bar, c);
       tb.set(d.rows);
-      pdf.onclick = () => printPdf('نفر روز و تولید کلی', true, `<div class="pg"><h3>نفر روز و تولید کلی</h3><table style="font-size:9pt"><tr><th>ردیف</th><th>شرح</th>${d.months.map(m => `<th>${esc(m)}</th>`).join('')}<th>جمع کل</th></tr>
-        ${d.rows.map(r => `<tr><td>${fa(r.n ?? '')}</td><td style="text-align:right;white-space:nowrap">${esc(r.title)}</td>${d.months.map((m, j) => `<td>${r['m' + j] == null ? '' : num(r['m' + j])}</td>`).join('')}<td>${r.total == null ? '' : num(r.total)}</td></tr>`).join('')}</table></div>`);
+      pdf.onclick = () => printPdf('نفر روز و تولید کلی', true, mandaysHtml(d));
       prn.onclick = () => toPrinter(pdf);
     } },
   insurance: {
@@ -1909,8 +1959,7 @@ ${names}
       const load = async () => { const x = await api('attendance', { month: mp.value(), contractor_id: cs.value || null }); if (live(t)) { d = x; draw(); } };
       cs.onchange = load;
       xl.onclick = async () => { if (await api('attendance_xlsx', { month: mp.value(), contractor_id: cs.value || null, title: title() })) toast('فایل اکسل ذخیره شد ✓'); };
-      pdf.onclick = () => printPdf(title(), true, `<div class="pg"><h3>${esc(title())}</h3><table style="font-size:8pt"><tr><th>ردیف</th><th>نام</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}</th>`).join('')}<th>جمع</th></tr>
-        ${d.rows.map((r, i) => `<tr><td>${fa(i + 1)}</td><td style="text-align:right;white-space:nowrap">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map(x => `<td>${r.marks[x.iso] ? MARK[r.marks[x.iso]] : ''}</td>`).join('')}<td>${fa(total(r))}</td></tr>`).join('')}</table></div>`);
+      pdf.onclick = () => printPdf(title(), true, attendanceHtml(title(), d, total));
       load();
     } },
   dailyform: {

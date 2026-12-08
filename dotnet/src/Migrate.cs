@@ -265,10 +265,33 @@ namespace PileCompile
 	CONSTRAINT pk_gp_request PRIMARY KEY (id)
 )");
                     break;
+                case "0011":  // 1.5.0 (C# only): نامه‌ها (letters; files ride in receipt, owner 'letter') + فرم ورود کالا
+                    db.Exec(@"CREATE TABLE letter (
+	id INTEGER NOT NULL, number INTEGER, year INTEGER, letter_date DATE, attachment BOOLEAN DEFAULT 0 NOT NULL,
+	recipient_title VARCHAR(300), recipient_name VARCHAR(200), subject VARCHAR(400), greeting VARCHAR(100), body TEXT,
+	closing VARCHAR(50), signer VARCHAR(20), signature TEXT, source VARCHAR(200) NOT NULL, notes TEXT,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_letter PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_letter_number ON letter (year, number)");
+                    db.Exec(@"CREATE TABLE entry_form (
+	id INTEGER NOT NULL, number INTEGER, code VARCHAR(50), form_date DATE NOT NULL, notes TEXT, source VARCHAR(200) NOT NULL,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_entry_form PRIMARY KEY (id)
+)");
+                    db.Exec(@"CREATE TABLE entry_item (
+	id INTEGER NOT NULL, form_id INTEGER NOT NULL, row_no INTEGER NOT NULL, description VARCHAR(300), quantity FLOAT, unit VARCHAR(30),
+	registry VARCHAR(100), serial VARCHAR(100), notes TEXT,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_entry_item PRIMARY KEY (id),
+	CONSTRAINT fk_entry_item_form FOREIGN KEY(form_id) REFERENCES entry_form (id)
+)");
+                    db.Exec("CREATE INDEX ix_entry_item_form ON entry_item (form_id)");
+                    break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

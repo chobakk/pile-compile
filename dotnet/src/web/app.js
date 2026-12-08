@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2 };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -783,6 +783,89 @@ async function receiptsDialog(owner, id, title, onDone) {
   load();
 }
 
+// LetterForm (نامه): header (number goes up by itself, date, پیوست) + recipient, subject, greeting, body, closing, one of the two signers → Word in letter 99's layout
+const SIGNERS = [['احمدرضا کاروان', 'karvan'], ['سرپرست کارگاه شمع سازی – عنایت اله محمودیان مهر', 'mahmoudian']];
+async function letterForm(id, onDone) {
+  const [f, all] = await Promise.all([api('letter_get', { id }), api('letter_list', {})]);
+  const opts = k => [...new Set(all.map(r => r[k]).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('');
+  const bg = $(`<div class="modal"><div class="dlg big"><div class="bar"><h3 class="grow">${id ? 'ویرایش نامه' : 'نامه جدید'}</h3>
+    <button class="cancel">انصراف</button>${id ? `<button class="files">${icon('paperclip')} فایل‌ها و اسکن</button>` : ''}<button class="word">${icon('microsoft-word')} ذخیره و ورد (چاپ)</button><button class="primary ok">${icon('content-save')} ذخیره</button></div>
+    <div class="exhead">
+      <label>شماره <input name="number" value="${esc(fa(f.number ?? ''))}" size="5" title="خالی = شماره بعدی"></label>
+      <label>تاریخ <input name="date" value="${esc(fa(f.date))}" data-date size="11"></label>
+      <label>پیوست <select name="attachment">${select([['ندارد', ''], ['دارد', '1']])}</select></label>
+      <label>امضا <select name="signer">${select(SIGNERS)}</select></label>
+      <label class="wide">عنوان گیرنده <input name="recipient_title" value="${esc(f.recipient_title || '')}" list="lt-t"><datalist id="lt-t">${opts('recipient_title')}</datalist></label>
+      <label class="wide">نام گیرنده <input name="recipient_name" value="${esc(f.recipient_name || '')}" list="lt-n"><datalist id="lt-n">${opts('recipient_name')}</datalist></label>
+      <label class="wide">موضوع <input name="subject" value="${esc(f.subject || '')}"></label>
+      <label>احوال‌پرسی <input name="greeting" value="${esc(f.greeting || '')}" list="lt-g"><datalist id="lt-g"><option value="باسلام و احترام :"><option value="باسلام:"></datalist></label>
+      <label>پایان <input name="closing" value="${esc(f.closing || 'با سپاس')}" list="lt-c" size="10"><datalist id="lt-c"><option value="با سپاس"><option value="با احترام"></datalist></label>
+      <label class="wide">متن نامه (هر خط = یک بند)<textarea name="body" rows="12" style="width:100%;font:inherit;line-height:1.9">${esc(f.body || '')}</textarea></label>
+      <label class="wide">یادداشت (چاپ نمی‌شود) <input name="notes" value="${esc(f.notes || '')}"></label>
+    </div></div></div>`);
+  const box = bg.firstChild, head = n => box.querySelector(`[name="${n}"]`);
+  head('attachment').value = f.attachment ? '1' : ''; head('signer').value = f.signer || 'karvan';
+  const close = () => bg.remove();
+  const save = async () => {
+    const v = Object.fromEntries(['number', 'date', 'attachment', 'signer', 'recipient_title', 'recipient_name', 'subject', 'greeting', 'closing', 'body', 'notes']
+      .map(n => [n, n === 'body' ? head(n).value : en(head(n).value).trim()]));
+    v.number = en(v.number);
+    const nid = await api('letter_save', { ...v, id });
+    toast('ذخیره شد ✓'); onDone && onDone(); return nid;
+  };
+  box.querySelector('.cancel').onclick = close;
+  box.querySelector('.ok').onclick = async () => { try { await save(); close(); } catch { } };
+  box.querySelector('.word').onclick = async () => { try { const nid = await save(); close(); await api('letter_docx', { id: nid }); } catch { } };
+  if (id) box.querySelector('.files').onclick = () => receiptsDialog('letter', id, `نامه ${fa(f.no || '')}`, onDone);
+  bg.addEventListener('keydown', e => e.key === 'Escape' && close());
+  document.body.append(bg);
+  head(id ? 'subject' : 'recipient_title').focus();
+}
+
+// InbForm (ورود کالا به سایت): J1 number «PM/1405/n» (goes up by itself), J2 date, item rows; printed on form 20.xlsx, one A4
+async function inbForm(id, onDone) {
+  const f = await api('inb_get', { id });
+  const items = f.items.map(i => ({ ...i }));
+  const bg = $(`<div class="modal"><div class="dlg big"><div class="bar"><h3 class="grow">${id ? 'ویرایش' : 'فرم جدید'} ورود کالا به سایت</h3>
+    <button class="cancel">انصراف</button><button class="xls">${icon('microsoft-excel')} ذخیره و اکسل (چاپ)</button><button class="primary ok">${icon('content-save')} ذخیره</button></div>
+    <div class="exhead">
+      <label>شماره <input name="number" value="${esc(fa(f.number ?? ''))}" size="5"></label>
+      <label>کد فرم (J1) <input name="code" value="${esc(f.code || '')}" size="14" dir="ltr"></label>
+      <label>تاریخ (J2) <input name="date" value="${esc(fa(f.date))}" data-date size="11"></label>
+      <label class="wide">یادداشت (چاپ نمی‌شود) <input name="notes" value="${esc(f.notes || '')}"></label>
+    </div></div></div>`);
+  const box = bg.firstChild, head = n => box.querySelector(`[name="${n}"]`);
+  // number typed → code follows (PM/<year of date>/nn)
+  head('number').addEventListener('change', () => { const n = +en(head('number').value); if (n) head('code').value = `PM/${en(head('date').value).slice(0, 4)}/${String(n).padStart(2, '0')}`; });
+  const cols = [{ key: 'description', title: 'شرح اقلام', edit: 1 }, { key: 'quantity', title: 'تعداد/مقدار', kind: 'num', edit: 1 }, { key: 'unit', title: 'واحد', edit: 1 },
+    { key: 'registry', title: 'شماره اموال', edit: 1 }, { key: 'serial', title: 'شماره سریال', edit: 1 }, { key: 'notes', title: 'توضیحات', edit: 1 }];
+  const tb = table(cols, { search: false, title: 'ورود کالا', empty: ['clipboard-text-off', 'ردیفی نیست', 'تا ۲۴ ردیف'],
+    onEdit: async (r, k, v) => ({ [k]: v }),
+    add: { fields: { description: { type: 'text' }, quantity: { type: 'num' }, unit: { type: 'text', keep: 1, list: () => ['تن', 'کیلوگرم', 'عدد', 'شاخه', 'دستگاه', 'متر', 'حلقه'] },
+        registry: { type: 'text' }, serial: { type: 'text' }, notes: { type: 'text' } },
+      save: async v => {
+        if (!v.description) { toast('شرح کالا را بنویسید'); throw 0; }
+        if (items.length >= 24) { toast('فرم ۲۴ ردیف دارد'); throw 0; }
+        items.push({ ...v }); tb.set(items);
+      } } });
+  tb.set(items);
+  box.append(tb);
+  const close = () => bg.remove();
+  const save = async () => {
+    const pending = box.querySelector('tr.addrow [data-add="description"]');
+    if (pending && pending.value.trim()) { toast('ردیف آخر را با Enter یا + ثبت کنید'); pending.focus(); throw 0; }
+    const v = Object.fromEntries(['number', 'code', 'date', 'notes'].map(n => [n, en(head(n).value).trim()]));
+    const nid = await api('inb_save', { ...v, id, items });
+    toast('ذخیره شد ✓'); onDone && onDone(); return nid;
+  };
+  box.querySelector('.cancel').onclick = close;
+  box.querySelector('.ok').onclick = async () => { try { await save(); close(); } catch { } };
+  box.querySelector('.xls').onclick = async () => { try { const nid = await save(); close(); await api('inb_xlsx', { id: nid }); } catch { } };
+  bg.addEventListener('keydown', e => e.key === 'Escape' && !e.target.closest('input.cell') && close());
+  document.body.append(bg);
+  (id ? box.querySelector('tr.addrow [data-add]') : head('date')).focus();
+}
+
 const PAGES = {
   dashboard: {
     title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
@@ -1039,6 +1122,62 @@ const PAGES = {
       imp.onclick = async () => {
         const x = await api('exit_import', {}); if (!x) return;
         toast(fa(`${x.added.length} فرم وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
+        load();
+      };
+      load();
+    } },
+  letters: {
+    title: 'نامه‌ها', sub: 'هر نامه در دیتابیس می‌ماند؛ شماره خودکار بالا می‌رود · خروجی ورد با قالب نامه ۹۹ (همان فونت و سربرگ) · فایل اصلی و اسکن امضاشده در «فایل‌ها» · دوبار کلیک = ویرایش',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`);
+      const imp = $(`<button>${icon('database-import')} ورود نامه‌ها و اسکن‌ها</button>`), files = $(`<button>${icon('paperclip')} فایل‌ها و اسکن</button>`),
+        word = $(`<button>${icon('microsoft-word')} ورد (چاپ)</button>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} نامه جدید</button>`);
+      bar.append(imp, files, word, edit, add);
+      const k = { all: stat('نامه‌ها', 'نامه'), att: stat('با پیوست', 'نامه'), scan: stat('با فایل', 'نامه') };
+      const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
+      const tb = table([{ key: 'no', title: 'شماره' }, { key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'recipient_name', title: 'گیرنده' }, { key: 'subject', title: 'موضوع' },
+        { key: 'attach', title: 'پیوست' }, { key: 'sign', title: 'امضا' }, { key: 'files', title: 'فایل', kind: 'num' }, { key: 'recipient_title', title: 'عنوان گیرنده' }, { key: 'notes', title: 'یادداشت' }],
+        { title: 'نامه‌ها', empty: ['email', 'نامه‌ای نیست', '«نامه جدید» بزنید یا نامه‌های قدیمی (docx و اسکن pdf) را وارد کنید'],
+          onOpen: r => letterForm(r.id, load), plus: () => letterForm(null, load) });
+      const c = card(); c.append(tb); pg.append(bar, ks, c);
+      async function load() {
+        const rows = await api('letter_list', {});
+        if (!live(t)) return;
+        tb.set(rows);
+        k.all.set(rows.length); k.att.set(rows.filter(r => r.attach === 'دارد').length); k.scan.set(rows.filter(r => r.files > 0).length);
+      }
+      const pick = () => { const r = tb.current(); if (!r) toast('یک نامه را انتخاب کنید'); return r; };
+      add.onclick = () => letterForm(null, load);
+      edit.onclick = () => { const r = pick(); r && letterForm(r.id, load); };
+      word.onclick = () => { const r = pick(); r && api('letter_docx', { id: r.id }); };
+      files.onclick = () => { const r = pick(); r && receiptsDialog('letter', r.id, `نامه ${fa(r.no || '')} – ${r.subject || ''}`, load); };
+      imp.onclick = async () => {
+        const x = await api('letter_import', {}); if (!x) return;
+        toast(fa(`${x.added.length} نامه و ${x.scans.length} اسکن وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 8000);
+        load();
+      };
+      load();
+    } },
+  inbound: {
+    title: 'ورود کالا به سایت', sub: 'فرم ورود ماشین آلات، اموال و کالای مصرفی؛ شماره (J1) خودکار بالا می‌رود · چاپ روی همان فرم اکسل در یک صفحه A4 · دوبار کلیک = ویرایش',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`);
+      const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), xls = $(`<button>${icon('microsoft-excel')} اکسل (چاپ)</button>`),
+        edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} فرم جدید</button>`);
+      bar.append(imp, xls, edit, add);
+      const tb = table([{ key: 'code', title: 'شماره فرم' }, { key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'items', title: 'اقلام' }, { key: 'serials', title: 'اموال / سریال' },
+        { key: 'count', title: 'ردیف', kind: 'num' }, { key: 'notes', title: 'یادداشت' }],
+        { title: 'ورود کالا', empty: ['truck', 'فرمی نیست', '«فرم جدید» بزنید یا فرم‌های قدیمی را از اکسل وارد کنید'],
+          onOpen: r => inbForm(r.id, load), plus: () => inbForm(null, load) });
+      const c = card(); c.append(tb); pg.append(bar, c);
+      async function load() { const rows = await api('inb_list', {}); if (live(t)) tb.set(rows); }
+      const pick = () => { const r = tb.current(); if (!r) toast('یک فرم را انتخاب کنید'); return r; };
+      add.onclick = () => inbForm(null, load);
+      edit.onclick = () => { const r = pick(); r && inbForm(r.id, load); };
+      xls.onclick = () => { const r = pick(); r && api('inb_xlsx', { id: r.id }); };
+      imp.onclick = async () => {
+        const x = await api('inb_import', {}); if (!x) return;
+        toast(fa(`${x.added.length} فرم وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
         load();
       };
       load();
@@ -1809,7 +1948,7 @@ const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant',
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
-  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
+  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 
 function open(id, a) {

@@ -24,7 +24,7 @@ namespace PileCompile
     {
         const long Block = 1000000000000L;
         static readonly HashSet<string> LocalOnly = new HashSet<string> { "alembic_version", "backup_history", "sync_log", "sync_state", "sync_seen", "sync_ver", "sync_alias" };
-        static readonly HashSet<string> ReceiptOwners = new HashSet<string> { "expense", "income", "advance", "payment" };
+        static readonly HashSet<string> ReceiptOwners = new HashSet<string> { "expense", "income", "advance", "payment", "letter" };
         static Db Db { get { return Api.Db; } }
         static string KeyFile { get { return Path.Combine(App.Work, "sync.key"); } }
 

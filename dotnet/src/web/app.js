@@ -348,6 +348,12 @@ const toPrinter = btn => { PRINT_NEXT = true; btn.onclick(); };
 async function printPdf(name, landscape, html, openAfter) {
   const p = document.getElementById('print');
   p.innerHTML = `<style>@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 8mm; }</style>` + html;
+  // one sheet per .pg: lay the print out off-screen at the printed width, then shrink any page taller than a sheet
+  // (8mm @page margin + 0.3in PDF margin each side; 0.97 leaves room for rounding)
+  const mm = 96 / 25.4, W = ((landscape ? 297 : 210) - 16 - 15.3) * mm, H = ((landscape ? 210 : 297) - 16 - 15.3) * mm;
+  p.style.cssText = `display:block;position:absolute;left:-30000px;top:0;width:${W}px`;
+  p.querySelectorAll('.pg').forEach(g => { const h = g.scrollHeight, w = g.scrollWidth, z = Math.min(H / h, W / w) * .97; if (z < 1) g.style.zoom = z.toFixed(3); });
+  p.style.cssText = '';
   if (PRINT_NEXT) { PRINT_NEXT = false; addEventListener('afterprint', () => p.innerHTML = '', { once: true }); window.print(); return null; }
   try { const path = await api('print_pdf', { name, landscape: !!landscape, open: !!openAfter }); if (path && !openAfter) toast('فایل PDF ذخیره شد ✓'); return path; }
   finally { p.innerHTML = ''; }

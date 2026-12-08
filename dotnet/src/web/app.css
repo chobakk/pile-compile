@@ -115,6 +115,7 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
   html, body { display: block; height: auto; overflow: visible; background: #fff; }  /* the screen layout (flex, overflow hidden) clipped wide forms */
   #print { width: 100%; }
   #print { display: block; color: #000; background: #fff; font-family: Vazirmatn; }
+  html, body { background: #fff !important; color: #000 !important; color-scheme: light; }  /* never the theme's colours on paper */
   #print .pg + .pg { break-before: page; }
 }
 #print table, .paper table { border-collapse: collapse; width: 100%; }
@@ -240,3 +241,6 @@ html.darkui { color-scheme: dark; }
 .ptab td, .ptab th { border: 1px solid var(--border); }
 /* dashboard shortcuts: up to two rows of buttons beside the date */
 .hero .quick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; flex: 2; min-width: 0; }
+/* printed tables ignore the on-screen table look (theme header colour, sticky header, striped rows); inline colours still apply */
+#print th, #print td, .paper th, .paper td { background: transparent; color: #000; position: static; white-space: normal; max-width: none; overflow: visible; }
+#print .pg { overflow: hidden; }

@@ -255,7 +255,7 @@ namespace PileCompile
                 {
                     WindowState = FormWindowState.Normal; Size = new Size(1440, 900);
                     var pre = Environment.GetEnvironmentVariable("PILECOMPILE_SHOT_JS");  // test-only setup, e.g. load import files
-                    if (pre != null) { await c.ExecuteScriptAsync(pre); await System.Threading.Tasks.Task.Delay(3000); }
+                    if (pre != null) { await c.ExecuteScriptAsync(pre); await System.Threading.Tasks.Task.Delay(int.Parse(Environment.GetEnvironmentVariable("PILECOMPILE_SHOT_WAIT") ?? "3000")); }  // WAIT: long test scripts
                     foreach (var id in (Environment.GetEnvironmentVariable("PILECOMPILE_SHOTS") ?? "employees,contractors,prices,audit").Split(','))
                     {
                         await System.Threading.Tasks.Task.Delay(800);
@@ -288,6 +288,8 @@ namespace PileCompile
             bool ok = await web.CoreWebView2.PrintToPdfAsync(path, ps);
             if (!ok) return Api.Json.Serialize(new { error = "ذخیره نشد (فایل باز است؟): " + path });
             if (Equals(a["open"], true)) System.Diagnostics.Process.Start(path);
+            else if (Environment.GetEnvironmentVariable("PILECOMPILE_SAVE_DIR") == null)  // show the saved PDF in its folder (not in tests)
+                System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"");
             return Api.Json.Serialize(new { data = path });
         }
 

@@ -4,26 +4,26 @@
 @font-face { font-family: mdi; src: url(fonts/mdi.ttf); }
 
 :root { --bg:#F4F3F1; --panel:#FFFFFF; --card:#FFFFFF; --card2:#F8F7F5; --border:#E2E0DB; --text:#1F1E1C; --muted:#6E6A63;
-  --accent:#E8920C; --accent-text:#1A1203; --good:#2F8A3E; --bad:#C2413A; --warn:#B7791F; --info:#2F6FB0; --sel:#F1EEE8; --sidebar:#1C1C1A; --input:#FFFFFF; }
+  --accent:#E8920C; --accent-text:#1A1203; --good:#2F8A3E; --bad:#C2413A; --warn:#B7791F; --info:#2F6FB0; --sel:#F1EEE8; --sidebar:#FFFFFF; --input:#FFFFFF; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { display: flex; font: 13px/1.6 Vazirmatn, Tahoma, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
 .mdi { font-family: mdi; font-style: normal; font-size: 18px; line-height: 1; vertical-align: middle; }
 
-#side { width: 250px; flex: none; background: var(--sidebar); color: #ECEAE6; display: flex; flex-direction: column; padding: 22px 0 16px; }
+#side { width: 250px; flex: none; background: var(--sidebar); color: var(--text); border-left: 1px solid var(--border); display: flex; flex-direction: column; padding: 22px 0 16px; }
 .brand { display: flex; gap: 10px; align-items: center; padding: 0 22px 22px; }
 .brand img { width: 38px; height: 38px; }
 .brand b { display: block; font-size: 17px; }
-.brand small, #ver { font-size: 11px; color: #9C988F; }
+.brand small, #ver { font-size: 11px; color: var(--muted); }
 #ver { text-align: center; }
-#nav { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #33322F transparent; }
+#nav { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
-#nav h6 { margin: 0; padding: 10px 26px 2px 0; font-size: 11px; color: #75716A; }
-#nav a { display: flex; gap: 10px; align-items: center; margin: 1px 12px; padding: 6px 12px; border-radius: 8px; color: #B9B5AC;
+#nav h6 { margin: 0; padding: 10px 26px 2px 0; font-size: 11px; color: var(--muted); }
+#nav a { display: flex; gap: 10px; align-items: center; margin: 1px 12px; padding: 6px 12px; border-radius: 8px; color: #4A4741;
   cursor: pointer; border-right: 3px solid transparent; text-decoration: none; }
-#nav a:hover { background: rgba(255,255,255,.05); color: #ECEAE6; }
-#nav a.on { background: rgba(255,255,255,.08); color: #fff; border-right-color: var(--accent); } /* the paint mark on a cast pile */
+#nav a:hover { background: var(--card2); color: var(--text); }
+#nav a.on { background: var(--sel); color: var(--text); font-weight: 700; border-right-color: var(--accent); } /* the paint mark on a cast pile */
 
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #top { height: 74px; flex: none; display: flex; align-items: center; gap: 18px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }

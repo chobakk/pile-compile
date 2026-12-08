@@ -1,4 +1,4 @@
-// Pile Compile (.NET): one exe + pile-compile.db beside it. The page is served from memory to a WebView2 window
+﻿// Pile Compile (.NET): one exe + pile-compile.db beside it. The page is served from memory to a WebView2 window
 // at https://app.local/ (no TCP port). The WebView2 DLLs ride inside the exe and are unpacked to %LOCALAPPDATA%\PileCompile\bin.
 using System;
 using System.Collections.Generic;
@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Pile Compile")]
 [assembly: AssemblyProduct("Pile Compile")]
 [assembly: AssemblyCompany("Mahmoodian")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 namespace PileCompile
 {
@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.1.1";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.1.2";  // env: test-only, to exercise the updater
         public const string Schema = "0007";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -224,7 +224,7 @@ namespace PileCompile
             MinimumSize = new Size(1100, 700);
             Size = new Size(1440, 900);
             WindowState = FormWindowState.Maximized;
-            BackColor = Color.FromArgb(0x1C, 0x1C, 0x1A);
+            BackColor = Color.FromArgb(0xF4, 0xF3, 0xF1);  // same as --bg: light only
             Controls.Add(web);
             Load += async (o, e) =>
             {

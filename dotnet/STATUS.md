@@ -91,3 +91,7 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - Spending entry row: دفتر defaults to هزینه کارت; نوع هزینه offers the existing types (datalist, new text still allowed) in the row and the edit dialog.
 - Header sync light (#sync): green همگام / orange n تغییر در صف / blue running / red error; click = sync now; hidden until sync is set up; refreshed every 20 s.
 - Dashboard: «هزینه و درآمد – ۶ ماه اخیر» paired bars + this month spending/income + all-time balance (Fin.Dash); quick button to the page.
+
+## 1.1.2 (built 2026-12-08, not released)
+- جستجوی نفر page: name or national ID + date range → attendance and every production entry day by day, plus totals per job (route person_jobs).
+- Light sidebar and light window background (sidebar was hard-coded dark).

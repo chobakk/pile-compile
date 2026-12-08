@@ -588,6 +588,53 @@ const PAGES = {
       save.onclick = async () => { await api('settings_save', { repo: b.querySelector('input').value, service_price: en(sp.value).replace(/\D/g, '') }); toast('ذخیره شد ✓'); };
       chk.onclick = () => manualUpdate();
     } },
+  search: {
+    title: 'جستجوی نفر', sub: 'نام یا کد ملی و بازه تاریخ را بدهید: همه کارهای آن نفر روز به روز',
+    async build(pg, t) {
+      const people = await api('employees', {});
+      if (!live(t)) return;
+      const label = p => `${p.name} – ${p.national_id}`;
+      const m1 = fa(BOOT.todayJ.replace(/\d+$/, '01'));
+      const bar = $(`<div class="bar"><span>نام:</span><input id="who" list="who-list" size="34" placeholder="نام یا کد ملی را بنویسید…"><datalist id="who-list">${people.map(p => `<option value="${esc(label(p))}">`).join('')}</datalist>
+        <span>از:</span><input id="from" size="11" value="${m1}" data-date><span>تا:</span><input id="to" size="11" value="${fa(BOOT.todayJ)}" data-date>
+        <button class="primary go">${icon('account-search')} نمایش</button><span class="grow"></span></div>`);
+      const head = $(`<div class="muted" style="padding:0 4px 8px"></div>`);
+      const k = { present: stat('حاضر', 'روز'), absent: stat('غایب', 'روز'), leave: stat('مرخصی', 'روز'), mission: stat('مأموریت', 'روز'), entries: stat('ثبت تولید', 'ردیف') };
+      const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
+      const daysTb = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'status', title: 'حضور' }, { key: 'jobs', title: 'کارهای انجام‌شده (تعداد)' },
+        { key: 'job_count', title: 'تعداد کار', kind: 'num', total: 1 }, { key: 'notes', title: 'توضیحات' }], { title: 'کارهای روزانه', empty: ['account-search', 'نفری انتخاب نشده یا در این بازه سابقه‌ای نیست', ''] });
+      const sumTb = table([{ key: 'group', title: 'گروه' }, { key: 'item', title: 'کار' }, { key: 'unit', title: 'واحد' },
+        { key: 'quantity', title: 'جمع تعداد', kind: 'num', total: 1 }, { key: 'days', title: 'تعداد روز', kind: 'num', total: 1 }], { title: 'جمع کارها', empty: ['hammer-wrench', 'تولیدی ثبت نشده', ''] });
+      const tabsEl = tabs([['روز به روز', daysTb], ['جمع هر کار', sumTb]]);
+      const c = card(); c.append(head, tabsEl); pg.append(bar, ks, c);
+      const who = bar.querySelector('#who'), from = bar.querySelector('#from'), to = bar.querySelector('#to');
+      const find = () => {  // exact pick from the list, else the only person whose name or national ID contains the text
+        const q = en(who.value).trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+        if (!q) return null;
+        const exact = people.find(p => label(p) === who.value);
+        if (exact) return exact;
+        const hits = people.filter(p => p.name.replace(/ي/g, 'ی').replace(/ك/g, 'ک').includes(q) || String(p.national_id).includes(q));
+        return hits.length === 1 ? hits[0] : hits.length ? hits : null;
+      };
+      const show = async () => {
+        const p = find();
+        if (!p) return toast('نفری با این نام پیدا نشد');
+        if (Array.isArray(p)) return toast(`${fa(p.length)} نفر پیدا شد؛ از فهرست یکی را انتخاب کنید`);
+        who.value = label(p);
+        const d = await api('person_jobs', { id: p.id, from: en(from.value) || null, to: en(to.value) || null });
+        if (!live(t)) return;
+        head.textContent = fa(`${d.name} · ${d.info} · از ${d.from || 'ابتدا'} تا ${d.to || 'امروز'}`);
+        for (const s in d.counts) k[s].set(d.counts[s]);
+        k.entries.set(d.entries);
+        daysTb.set(d.days.map(r => ({ ...r, _color: r.status === 'غایب' ? 'bad' : null })));
+        sumTb.set(d.totals);
+        tabsEl.title(0, `روز به روز (${fa(d.days.length)})`); tabsEl.title(1, `جمع هر کار (${fa(d.totals.length)})`);
+      };
+      bar.querySelector('.go').onclick = show;
+      bar.addEventListener('keydown', e => e.key === 'Enter' && show());
+      who.addEventListener('change', () => people.some(p => label(p) === who.value) && show());
+      who.focus();
+    } },
   employees: {
     title: 'پرسنل', sub: 'بانک اطلاعات پرسنل؛ کد ملی کلید هر نفر است',
     build(pg, t) {
@@ -1161,7 +1208,7 @@ const PAGES = {
 
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
-  ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی',
+  ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['scale-balance', 'finance'], ['tag-multiple', 'prices'], 'داده و سیستم',
   ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];

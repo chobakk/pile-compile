@@ -102,6 +102,51 @@ namespace PileCompile
             return h;
         }
 
+        /// <summary>person_jobs (جستجوی نفر): one person's attendance and production day by day in [from, to] (either may be empty), plus totals per job.</summary>
+        static object PersonJobs(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value;
+            string from = Jalali.ToIso(S(a, "from")), to = Jalali.ToIso(S(a, "to"));
+            if (from != null && to != null && string.CompareOrdinal(to, from) < 0) throw new ArgumentException("تاریخ «تا» قبل از «از» است");
+            const string Range = " AND (?2 IS NULL OR {0} >= ?2) AND (?3 IS NULL OR {0} <= ?3)";
+            var status = new Dictionary<string, string> { { "present", "حاضر" }, { "absent", "غایب" }, { "leave", "مرخصی" }, { "mission", "مأموریت" } };
+            var groups = PriceGroups.ToDictionary(g => g[0], g => g[1]);
+            var days = new SortedDictionary<string, Row>(StringComparer.Ordinal);
+            Func<string, Row> day = d => { Row r; if (!days.TryGetValue(d, out r)) days[d] = r = new Row { { "iso", d }, { "status", "" }, { "jobs", new List<string>() }, { "notes", new List<string>() } }; return r; };
+            var counts = status.Keys.ToDictionary(k => k, k => 0L);
+            foreach (var r in Db.Query("SELECT work_date, status, notes FROM attendance WHERE employee_id=?1" + string.Format(Range, "work_date"), id, from, to))
+            {
+                var st = (string)r["status"]; var d = day((string)r["work_date"]);
+                d["status"] = status.ContainsKey(st) ? status[st] : st;
+                if (counts.ContainsKey(st)) counts[st]++;
+                var n = r["notes"] as string; if (!string.IsNullOrEmpty(n)) ((List<string>)d["notes"]).Add(n);
+            }
+            var piece = Db.Query(@"SELECT p.work_date, w.""group"" AS grp, w.title AS item, w.unit, p.quantity, p.notes FROM piecework_entry p
+                JOIN work_item w ON w.id = p.work_item_id WHERE p.employee_id=?1" + string.Format(Range, "p.work_date") + " ORDER BY p.work_date, w.sort, w.id", id, from, to);
+            var totals = new Dictionary<string, Row>();
+            foreach (var r in piece)
+            {
+                var grp = groups.ContainsKey((string)r["grp"]) ? groups[(string)r["grp"]] : (string)r["grp"];
+                var q = Convert.ToDouble(r["quantity"] ?? 0); var d = day((string)r["work_date"]);
+                ((List<string>)d["jobs"]).Add(r["item"] + " " + q.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+                var n = r["notes"] as string; if (!string.IsNullOrEmpty(n)) ((List<string>)d["notes"]).Add(n);
+                var key = grp + "|" + r["item"];
+                Row t; if (!totals.TryGetValue(key, out t)) totals[key] = t = new Row { { "group", grp }, { "item", r["item"] }, { "unit", r["unit"] }, { "quantity", 0.0 }, { "days", new HashSet<string>() } };
+                t["quantity"] = (double)t["quantity"] + q; ((HashSet<string>)t["days"]).Add((string)r["work_date"]);
+            }
+            var e = Db.Query("SELECT first_name, last_name, national_id, job_title FROM employee WHERE id=?", id)[0];
+            return new Row {
+                { "name", ((string)e["first_name"] + " " + (string)e["last_name"]).Trim() },
+                { "info", "کد ملی " + e["national_id"] + " · " + ((e["job_title"] as string) ?? "—") },
+                { "from", from == null ? "" : Jalali.FromIso(from) }, { "to", to == null ? "" : Jalali.FromIso(to) },
+                { "counts", counts }, { "entries", (long)piece.Count },
+                { "days", days.Values.Select(d => new Row { { "date", Jalali.FromIso(d["iso"]) }, { "status", d["status"] },
+                    { "jobs", string.Join("، ", (List<string>)d["jobs"]) }, { "job_count", (long)((List<string>)d["jobs"]).Count },
+                    { "notes", string.Join(" · ", (List<string>)d["notes"]) } }).ToList() },
+                { "totals", totals.Values.Select(t => new Row { { "group", t["group"] }, { "item", t["item"] }, { "unit", t["unit"] },
+                    { "quantity", t["quantity"] }, { "days", (long)((HashSet<string>)t["days"]).Count } }).ToList() } };
+        }
+
         static object PriceSet(Dictionary<string, object> a)
         {
             var id = N(a, "id").Value;

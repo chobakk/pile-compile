@@ -167,7 +167,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, 0, ev.shiftKey ? -1 : 1); }
       else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); finish(true, ev.key === 'ArrowDown' ? 1 : -1, 0); }
       else if (m) { ev.preventDefault(); finish(true, 0, m); }
-      else if (ev.key === '+' && (kind === 'num' || kind === 'money')) { ev.preventDefault(); finish(true, 0, 0, plusKey); }
+      else if (ev.key === '+' && k !== 'notes') { ev.preventDefault(); finish(true, 0, 0, plusKey); }
     });
     inp.addEventListener('blur', () => finish(true));
   }
@@ -229,7 +229,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
         if (k === 'Escape') { e.preventDefault(); return closePop(); }
       }
       const m = arrowStep(e, i);
-      if (k === 'Enter' || (k === '+' && f.type !== 'text')) { e.preventDefault(); keep(e); save(); }
+      if (k === 'Enter' || (k === '+' && i.dataset.add !== 'notes')) { e.preventDefault(); keep(e); save(); }  // «+» saves from any cell but notes
       else if (f.type === 'date' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); i.value = fa(dayStep(i.value, k === 'ArrowUp' ? 1 : -1)); keep(e); }
       else if (m && go(i, m)) e.preventDefault();
     });
@@ -489,6 +489,71 @@ async function personFile(id) {
   bg.querySelector('.cancel').onclick = close;
   bg.addEventListener('keydown', e => e.key === 'Escape' && close());
   document.body.append(bg);
+}
+
+// ExitForm (خروج موقت کالا): header + item rows; keyboard like every entry table. Forms are never deleted.
+async function exitForm(id, onDone) {
+  const [f, assets] = await Promise.all([api('exit_get', { id }), api('asset_list', {})]);
+  const people = [...new Set((await api('exit_list', {})).map(r => r.person))];
+  const items = f.items.map(i => ({ ...i }));
+  const bg = $(`<div class="modal"><div class="dlg big"><div class="bar"><h3 class="grow">${id ? 'ویرایش' : 'فرم جدید'} خروج موقت کالا</h3>
+    <button class="cancel">انصراف</button><button class="pdf">${icon('file-pdf-box')} ذخیره و PDF</button><button class="primary ok">${icon('content-save')} ذخیره</button></div>
+    <div class="exhead">
+      <label>تاریخ <input name="date" value="${esc(fa(f.date))}" data-date size="11"></label>
+      <label>نام نماینده <input name="person" value="${esc(f.person || '')}" list="ex-people"><datalist id="ex-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+      <label>شرکت / پیمانکاری <input name="company" value="${esc(f.company || '')}"></label>
+      <label>گیت <input name="gate" value="${esc(fa(f.gate || ''))}" size="10"></label>
+      <label>جهت <input name="purpose" value="${esc(f.purpose || '')}"></label>
+      <label class="wide">توضیحات <input name="notes" value="${esc(f.notes || '')}"></label>
+    </div></div></div>`);
+  const box = bg.firstChild, head = n => box.querySelector(`[name="${n}"]`);
+  const cols = [{ key: 'description', title: 'شرح کالا', edit: 1 }, { key: 'serial', title: 'شماره سریال / اموال', edit: 1 }, { key: 'quantity', title: 'تعداد', kind: 'num', edit: 1, total: 1 },
+    { key: 'unit', title: 'واحد', edit: 1 }, { key: 'reason', title: 'علت خروج', edit: 1 }, { key: 'out_date', title: 'تاریخ خروج', kind: 'date', edit: 1 },
+    { key: 'back_date', title: 'تاریخ عودت', kind: 'date', edit: 1 }, { key: 'notes', title: 'توضیحات', edit: 1 }];
+  const codes = [...new Set(assets.flatMap(a => [a.code, a.serial]).filter(Boolean))];
+  const tb = table(cols, { search: false, title: 'خروج موقت کالا', empty: ['clipboard-text-off', 'ردیفی نیست', ''],
+    onEdit: async (r, k, v) => ({ [k]: v }),
+    add: { fields: { description: { type: 'text', list: () => [...new Set(assets.map(a => a.name))] }, serial: { type: 'text', list: () => codes }, quantity: { type: 'num', value: '1' },
+        unit: { type: 'text', value: 'دستگاه', keep: 1, list: () => ['دستگاه', 'عدد', 'شاخه', 'حلقه', 'کیلو', 'متر'] }, reason: { type: 'text', value: 'تعمیر و عودت', keep: 1 },
+        out_date: { type: 'date', value: fa(f.date), keep: 1 }, back_date: { type: 'date' }, notes: { type: 'text' } },
+      save: async v => {
+        if (!v.description && !v.serial) { toast('شرح کالا را بنویسید'); throw 0; }
+        items.push({ ...v }); tb.set(items);
+      } } });
+  tb.set(items);
+  box.append(tb);
+  const close = () => bg.remove();
+  const save = async () => {
+    const pending = box.querySelector('tr.addrow [data-add="description"]');
+    if (pending && pending.value.trim()) { toast('ردیف آخر را با Enter یا + ثبت کنید'); pending.focus(); throw 0; }
+    const v = Object.fromEntries(['date', 'person', 'company', 'gate', 'purpose', 'notes'].map(n => [n, en(head(n).value).trim()]));
+    const nid = await api('exit_save', { ...v, id, items });
+    toast('ذخیره شد ✓'); onDone && onDone(); return nid;
+  };
+  box.querySelector('.cancel').onclick = close;
+  box.querySelector('.ok').onclick = async () => { try { await save(); close(); } catch { } };
+  box.querySelector('.pdf').onclick = async () => { try { const nid = await save(); close(); await exitPdf(nid); } catch { } };
+  bg.addEventListener('keydown', e => e.key === 'Escape' && !e.target.closest('input.cell') && close());
+  document.body.append(bg);
+  (id ? box.querySelector('tr.addrow [data-add]') : head('date')).focus();
+}
+
+// the printed form: same layout as the old Excel «خروج موقت کالا» sheet (10 item rows, two opinions, six signatures)
+async function exitPdf(id) {
+  const f = await api('exit_get', { id });
+  const td = 'border:1px solid #000;padding:5px 4px;text-align:center', rows = [...f.items];
+  while (rows.length < 10) rows.push({});
+  const sign = ['مدیرکارگاه پیمانکار', 'مدیر ناحیه کنسرسیوم', 'مدیر انتظامات بنیاد تعاون ناجا', 'نماینده پیمانکار', 'مسؤل کنترل کالا', 'نماینده کنسرسیوم :<br>مدیر ساختمان و نصب/مدیر سایت'];
+  await printPdf(`خروج موقت ${f.date} ${f.items.map(i => i.description).filter(Boolean).slice(0, 2).join(' و ')}`.replace(/\//g, '-'), false, `<div class="pg" style="font-size:11pt">
+    <table style="width:100%;border:none"><tr><td style="width:30%"></td><td style="text-align:center;font-size:16pt;font-weight:bold">خروج موقت کالا</td><td style="width:30%;text-align:left">تاریخ : ${esc(fa(f.date))}</td></tr></table>
+    <p style="margin:18px 0 6px;line-height:2.2">احتراماً اقلام مشروحه ذیل توسط آقای <b>${esc(f.person)}</b> نماینده شرکت/پیمانکاری <b>${esc(f.company || '')}</b> به طور موقت ازگیت <b>${esc(fa(f.gate || ''))}</b> ${esc(f.purpose || '')}
+      خارج و پس از تعمیر به این شرکت عودت خواهد شد.</p>
+    <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr>${['ردیف', 'شرح کالا', 'شماره سریال / اموال', 'تعداد', 'واحد', 'علت خروج', 'تاریخ خروج', 'تاریخ عودت'].map(h => `<th style="${td};background:#eee">${h}</th>`).join('')}</tr>
+      ${rows.map((r, i) => `<tr><td style="${td}">${fa(i + 1)}</td><td style="${td}">${esc(r.description || '')}</td><td style="${td}">${esc(fa(r.serial || ''))}</td><td style="${td}">${r.quantity != null ? fa(r.quantity) : ''}</td>
+        <td style="${td}">${esc(r.unit || '')}</td><td style="${td}">${esc(r.reason || '')}</td><td style="${td}">${esc(fa(r.out_date || ''))}</td><td style="${td}">${esc(fa(r.back_date || ''))}</td></tr>`).join('')}</table>
+    <table style="width:100%;margin-top:14px;border-collapse:collapse"><tr><td style="${td};text-align:right;height:70px;vertical-align:top;width:50%">نظریه نماینده ی حراست ملی مهندسی :</td>
+      <td style="${td};text-align:right;vertical-align:top">نظریه مدیر انتظامات کنسرسیوم :</td></tr></table>
+    <table style="width:100%;margin-top:14px;border-collapse:collapse"><tr>${sign.map(x => `<td style="${td};height:80px;vertical-align:top;font-size:9pt">${x}</td>`).join('')}</tr></table></div>`);
 }
 
 // PriceDialog: a price for a period, past or future
@@ -752,6 +817,69 @@ const PAGES = {
       bar.addEventListener('keydown', e => e.key === 'Enter' && show());
       who.addEventListener('change', () => people.some(p => label(p) === who.value) && show());
       who.focus();
+    } },
+  exits: {
+    title: 'خروج موقت', sub: 'کالاهایی که برای تعمیر یا تست از گیت بیرون می‌روند؛ هر فرم برای جستجوی بعدی در دیتابیس می‌ماند · دوبار کلیک = ویرایش',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span>از:</span><input id="xf" size="11" data-date placeholder="همه"><span>تا:</span><input id="xt" size="11" data-date placeholder="همه">
+        <label><input type="checkbox" id="xo"> فقط کالاهای بیرون</label><span class="grow"></span></div>`);
+      const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), pdf = $(`<button>${icon('file-pdf-box')} PDF</button>`),
+        back = $(`<button>${icon('check-all')} عودت شد</button>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} فرم جدید</button>`);
+      bar.append(imp, pdf, back, edit, add);
+      const k = { all: stat('فرم‌ها', 'فرم'), out: stat('کالای بیرون', 'ردیف'), open: stat('فرم باز', 'فرم') };
+      const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
+      const tb = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'person', title: 'نماینده' }, { key: 'items', title: 'کالاها' }, { key: 'serials', title: 'سریال / اموال' },
+        { key: 'status', title: 'وضعیت' }, { key: 'back', title: 'تاریخ عودت' }, { key: 'company', title: 'شرکت' }, { key: 'notes', title: 'توضیحات' }],
+        { title: 'خروج موقت', empty: ['clipboard-text-off', 'فرمی نیست', '«فرم جدید» بزنید یا فرم‌های قدیمی را از اکسل وارد کنید'],
+          onOpen: r => exitForm(r.id, load), plus: () => exitForm(null, load) });
+      const c = card(); c.append(tb); pg.append(bar, ks, c);
+      const val = id => en(bar.querySelector(id).value) || null;
+      async function load() {
+        const rows = await api('exit_list', { from: val('#xf'), to: val('#xt'), open: bar.querySelector('#xo').checked ? '1' : null });
+        if (!live(t)) return;
+        tb.set(rows.map(r => ({ ...r, _color: r.status === 'بیرون' ? 'warn' : r.status === 'عودت شد' ? null : r.status ? 'accent' : null })));
+        k.all.set(rows.length); k.out.set(rows.reduce((s, r) => s + r.out, 0)); k.open.set(rows.filter(r => r.out > 0).length);
+      }
+      const pick = () => { const r = tb.current(); if (!r) toast('یک فرم را انتخاب کنید'); return r; };
+      bar.addEventListener('change', e => e.target.matches('#xf,#xt,#xo') && load());
+      add.onclick = () => exitForm(null, load);
+      edit.onclick = () => { const r = pick(); r && exitForm(r.id, load); };
+      pdf.onclick = () => { const r = pick(); r && exitPdf(r.id); };
+      back.onclick = async () => {
+        const r = pick(); if (!r) return;
+        if (!r.out) return toast('همه کالاهای این فرم عودت شده‌اند');
+        const d = dialog('عودت کالا', [{ key: 'date', label: 'تاریخ عودت', type: 'date', value: BOOT.todayJ }], async v => { await api('exit_back', { id: r.id, date: v.date }); toast('ثبت شد ✓'); load(); },
+          { ok: 'ثبت عودت', note: `${fa(r.out)} ردیف از «${r.items}» که هنوز بیرون است این تاریخ عودت را می‌گیرد. برای یک ردیف تنها، فرم را ویرایش کنید.` });
+      };
+      imp.onclick = async () => {
+        const x = await api('exit_import', {}); if (!x) return;
+        toast(fa(`${x.added.length} فرم وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
+        load();
+      };
+      load();
+    } },
+  assets: {
+    title: 'فهرست اموال', sub: 'هر خانه را کلیک کنید و بنویسید (ذخیره خودکار) · ردیف آخر = کالای جدید · «وضعیت» از فرم‌های خروج موقت باز می‌آید',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`), imp = $(`<button>${icon('database-import')} ورود از اکسل اموال</button>`);
+      bar.append(imp);
+      const tb = table([{ key: 'code', title: 'کد اموال', edit: 1 }, { key: 'name', title: 'نام کالا', edit: 1 }, { key: 'serial', title: 'شماره سریال', edit: 1 },
+        { key: 'model', title: 'مدل دستگاه', edit: 1 }, { key: 'brand', title: 'نام شرکت', edit: 1 }, { key: 'notes', title: 'توضیحات', edit: 1 }, { key: 'state', title: 'وضعیت' }],
+        { title: 'فهرست اموال', empty: ['tag-off', 'کالایی ثبت نشده', '«ورود از اکسل اموال» بزنید یا در ردیف آخر بنویسید'],
+          onEdit: (r, k, v) => api('asset_save', { id: r.id, key: k, text: v }),
+          add: { fields: { code: { type: 'text' }, name: { type: 'text' }, serial: { type: 'text' }, model: { type: 'text' }, brand: { type: 'text' }, notes: { type: 'text' } },
+            save: async v => { await api('asset_save', v); toast('ثبت شد ✓'); load(); } } });
+      const c = card(); c.append(tb); pg.append(bar, c);
+      async function load() {
+        const [rows, open] = await Promise.all([api('asset_list', {}), api('exit_list', { open: '1' })]);
+        if (!live(t)) return;
+        // an asset is «بیرون» when its code or serial appears in an open exit form (forms list codes like 1009-1013-1047)
+        const outBy = new Map();
+        for (const f of open) for (const tok of key(f.serials).split(/[^0-9a-z]+/)) tok && !outBy.has(tok) && outBy.set(tok, f.date);
+        tb.set(rows.map(r => { const d = outBy.get(key(r.code)) || outBy.get(key(r.serial)); return { ...r, state: d ? `بیرون از ${d}` : '', _color: d ? 'warn' : null }; }));
+      }
+      imp.onclick = async () => { const x = await api('asset_import', {}); if (x) { toast(fa(`${x.added} ردیف وارد شد` + (x.skipped ? ` · ${x.skipped} تکراری` : ''))); load(); } };
+      load();
     } },
   employees: {
     title: 'پرسنل', sub: 'بانک اطلاعات پرسنل؛ کد ملی کلید هر نفر است',
@@ -1361,8 +1489,8 @@ const PAGES = {
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
-  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['scale-balance', 'finance'], ['tag-multiple', 'prices'], 'داده و سیستم',
-  ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
+  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['scale-balance', 'finance'], ['tag-multiple', 'prices'], 'اموال',
+  ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 
 function open(id, a) {

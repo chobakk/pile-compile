@@ -101,3 +101,9 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - Editable cells: click = current cell, arrows move, typing starts editing, Enter/arrows save and move, + goes to the entry row or the page plus.
 - Attendance grid: arrows move, 1 present, 0 absent, 2/m leave, 3/e mission, Delete clears, Space cycles, + new person.
 - Tested with simulated keys on a DB copy (piecework row saved with the stepped date; attendance 1,1,0 saved).
+
+## 1.2.0 (built 2026-12-08, not released)
+- New menu group اموال. Migration 0008: tables exit_form, exit_item, asset (pre_migration backup is automatic).
+- خروج موقت page: every form stays in the DB; filter by date range or «فقط کالاهای بیرون»; status بیرون / بخشی عودت شد / عودت شد; عودت شد button sets the return date; form editor (header + item rows, every cell editable, keyboard entry); PDF in the same A4 layout as the Excel form. New forms default to today and مصطفی داودی.
+- ورود از اکسل reads the old خروج موقت xlsx files (date L1, header row 6, items rows 10-19); duplicates skipped (10 files → 9 forms; the "- Copy" file is a duplicate).
+- فهرست اموال page: editable list imported from اموال.xlsx (95 rows), status from forms still out.

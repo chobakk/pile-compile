@@ -126,10 +126,56 @@ namespace PileCompile
                     db.Exec("CREATE TABLE sync_ver (tbl TEXT NOT NULL, rid NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (tbl, rid))");
                     db.Exec("CREATE TABLE sync_alias (tbl TEXT NOT NULL, from_id NOT NULL, to_id NOT NULL, PRIMARY KEY (tbl, from_id))");
                     break;
+                case "0008":  // 1.2.0 (C# only): خروج موقت forms + their items, اموال register
+                    db.Exec(@"CREATE TABLE exit_form (
+	id INTEGER NOT NULL,
+	form_date DATE NOT NULL,
+	person VARCHAR(100) NOT NULL,
+	company VARCHAR(100),
+	gate VARCHAR(50),
+	purpose VARCHAR(200),
+	notes TEXT,
+	source VARCHAR(20) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_exit_form PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_exit_form_date ON exit_form (form_date)");
+                    db.Exec(@"CREATE TABLE exit_item (
+	id INTEGER NOT NULL,
+	form_id INTEGER NOT NULL,
+	row_no INTEGER NOT NULL,
+	description VARCHAR(200),
+	serial VARCHAR(200),
+	quantity FLOAT,
+	unit VARCHAR(30),
+	reason VARCHAR(100),
+	out_date DATE,
+	back_date DATE,
+	notes TEXT,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_exit_item PRIMARY KEY (id),
+	CONSTRAINT fk_exit_item_form FOREIGN KEY(form_id) REFERENCES exit_form (id)
+)");
+                    db.Exec("CREATE INDEX ix_exit_item_form ON exit_item (form_id)");
+                    db.Exec(@"CREATE TABLE asset (
+	id INTEGER NOT NULL,
+	code VARCHAR(50),
+	name VARCHAR(200) NOT NULL,
+	serial VARCHAR(100),
+	model VARCHAR(100),
+	brand VARCHAR(100),
+	notes TEXT,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_asset PRIMARY KEY (id)
+)");
+                    break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

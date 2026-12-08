@@ -2119,10 +2119,12 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
     };
   });
   const nav = document.getElementById('nav');
-  let first;
+  let first, cat = 0;
+  // one colour per menu section (icons, section title, the active item's mark); the first, untitled group keeps the accent
+  const CAT = ['var(--accent)', '#2F7DD1', '#2E9E5B', '#B7791F', '#8B5CF6', '#0E9F9A', '#D9467A', '#64748B'];
   for (const n of NAV) {
-    if (typeof n === 'string') { nav.append($(`<h6>${esc(n)}</h6>`)); continue; }
-    const id = n[1], a = $(`<a data-id="${esc(id)}">${icon(n[0])}<span>${esc(PAGES[id] ? PAGES[id].title : id)}</span></a>`);
+    if (typeof n === 'string') { cat++; nav.append($(`<h6 style="--cat:${CAT[cat % CAT.length]}">${esc(n)}</h6>`)); continue; }
+    const id = n[1], a = $(`<a data-id="${esc(id)}" style="--cat:${CAT[cat % CAT.length]}">${icon(n[0])}<span>${esc(PAGES[id] ? PAGES[id].title : id)}</span></a>`);
     a.onclick = () => open(id, a);
     nav.append(a);
     if (id === 'dashboard') first = a;

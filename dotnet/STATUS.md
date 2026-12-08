@@ -132,3 +132,9 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 
 ## Release 1.6.0 (2026-12-08)
 - فرم خام - کلی: forms as one PDF per sheet, plain look again (branch feat/raw-forms). https://github.com/chobakk/pile-compile/releases/tag/v1.6.0
+
+## Release 1.6.1 (2026-12-08)
+- هزینه و درآمد import (مالی.xlsx) attaches receipt files from the رسید folder beside it: every رسید column of a row, stray trailing dot («232.jpg.»), a bare number whose link is hidden («249» → رسید\249.*), old absolute links by file name.
+- Also fills existing مساعده (all stages, matched by the first-stage text) and any expense that names receipts but has none yet; rows that already have files are left alone, so re-import adds nothing.
+- Tested on a copy of the live DB: 203 expenses, 300 files (195 expense, 105 advance); 2nd run 0. Not attached: 14.bmp (107 MB > 15 MB limit), 3 advances whose cell is a note.
+- fin_import takes an optional `path` (tests via --api).

@@ -186,6 +186,7 @@ namespace PileCompile
             int exp = 0, inc = 0, skipped = 0, files = 0;
             var errors = new List<string>();
             var dir = Path.GetDirectoryName(path);
+            var rowRefs = new Dictionary<string, List<string>>();
             Db.Exec("BEGIN");
             try
             {
@@ -197,6 +198,13 @@ namespace PileCompile
                     var h = grid[hi].Select(c => Import.Norm(c)).ToList();
                     Func<string, int> col = name => h.IndexOf(Import.Norm(name));
                     int cDate = col("تاریخ");
+                    var rcCols = h.Select((x, c) => new { x, c }).Where(p => p.x.StartsWith(Import.Norm("رسید"))).Select(p => p.c).ToList();
+                    if (rcCols.Count > 0)  // advances keep only the first-stage text: remember every stage of the row under it
+                        foreach (var r in grid.Skip(hi + 1))
+                        {
+                            var refs = rcCols.Select(c => c < r.Count ? Txt(r[c]) : null).Where(s => s != null).ToList();
+                            if (refs.Count > 0 && !rowRefs.ContainsKey(refs[0])) rowRefs[refs[0]] = refs;
+                        }
                     string kind = col("مبلغ دریافتی ریال") >= 0 ? "income" : col("مبلغ واحد") >= 0 && col("نوع هزینه") >= 0 ? "tax"
                                 : col("نوع هزینه") >= 0 && col("بابت") >= 0 ? "card" : null;
                     if (kind == null) continue;
@@ -235,26 +243,55 @@ namespace PileCompile
                                     kind == "tax" ? Import.Number(f("تعداد")) : null, kind == "tax" ? Txt(f("واحد")) : null,
                                     kind == "tax" ? NumOrNull(f("مبلغ واحد")) : null, amount, refs.Count > 0 ? string.Join(" ؛ ", refs) : null, Txt(f("توضیحات")), ikey, Entry.Now, Entry.Now);
                                 exp++;
-                                foreach (var rf in refs)
-                                {
-                                    var p = Path.Combine(dir, rf.Replace('/', '\\'));
-                                    if (rf.IndexOfAny(Path.GetInvalidPathChars()) < 0 && File.Exists(p) && new FileInfo(p).Length <= MaxReceipt)
-                                    {
-                                        Db.Exec("INSERT INTO receipt(owner, owner_id, file_name, data, size_bytes, created_at) VALUES('expense',?,?,?,?,?)",
-                                                id, Path.GetFileName(p), Convert.ToBase64String(File.ReadAllBytes(p)), new FileInfo(p).Length, Entry.Now);
-                                        files++;
-                                    }
-                                }
                             }
                         }
                         catch (ArgumentException e) { errors.Add(sheet.Key + " ردیف " + (i + 1) + ": " + e.Message); }
                     }
+                }
+                // Rows (new or from an earlier import) that name receipts but have no file yet get them now; rows with files are left alone.
+                foreach (var e in Db.Query("SELECT id, receipt_ref AS ref FROM expense WHERE receipt_ref IS NOT NULL AND NOT EXISTS (SELECT 1 FROM receipt WHERE owner = 'expense' AND owner_id = expense.id)"))
+                    files += Attach("expense", (long)e["id"], dir, ((string)e["ref"]).Split('؛'));
+                foreach (var a in Db.Query("SELECT id, receipt AS ref FROM advance WHERE receipt IS NOT NULL AND NOT EXISTS (SELECT 1 FROM receipt WHERE owner = 'advance' AND owner_id = advance.id)"))
+                {
+                    var t = ((string)a["ref"]).Trim(); List<string> all;
+                    files += Attach("advance", (long)a["id"], dir, rowRefs.TryGetValue(t, out all) ? all : new List<string> { t });
                 }
                 Api.AddAudit("import", "finance", null, null, null, null, null, "ورود هزینه و درآمد از " + Path.GetFileName(path) + ": " + exp + " هزینه، " + inc + " درآمد");
                 Db.Exec("COMMIT");
             }
             catch { Db.Exec("ROLLBACK"); throw; }
             return new Row { { "expenses", exp }, { "incomes", inc }, { "skipped", skipped }, { "files", files }, { "errors", errors.Take(20).ToList() }, { "error_count", errors.Count } };
+        }
+
+        static int Attach(string owner, long id, string dir, IEnumerable<string> refs)
+        {
+            int n = 0;
+            foreach (var p in refs.Select(rf => ReceiptFile(dir, rf)).Where(p => p != null).Distinct())
+            {
+                var len = new FileInfo(p).Length;
+                if (len > MaxReceipt) continue;
+                Db.Exec("INSERT INTO receipt(owner, owner_id, file_name, data, size_bytes, created_at) VALUES(?,?,?,?,?,?)",
+                        owner, id, Path.GetFileName(p), Convert.ToBase64String(File.ReadAllBytes(p)), len, Entry.Now);
+                n++;
+            }
+            return n;
+        }
+
+        /// <summary>The file an Excel receipt cell names, next to the xlsx: «رسید\6.jpg», «رسید\232.jpg.» (stray dot),
+        /// an old absolute link, or a bare «249» (the link hidden behind a number) = the one رسید\249.* file. Null when none.</summary>
+        public static string ReceiptFile(string dir, string rf)
+        {
+            rf = (rf ?? "").Trim().TrimEnd('.').Replace('/', '\\');
+            if (rf == "" || rf.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
+            var p = Path.Combine(dir, rf);
+            if (File.Exists(p)) return p;
+            var folder = Path.Combine(dir, "رسید");
+            var name = Path.GetFileName(rf);
+            if (!Directory.Exists(folder) || name == "") return null;
+            if (File.Exists(p = Path.Combine(folder, name))) return p;
+            if (!name.All(c => c >= '0' && c <= '9')) return null;
+            var m = Directory.GetFiles(folder, name + ".*");
+            return m.Length == 1 ? m[0] : null;
         }
     }
 }

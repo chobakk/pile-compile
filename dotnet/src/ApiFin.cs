@@ -29,7 +29,7 @@ namespace PileCompile
 
         static object FinImport(Dictionary<string, object> a)
         {
-            var f = MainForm.OpenFiles("اکسل مالی (*.xlsx)|*.xlsx", false);
+            var f = S(a, "path") != null ? new[] { S(a, "path") } : MainForm.OpenFiles("اکسل مالی (*.xlsx)|*.xlsx", false);  // path: tests (--api)
             return f == null ? null : Fin.ImportXlsx(f[0]);
         }
 

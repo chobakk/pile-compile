@@ -113,3 +113,10 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - صورت وضعیت page (مالی): every statement kept; import of the old workbooks (sheet WPA: C9 number, C10 period, rows from 13; monthly sheet: H1 date, approved column; 1.xlsx/2.xlsx sit one column right). New statement = last one's rows and prices, number +1, next month, pile counts = all concrete pours of that part/length up to the month's last day (matches statements 4-6 exactly). Excel = the base workbook (6.xlsx, embedded) with WPA and the monthly sheet filled; exporting #6 gives the original cell for cell. Shortcut: the template has 4 rows on WPA.
 - برش «تکی» tick on each row of the برش sheet: that person cut alone that day, gets his own bundles and is left out of that day's shared pool (tested: 29.5M + 29.5M → 34M + 25M).
 - پرداخت‌ها page (مالی): every payment to personnel or contractors: date, payee (personnel by «name – national ID»: ID and card filled in), amount, method, card/account, tracking no, بابت, notes, receipt files (owner 'payment', synced like the others).
+
+## 1.4.0 (built 2026-12-08, not released)
+- اسکن button in every receipt dialog (WIA scanner → JPEG in work\scans, attached at once; friendly error when no scanner).
+- New menu group گیت پاس. Migration 0010: gp_pass (staff/guest), gp_medical, gp_class, gp_request.
+- لیست اصلی: one row per person (personnel details merged, any cell editable), expiry = date + days, red expired / orange ≤ 7 days.
+- سفارش گیت پاس: new / renew / guest request, rows picked by person, saved and printed in the workbook's A4 layout; توضیحات = latest طب کار + کلاس ایمنی by national ID; history reprint.
+- مهمان, طب کار, کلاس ایمنی pages; import from گیت پاس.xlsx (59 staff, 4 guests, 2365 medical, 1398 class; re-import adds nothing).

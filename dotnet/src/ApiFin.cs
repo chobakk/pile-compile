@@ -43,6 +43,32 @@ namespace PileCompile
             return f.Length;
         }
 
+        /// <summary>«اسکن»: one page from the scanner (Windows WIA, no scanner window) saved as JPEG and attached like an uploaded file.</summary>
+        static object ReceiptScan(Dictionary<string, object> a)
+        {
+            var t = Type.GetTypeFromProgID("WIA.CommonDialog");
+            if (t == null) throw new ArgumentException("سرویس اسکن ویندوز (WIA) روی این رایانه نیست");
+            var dir = System.IO.Path.Combine(App.Work, "scans");
+            System.IO.Directory.CreateDirectory(dir);
+            var path = System.IO.Path.Combine(dir, "اسکن " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss") + ".jpg");
+            object dlg = Activator.CreateInstance(t), img;
+            const string Jpeg = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}";
+            try
+            {
+                // ShowAcquireImage(scanner, colour, smaller file, JPEG, ask only if several scanners, no driver window, no error on cancel)
+                img = t.InvokeMember("ShowAcquireImage", System.Reflection.BindingFlags.InvokeMethod, null, dlg, new object[] { 1, 1, 65536, Jpeg, false, false, false });
+            }
+            catch (System.Reflection.TargetInvocationException e)
+            {
+                var m = e.InnerException != null ? e.InnerException.Message : e.Message;
+                throw new ArgumentException("اسکن نشد: اسکنر روشن و وصل است و کاغذ داخلش است؟ (" + m.Trim() + ")");
+            }
+            if (img == null) return 0;  // cancelled
+            img.GetType().InvokeMember("SaveFile", System.Reflection.BindingFlags.InvokeMethod, null, img, new object[] { path });
+            Fin.AddReceipt(S(a, "owner"), N(a, "id").Value, path);
+            return 1;
+        }
+
         static object ReceiptOpen(Dictionary<string, object> a) { return Fin.OpenReceipt(N(a, "id").Value); }
         static object ReceiptDelete(Dictionary<string, object> a) { Fin.DeleteReceipt(N(a, "id").Value); return true; }
 

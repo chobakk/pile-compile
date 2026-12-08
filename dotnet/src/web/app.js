@@ -616,6 +616,107 @@ async function statementForm(id, onDone) {
   head('number').focus();
 }
 
+// ---- گیت پاس: the columns of لیست اصلی / مهمان (person columns from پرسنل unless typed over), and the printed sheet
+const GP_PERSON = [['first_name', 'نام'], ['last_name', 'نام خانوادگی'], ['national_id', 'کد ملی', 'nid'], ['id_no', 'شماره شناسنامه', 'nid'], ['father', 'نام پدر'],
+  ['b_day', 'روز'], ['b_month', 'ماه'], ['b_year', 'سال'], ['birth_place', 'محل تولد'], ['issue_place', 'محل صدور'], ['father_place', 'محل تولد پدر'], ['mother_place', 'محل تولد مادر']];
+const GP_PASS = [['yellow', 'پاس زرد', 'tick'], ['white', 'پاس سفید', 'tick'], ['unit', 'واحد / بخش درخواست کننده'], ['start_date', 'تاریخ', 'date'], ['days', 'مدت (روز)', 'num'],
+  ['expiry', 'تاریخ انقضا', 'date', 1], ['left', 'روز مانده', 'num', 1], ['role', 'سمت'], ['face_place', 'محل زدن فیس'], ['coding', 'کدینگ'], ['tracking', 'کد رهگیری'],
+  ['v_text', 'طب کار و کلاس ایمنی', 'text', 1], ['notes', 'یادداشت']];
+const gpCols = (person = true) => [...(person ? GP_PERSON : GP_PERSON.slice(0, 3)), ...GP_PASS].map(([key, title, kind, ro]) =>
+  ({ key, title, kind: kind === 'date' ? 'text' : kind, edit: ro || key === 'national_id' ? 0 : 1 }));
+const gpColor = r => ({ ...r, _color: r.left == null ? 'muted' : r.left < 0 ? 'bad' : r.left <= 7 ? 'warn' : null,
+  _tip: r.left == null ? '' : r.left < 0 ? `${fa(-r.left)} روز است که تمام شده` : `${fa(r.left)} روز مانده` });
+const GP_KINDS = { new: 'جدید', renew: 'تمدید', guest: 'مهمان' };
+
+// the printed «گیت پاس» / «مهمان» sheet: same columns, two header rows, seven signatures and the eight notes (A4 landscape)
+function gpPrint(req) {
+  const td = 'border:1px solid #000;padding:3px 2px;text-align:center;vertical-align:middle', th = td + ';background:#eee;font-weight:bold';
+  const box = k => `${GP_KINDS[k]} ${req.kind === k ? '☑' : '☐'}`;
+  const sign = ['سرپرست واحد / نماینده پیمانکار<br>مهر و امضاء', 'سرپرست انتظامات بنیاد تعاون ناجا<br>امضاء', 'مدیر انتظامات کنسرسیوم<br>امضاء',
+    (req.kind === 'guest' ? 'مدیر ناظر کنسرسیوم' : 'مدیر اجرایی کنسرسیوم') + '<br>امضاء', 'مدیر منابع انسانی و توسعه کنسرسیوم<br>امضاء', 'و احد آموزش HSE<br>امضاء', 'مدیر حراست کارفرما (ملی مهندسی)<br>امضاء'];
+  const notes = ['***گیت پاس سفید : صرفا جهت تردد گیت مشترک و پالایشگاه میباشد .', '***گیت پاس زرد : جهت تردد از کلیه گیت های فاز 2 به استثناء دروازه مشترک و پالایشگاه میباشد .',
+    '*** یادآوری : با توجه به اهمیت محدوده تردد متقاضی  با نوع شغل و محل فعالیت ، مستدعی است مدیر محترم ناظر در تکمیل ستون گیت پاس در جدول فوق دقت لازم بعمل آید .',
+    ' *** محل زدن فیس شامل : 55 هکتاری ، گیت C ، گیت A و مدرسه ( پرسنل کنسرسیوم  مجاز به زدن یکی از محل های فیس میباشند )',
+    '*** درخواست صدور مجوز گیت پاس بایستی حداقل از24 ساعت قبل ( بدون احتساب روزهای تعطیل ) ارائه گردد .',
+    '*** لطفاً بدون هماهنگی با امور اداری و بدون اخذ پیام معرفی به حراست جهت نفراتی که برای اولین بار گیت پاس صادر می شود به حراست مراجعه نگردد .',
+    '*** لطفاً گیت پاس های باطله تحویل امور اداری گردد . ( عدم ارائه گیت پاس باطله مشمول جریمه نقدی می گردد . )', '*** لازم به ذکر میباشد ، تکمیل  کلیه ستونهای فرم گیت پاس الزامی است .'];
+  const c = v => esc(fa(v ?? ''));
+  return printPdf(`گیت پاس ${GP_KINDS[req.kind]} ${req.date}`.replace(/\//g, '-'), true, `<div class="pg" style="font-size:8.5pt">
+    <table style="width:100%;border-collapse:collapse">
+      <tr><td colspan="22" style="${td};font-weight:bold;font-size:11pt;line-height:1.6">شرکت طراحی و ساختمان نفت<br>پروژه طرح تثبت ظرفیت و افزایش کیفیت پالایشگاه آبادان<br>Gate Pass Permissian<br>مجوز ورود پرسنل شرکت / پیمانکار</td></tr>
+      <tr><td colspan="18" style="${td};text-align:right;font-size:10pt;padding-right:20px;word-spacing:6px">${box('new')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('renew')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${box('guest')}</td>
+        <td colspan="4" style="${td};font-size:10pt">تاریخ : ${c(req.date)}</td></tr>
+      <tr><th rowspan="2" style="${th}">ردیف</th><th rowspan="2" style="${th}">نام</th><th rowspan="2" style="${th}">نام خانوادگی</th><th rowspan="2" style="${th}">کد ملی</th>
+        <th rowspan="2" style="${th}">شماره<br>شناسنامه</th><th rowspan="2" style="${th}">نام پدر</th><th colspan="3" style="${th}">تولد</th><th colspan="2" style="${th}">محل</th>
+        <th colspan="2" style="${th}">محل تولد</th><th colspan="2" style="${th}">گیت پاس</th><th rowspan="2" style="${th}">واحد/ بخش<br>درخواست کننده</th><th colspan="2" style="${th}">حضور</th>
+        <th rowspan="2" style="${th}">سمت</th><th rowspan="2" style="${th}">محل زدن فیس</th><th rowspan="2" style="${th}">کدرهگیری</th><th rowspan="2" style="${th};width:15%">توضیحات</th></tr>
+      <tr>${['روز', 'ماه', 'سال', 'تولد', 'صدور', 'پدر', 'مادر', 'زرد', 'سفید', 'تاریخ', 'مدت (روز)'].map(h => `<th style="${th}">${h}</th>`).join('')}</tr>
+      ${req.rows.map((r, i) => `<tr style="height:16mm">${[i + 1, r.first_name, r.last_name, r.national_id, r.id_no, r.father, r.b_day, r.b_month, r.b_year, r.birth_place, r.issue_place,
+        r.father_place, r.mother_place, r.yellow ? '*' : '', r.white ? '*' : '', r.unit, r.start_date, r.days, r.role, r.face_place, r.tracking].map(v => `<td style="${td}">${c(v)}</td>`).join('')}
+        <td style="${td};white-space:pre-line;font-size:8pt">${c(r.v_text)}</td></tr>`).join('')}
+      <tr style="height:38mm">${sign.map((s, i) => `<td colspan="${[2, 2, 4, 4, 5, 3, 2][i]}" style="${td};vertical-align:top;font-weight:bold">${s}</td>`).join('')}</tr>
+      ${notes.map(n => `<tr><td colspan="22" style="${td};text-align:right;font-size:8.5pt">${esc(n)}</td></tr>`).join('')}
+    </table></div>`);
+}
+
+let GP_PICK = null;  // people handed to the گیت پاس page: { kind, rows }
+
+// لیست اصلی (staff) and مهمان (guest): every column editable, expiry colours, import, order for the chosen row
+function gpListPage(pg, t, kind) {
+  const bar = $(`<div class="bar"><label><input type="checkbox" id="gs"> فقط تمام‌شده و ۷ روز مانده</label><span class="grow"></span></div>`);
+  const imp = $(`<button>${icon('database-import')} ورود از اکسل گیت پاس</button>`), del = $(`<button class="danger">${icon('delete')} حذف</button>`),
+    order = $(`<button class="primary">${icon('printer')} ${kind === 'guest' ? 'گیت پاس مهمان' : 'سفارش گیت پاس'}</button>`);
+  bar.append(imp, del, order);
+  const k = { all: stat('نفرات', 'نفر'), bad: stat('تمام شده', 'نفر'), soon: stat('۷ روز یا کمتر', 'نفر') };
+  const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
+  let emps = [], rows = [];
+  const fields = kind === 'staff'
+    ? { first_name: { type: 'text', list: () => emps.map(e => `${e.name} – ${e.national_id}`) }, start_date: { type: 'date', value: BOOT.todayJ, keep: 1 }, days: { type: 'num', value: '30', keep: 1 }, face_place: { type: 'text', value: 'گیت 18', keep: 1 } }
+    : Object.fromEntries([...GP_PERSON.map(([key]) => [key, { type: 'text' }]), ['unit', { type: 'text', value: 'احداث-پ محمودیان', keep: 1 }], ['role', { type: 'text' }],
+        ['start_date', { type: 'date', value: BOOT.todayJ, keep: 1 }], ['days', { type: 'num', value: '10', keep: 1 }], ['face_place', { type: 'text', value: 'گیت C - 18', keep: 1 }]]);
+  const tb = table(gpCols(true), { title: kind === 'guest' ? 'مهمان' : 'لیست اصلی گیت پاس',
+    empty: ['card-account-details', 'نفری ثبت نشده', kind === 'guest' ? 'در ردیف آخر بنویسید یا از اکسل وارد کنید' : 'در ردیف آخر نام را بنویسید یا از اکسل وارد کنید'],
+    onEdit: (r, key, v) => api('gp_save', { id: r.id, key, text: v }).then(gpColor),
+    add: { fields, save: async v => {
+      await api('gp_save', kind === 'staff' ? { kind, person: v.first_name, start_date: v.start_date, days: v.days, face_place: v.face_place, white: '1' } : { kind, ...v, white: '1' });
+      toast('ثبت شد ✓'); load();
+    } } });
+  const c = card(); c.append(tb); pg.append(bar, ks, c);
+  async function load() {
+    [rows, emps] = await Promise.all([api('gp_list', { kind }), kind === 'staff' ? api('employees', { active: 1 }) : []]);
+    if (!live(t)) return;
+    const only = bar.querySelector('#gs').checked;
+    tb.set(rows.filter(r => !only || (r.left != null && r.left <= 7)).map(gpColor));
+    k.all.set(rows.length); k.bad.set(rows.filter(r => r.left != null && r.left < 0).length); k.soon.set(rows.filter(r => r.left != null && r.left >= 0 && r.left <= 7).length);
+  }
+  bar.querySelector('#gs').onchange = load;
+  imp.onclick = async () => {
+    const x = await api('gp_import', {}); if (!x) return;
+    toast(fa(`${x.staff} نفر لیست اصلی · ${x.guests} مهمان · ${x.medical} طب کار · ${x.klass} کلاس ایمنی` + (x.skipped ? ` · ${x.skipped} تکراری` : '')), 6000); load();
+  };
+  del.onclick = async () => { const r = tb.current(); if (!r) return toast('یک ردیف را انتخاب کنید');
+    if (await confirmBox(`${r.name} از ${kind === 'guest' ? 'مهمان‌ها' : 'لیست اصلی'} حذف شود؟`)) { await api('gp_delete', { table: 'gp_pass', id: r.id }); load(); } };
+  order.onclick = () => { const r = tb.current(); GP_PICK = { kind: kind === 'guest' ? 'guest' : 'renew', rows: r ? [r] : [] }; go('gporder'); };
+  load();
+}
+
+// طب کار / کلاس ایمنی: name, national ID, date (+ company), all editable
+function gpDocPage(pg, t, table_) {
+  const bar = $(`<div class="bar"><span class="grow"></span></div>`), del = $(`<button class="danger">${icon('delete')} حذف</button>`), imp = $(`<button>${icon('database-import')} ورود از اکسل گیت پاس</button>`);
+  bar.append(imp, del);
+  const cols = [{ key: 'name', title: 'نام و نام خانوادگی', edit: 1 }, { key: 'national_id', title: 'کد ملی', kind: 'nid', edit: 1 },
+    { key: 'date', title: table_ === 'class' ? 'تاریخ کلاس' : 'تاریخ انقضا', edit: 1 }, ...(table_ === 'medical' ? [{ key: 'company', title: 'شرکت', edit: 1 }] : []), { key: 'notes', title: 'توضیحات', edit: 1 }];
+  const tb = table(cols, { title: table_ === 'class' ? 'کلاس ایمنی' : 'طب کار', empty: ['table-off', 'ردیفی نیست', 'در ردیف آخر بنویسید یا از اکسل وارد کنید'],
+    onEdit: (r, key, v) => api('gp_doc_save', { table: table_, id: r.id, key, text: v }),
+    add: { fields: Object.fromEntries(cols.map(c => [c.key, { type: c.key === 'date' ? 'date' : 'text' }])), save: async v => { await api('gp_doc_save', { table: table_, ...v }); toast('ثبت شد ✓'); load(); } } });
+  const c = card(); c.append(tb); pg.append(bar, c);
+  async function load() { const rows = await api('gp_doc_list', { table: table_ }); if (live(t)) tb.set(rows); }
+  del.onclick = async () => { const r = tb.current(); if (!r) return toast('یک ردیف را انتخاب کنید');
+    if (await confirmBox(`ردیف ${r.name || r.national_id} حذف شود؟`)) { await api('gp_delete', { table: table_ === 'class' ? 'gp_class' : 'gp_medical', id: r.id }); load(); } };
+  imp.onclick = async () => { const x = await api('gp_import', {}); if (x) { toast(fa(`${x.medical} طب کار · ${x.klass} کلاس ایمنی · ${x.staff} لیست اصلی · ${x.guests} مهمان`), 6000); load(); } };
+  load();
+}
+
 // the printed form: same layout as the old Excel «خروج موقت کالا» sheet (10 item rows, two opinions, six signatures)
 async function exitPdf(id) {
   const f = await api('exit_get', { id });
@@ -658,7 +759,13 @@ async function receiptsDialog(owner, id, title, onDone) {
   const d = dialog('رسیدها – ' + title, [{ type: 'html', html: '<div class="rlist"></div>' }], () => {}, { ok: 'بستن', wide: 1 });
   d.querySelector('.cancel').style.display = 'none';
   const box = d.querySelector('.rlist'), bar = $(`<div class="bar"><span class="muted grow">تصویر یا PDF رسید؛ همراه اطلاعات ذخیره و با رایانه‌های دیگر همگام می‌شود</span></div>`);
-  const addB = $(`<button type="button" class="primary">${icon('paperclip')} افزودن رسید</button>`); bar.append(addB); box.before(bar);
+  const addB = $(`<button type="button" class="primary">${icon('paperclip')} افزودن رسید</button>`), scanB = $(`<button type="button" class="primary">${icon('printer')} اسکن</button>`);
+  bar.append(scanB, addB); box.before(bar);
+  // «اسکن»: paper in the scanner, one click, the page lands here as a receipt
+  scanB.onclick = async () => {
+    scanB.disabled = true; const old = scanB.innerHTML; scanB.innerHTML = `${icon('printer')} در حال اسکن…`;
+    try { if (await api('receipt_scan', { owner, id })) { toast('اسکن شد و ذخیره شد ✓'); load(); } } finally { scanB.disabled = false; scanB.innerHTML = old; }
+  };
   const load = async () => {
     const rows = await api('receipts', { owner, id });
     box.innerHTML = rows.length ? `<table><thead><tr><th>فایل</th><th class="c">حجم</th><th class="c">تاریخ</th><th></th></tr></thead><tbody>${rows.map(r =>
@@ -936,6 +1043,63 @@ const PAGES = {
       };
       load();
     } },
+  gatepass: {
+    title: 'لیست اصلی گیت پاس', sub: 'هر نفر یک ردیف: مشخصات از «پرسنل» می‌آید (هر خانه را می‌شود دستی عوض کرد) · قرمز = تمام شده، نارنجی = ۷ روز یا کمتر · طب کار و کلاس از دو صفحه خودشان با کد ملی',
+    build(pg, t) { gpListPage(pg, t, 'staff'); } },
+  gpguests: {
+    title: 'مهمان', sub: 'بانک اطلاعات مهمان‌ها با همان ستون‌های گیت پاس · ردیف آخر = مهمان جدید · «گیت پاس مهمان» فرم چاپی را با مهمان انتخاب‌شده باز می‌کند',
+    build(pg, t) { gpListPage(pg, t, 'guest'); } },
+  gporder: {
+    title: 'گیت پاس (درخواست)', sub: 'نفرات را اضافه کنید (بخشی از نام و ←)، تاریخ و مدت را بنویسید، «ذخیره و چاپ»: لیست اصلی به‌روز می‌شود و فرم با همان ساختار اکسل چاپ می‌شود',
+    async build(pg, t) {
+      const bar = $(`<div class="bar"><span>نوع:</span><select id="gk">${select(Object.entries(GP_KINDS).map(([k, v]) => [v, k]))}</select>
+        <span>تاریخ درخواست:</span><input id="gd" size="11" data-date value="${esc(BOOT.todayJ)}"><span>نفر:</span><input id="gw" list="gw-list" size="30" placeholder="بخشی از نام یا کد ملی"><datalist id="gw-list"></datalist><span class="grow"></span></div>`);
+      const soon = $(`<button>${icon('account-group')} رو به انقضا (۷ روز)</button>`), rm = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`),
+        pr = $(`<button class="primary">${icon('printer')} ذخیره و چاپ</button>`);
+      bar.append(soon, rm, pr);
+      let staff = [], guests = [], emps = [], rows = [];
+      const tb = table(gpCols(true).filter(c => !['notes', 'coding'].includes(c.key)).map(c => ({ ...c, edit: ['yellow', 'white', 'start_date', 'days', 'face_place', 'tracking'].includes(c.key) ? 1 : 0 })),
+        { search: false, title: 'گیت پاس', empty: ['card-account-details', 'هنوز نفری اضافه نشده', 'نام را بالا بنویسید یا «رو به انقضا» بزنید'],
+          onEdit: async (r, k, v) => k === 'yellow' || k === 'white' ? { [k]: !!v } : { [k]: v } });
+      const hist = table([{ key: 'date', title: 'تاریخ' }, { key: 'kind_t', title: 'نوع' }, { key: 'people', title: 'نفرات' }],
+        { title: 'درخواست‌های قبلی', empty: ['history', 'درخواستی چاپ نشده', ''], onOpen: async r => gpPrint(await api('gp_request', { id: r.id })) });
+      const c1 = card('نفرات این درخواست'), c2 = card('درخواست‌های قبلی (دوبار کلیک = چاپ دوباره)');
+      c1.append(tb); c2.append(hist); pg.append(bar, c1, c2);
+      const kind = () => bar.querySelector('#gk').value, day = () => en(bar.querySelector('#gd').value);
+      const draw = () => tb.set(rows.map(gpColor));
+      const add = r => { if (rows.some(x => x.id === r.id)) return toast('این نفر در فهرست هست'); rows.push({ ...r, start_date: day(), days: r.days || 30 }); draw(); };
+      async function load() {
+        [staff, guests, emps] = await Promise.all([api('gp_list', { kind: 'staff' }), api('gp_list', { kind: 'guest' }), api('employees', { active: 1 })]);
+        if (!live(t)) return;
+        const have = new Set(staff.map(r => r.national_id));
+        bar.querySelector('#gw-list').innerHTML = [...staff.map(r => `${r.name} – ${r.national_id}`), ...guests.map(r => `${r.name} – ${r.national_id} (مهمان)`),
+          ...emps.filter(e => !have.has(e.national_id)).map(e => `${e.name} – ${e.national_id}`)].map(l => `<option value="${esc(fa(l))}">`).join('');
+        hist.set((await api('gp_requests', {})).map(r => ({ ...r, kind_t: GP_KINDS[r.kind] || r.kind })));
+      }
+      const who = bar.querySelector('#gw');
+      who.addEventListener('change', async () => {
+        const v = en(who.value).trim(), nid = (v.match(/(\d{8,})/) || [])[1]; if (!nid) return;
+        const guest = v.includes('(مهمان)') || kind() === 'guest';
+        let r = (guest ? guests : staff).find(x => x.national_id === nid) || staff.find(x => x.national_id === nid) || guests.find(x => x.national_id === nid);
+        if (!r) {  // in پرسنل but not yet in لیست اصلی: add the row there first
+          try { await api('gp_save', { kind: 'staff', person: v }); } catch { return; }
+          await load(); r = staff.find(x => x.national_id === nid);
+        }
+        if (r) add(r); who.value = ''; who.focus();
+      });
+      soon.onclick = () => { const n = rows.length; staff.filter(r => r.left != null && r.left <= 7).forEach(r => rows.some(x => x.id === r.id) || rows.push({ ...r, start_date: day() })); draw(); toast(fa(`${rows.length - n} نفر اضافه شد`)); };
+      rm.onclick = () => { const r = tb.current(); if (!r) return toast('یک ردیف را انتخاب کنید'); rows = rows.filter(x => x.id !== r.id); draw(); };
+      pr.onclick = async () => {
+        if (!rows.length) return toast('حداقل یک نفر اضافه کنید');
+        const req = await api('gp_order', { kind: kind(), date: day(), rows: rows.map(r => ({ id: r.id, start_date: r.start_date, days: r.days, face_place: r.face_place, tracking: r.tracking, yellow: !!r.yellow, white: !!r.white })) });
+        await gpPrint(req); toast('ذخیره شد ✓'); rows = []; draw(); load();
+      };
+      // opened from مهمان / لیست اصلی with people chosen there
+      if (GP_PICK) { const p = GP_PICK; GP_PICK = null; bar.querySelector('#gk').value = p.kind; await load(); p.rows.forEach(add); } else load();
+      who.focus();
+    } },
+  gpmedical: { title: 'طب کار', sub: 'تاریخ انقضای طب کار هر نفر؛ لیست اصلی و فرم گیت پاس جدیدترین تاریخ را با کد ملی برمی‌دارند', build(pg, t) { gpDocPage(pg, t, 'medical'); } },
+  gpclass: { title: 'کلاس ایمنی', sub: 'تاریخ کلاس ایمنی هر نفر؛ لیست اصلی و فرم گیت پاس جدیدترین تاریخ را با کد ملی برمی‌دارند', build(pg, t) { gpDocPage(pg, t, 'class'); } },
   payments: {
     title: 'پرداخت‌ها', sub: 'هر پولی که به پرسنل یا پیمانکار داده می‌شود · ردیف آخر: بخشی از نام را بنویسید، ← کد ملی و کارت را خودش پر می‌کند · خانه‌ها با کلیک ویرایش · دوبار کلیک = رسیدها',
     build(pg, t) {
@@ -1644,7 +1808,8 @@ const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
-  ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
+  ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
+  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 
 function open(id, a) {

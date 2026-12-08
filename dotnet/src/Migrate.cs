@@ -230,10 +230,45 @@ namespace PileCompile
 )");
                     db.Exec("CREATE INDEX ix_payment_paid_on ON payment (paid_on)");
                     break;
+                case "0010":  // 1.4.0 (C# only): گیت پاس – passes (staff + guests), طب کار, کلاس ایمنی, printed requests
+                    db.Exec(@"CREATE TABLE gp_pass (
+	id INTEGER NOT NULL,
+	kind VARCHAR(10) NOT NULL,
+	national_id VARCHAR(20) NOT NULL,
+	employee_id INTEGER,
+	first_name VARCHAR(100), last_name VARCHAR(100), id_no VARCHAR(30), father VARCHAR(100),
+	b_day VARCHAR(4), b_month VARCHAR(4), b_year VARCHAR(6),
+	birth_place VARCHAR(100), issue_place VARCHAR(100), father_place VARCHAR(100), mother_place VARCHAR(100),
+	unit VARCHAR(150), role VARCHAR(100),
+	yellow BOOLEAN DEFAULT 0 NOT NULL, white BOOLEAN DEFAULT 0 NOT NULL,
+	start_date VARCHAR(12), days INTEGER,
+	face_place VARCHAR(100), coding VARCHAR(100), tracking VARCHAR(100), remark TEXT, notes TEXT,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_gp_pass PRIMARY KEY (id),
+	CONSTRAINT uq_gp_pass_kind_national_id UNIQUE (kind, national_id)
+)");
+                    db.Exec(@"CREATE TABLE gp_medical (
+	id INTEGER NOT NULL, national_id VARCHAR(20), name VARCHAR(150), expiry VARCHAR(12), company VARCHAR(100), notes TEXT,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_gp_medical PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_gp_medical_nid ON gp_medical (national_id)");
+                    db.Exec(@"CREATE TABLE gp_class (
+	id INTEGER NOT NULL, national_id VARCHAR(20), name VARCHAR(150), class_date VARCHAR(12), notes TEXT,
+	created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_gp_class PRIMARY KEY (id)
+)");
+                    db.Exec("CREATE INDEX ix_gp_class_nid ON gp_class (national_id)");
+                    db.Exec(@"CREATE TABLE gp_request (
+	id INTEGER NOT NULL, req_date DATE NOT NULL, kind VARCHAR(10) NOT NULL, people TEXT, rows TEXT NOT NULL, notes TEXT,
+	created_at DATETIME NOT NULL,
+	CONSTRAINT pk_gp_request PRIMARY KEY (id)
+)");
+                    break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

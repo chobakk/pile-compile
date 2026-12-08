@@ -1258,6 +1258,25 @@ const PAGES = {
     } },
   gpmedical: { title: 'طب کار', sub: 'تاریخ انقضای طب کار هر نفر؛ لیست اصلی و فرم گیت پاس جدیدترین تاریخ را با کد ملی برمی‌دارند', build(pg, t) { gpDocPage(pg, t, 'medical'); } },
   gpclass: { title: 'کلاس ایمنی', sub: 'تاریخ کلاس ایمنی هر نفر؛ لیست اصلی و فرم گیت پاس جدیدترین تاریخ را با کد ملی برمی‌دارند', build(pg, t) { gpDocPage(pg, t, 'class'); } },
+  forms: {
+    title: 'فرم خام', sub: 'فرم‌های خالی برای چاپ؛ در برنامه پیش‌فرض ویندوز باز می‌شود و از همان‌جا چاپ کنید',
+    async build(pg) {
+      const f = await api('form_list');
+      const list = (names, hint) => {
+        const c = card();
+        if (!names.length) c.append($(`<div class="empty">${icon('folder-open')}<b>فرمی نیست</b></div>`));
+        names.forEach(n => {
+          const r = $(`<div class="bar"><b>${esc(n.replace(/^.*\//, '').replace(/\.pdf$/, ''))}</b><span class="muted">${esc(hint)}</span><span class="grow"></span>
+            <button class="primary">${icon('printer')} باز کردن و چاپ</button></div>`);
+          r.querySelector('button').onclick = () => api('form_open', { name: n });
+          c.append(r);
+        });
+        return c;
+      };
+      pg.append(tabs([['روزانه', list(f.daily, 'دو نسخه کنار هم روی یک برگ A4 افقی')],
+        ['کلی', list(f.kolli, 'یک صفحه A4 عمودی')]]));
+    }
+  },
   payments: {
     title: 'پرداخت‌ها', sub: 'هر پولی که به پرسنل یا پیمانکار داده می‌شود · ردیف آخر: بخشی از نام را بنویسید، ← کد ملی و کارت را خودش پر می‌کند · خانه‌ها با کلیک ویرایش · دوبار کلیک = رسیدها',
     build(pg, t) {
@@ -1964,7 +1983,7 @@ const PAGES = {
 
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
   ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
-  ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
+  ['hammer-wrench', 'piecework'], ['printer', 'forms'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
   ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],

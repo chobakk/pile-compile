@@ -44,6 +44,7 @@ namespace PileCompile
             { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },
             { "receipts", ReceiptsRoute }, { "receipt_add", ReceiptAdd }, { "receipt_scan", ReceiptScan }, { "receipt_open", ReceiptOpen }, { "receipt_delete", ReceiptDelete },
             { "sync_status", SyncStatus }, { "sync_setup", SyncSetup }, { "sync_now", SyncNow }, { "sync_off", SyncOff },
+            { "form_list", FormList }, { "form_open", FormOpen },
         };
 
         static int I(Dictionary<string, object> a, string k) { return (int)N(a, k).Value; }

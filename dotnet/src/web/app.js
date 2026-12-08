@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'arrow-expand-horizontal': 0xf084e, 'eye-off': 0xf0209, 'content-copy': 0xf018f };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'arrow-expand-horizontal': 0xf084e, 'eye-off': 0xf0209, palette: 0xf03d8, 'content-copy': 0xf018f };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -2106,6 +2106,7 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
   const sy = document.getElementById('sync');
   sy.onclick = async () => { await api('sync_now'); syncLight(); setTimeout(syncLight, 3000); setTimeout(syncLight, 10000); };
   syncLight();
+  const th = document.getElementById('theme'); th.innerHTML = icon('palette'); th.onclick = () => themePicker(th);
   // undo/redo: the server replays the last change backwards, then the current page is drawn again
   [['undo', 'برگردانده شد ✓', 'چیزی برای برگرداندن نیست'], ['redo', 'دوباره انجام شد ✓', 'چیزی برای انجام دوباره نیست']].forEach(([id, ok, none]) => {
     const b = document.getElementById(id);
@@ -2121,6 +2122,66 @@ window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`);
   drawNav();
   document.querySelector('#nav a[data-id="dashboard"]').click();
 })();
+
+// ---- themes: [name, background, panels, text, muted text, lines, accent, text on accent]; the other colours are mixed from these.
+// The choice is kept per PC (localStorage 'theme') and applied before the first page is drawn.
+const THEMES = [
+  ['پیش‌فرض (بتنی)', '#F4F3F1', '#FFFFFF', '#1F1E1C', '#6E6A63', '#E2E0DB', '#E8920C', '#1A1203'],
+  ['کاغذی', '#F5F1E8', '#FFFCF5', '#2B2620', '#776E60', '#E4DCCB', '#A0522D', '#FFFFFF'],
+  ['آسمانی', '#EEF4FA', '#FFFFFF', '#14212E', '#5B6B7B', '#D5E1EC', '#2F7DD1', '#FFFFFF'],
+  ['جنگلی', '#EEF5EF', '#FFFFFF', '#15241A', '#5A6E60', '#D4E4D8', '#2E8B57', '#FFFFFF'],
+  ['یاسی', '#F3F0F9', '#FFFFFF', '#211A30', '#6A6280', '#E1DAF0', '#7C4DCC', '#FFFFFF'],
+  ['صورتی', '#FBF0F4', '#FFFFFF', '#2E1820', '#80606C', '#F0D8E2', '#D0457A', '#FFFFFF'],
+  ['فیروزه‌ای', '#ECF7F7', '#FFFFFF', '#0F2626', '#557070', '#D0E8E8', '#0E9F9A', '#FFFFFF'],
+  ['مرجانی', '#FCF2EE', '#FFFFFF', '#2E1A14', '#80665C', '#F2DDD4', '#E0613F', '#FFFFFF'],
+  ['لیمویی', '#F7F8EC', '#FFFFFF', '#23260F', '#6B6F50', '#E4E7C8', '#9AA316', '#1C1E05'],
+  ['خاکستری', '#F1F2F4', '#FFFFFF', '#1C1F24', '#646A73', '#DCDFE4', '#4B5563', '#FFFFFF'],
+  ['شنی', '#F6EFE3', '#FFFAF1', '#2C2418', '#7A6C57', '#E8DBC4', '#C08A2E', '#1E1404'],
+  ['نعنایی', '#EDF8F3', '#FFFFFF', '#132A20', '#58726A', '#D2EBDF', '#20A070', '#FFFFFF'],
+  ['قرمز آجری', '#F8F0EE', '#FFFFFF', '#2A1714', '#7A625D', '#EBD7D2', '#B33A2B', '#FFFFFF'],
+  ['اقیانوسی', '#EAF1F7', '#FFFFFF', '#0E1D2C', '#566878', '#CFDDEA', '#1B5E91', '#FFFFFF'],
+  ['کنتراست بالا', '#FFFFFF', '#FFFFFF', '#000000', '#333333', '#9A9A9A', '#0040C0', '#FFFFFF'],
+  ['شب', '#17181B', '#202226', '#E8E6E3', '#9A9690', '#33363C', '#E8920C', '#1A1203'],
+  ['ذغالی', '#121212', '#1C1C1C', '#ECECEC', '#9E9E9E', '#2E2E2E', '#F0B429', '#1A1203'],
+  ['نیمه‌شب آبی', '#0F1724', '#172234', '#E3EAF4', '#8C9AB0', '#263449', '#4C9AFF', '#06121F'],
+  ['جنگل شب', '#101A14', '#18251D', '#E2EEE6', '#8CA596', '#26382C', '#3FBF7F', '#06140C'],
+  ['بنفش تیره', '#17121F', '#211A2C', '#ECE6F5', '#9F95B3', '#342A44', '#A57BFF', '#140A24'],
+  ['قهوه‌ای', '#1C1511', '#271E18', '#F0E6DC', '#A8998B', '#3A2E25', '#D99A4E', '#1E1206'],
+  ['فیروزه شب', '#0E1A1B', '#152627', '#DFF0F0', '#87A6A6', '#223A3B', '#2CC6BE', '#041616'],
+  ['شرابی', '#1E1215', '#2A191D', '#F3E4E7', '#AD9298', '#40262C', '#E0607E', '#1E0610'],
+  ['ماه', '#1B1E24', '#242830', '#E6E9EF', '#959CA8', '#363B45', '#8FB3E0', '#0B1626'],
+  ['کهربا', '#191510', '#231D16', '#F2E8DA', '#A79A86', '#3A3125', '#FFB020', '#1E1404'],
+  ['ترمینال', '#0B0F0B', '#121912', '#C8F5C8', '#7FA67F', '#1F2C1F', '#39D353', '#031203'],
+  ['سرمه‌ای', '#141A2E', '#1C2440', '#E4E8F6', '#929BBA', '#2C3658', '#F2C14E', '#1E1604'],
+  ['گرافیتی', '#1E1F22', '#2A2B2F', '#E9E9EA', '#9C9DA2', '#3B3C41', '#FF7A45', '#200A02'],
+  ['صورتی شب', '#1C1219', '#281A24', '#F5E6F0', '#AE93A6', '#3E2838', '#FF6FB5', '#200615'],
+  ['قطبی', '#1A2128', '#222B34', '#E6EEF5', '#97A6B4', '#33404D', '#7FD1E8', '#06181F'],
+];
+function applyTheme(i) {
+  const t = THEMES[i] || THEMES[0], [, bg, panel, text, muted, border, accent, at] = t, r = document.documentElement.style;
+  const mix = (a, p, b) => `color-mix(in srgb, ${a} ${p}%, ${b})`;
+  const dark = parseInt(bg.slice(1, 3), 16) < 0x60;
+  Object.entries({ bg, panel, card: panel, sidebar: panel, text, muted, border, accent, 'accent-text': at,
+    card2: mix(panel, dark ? 92 : 96, text), sel: mix(accent, dark ? 22 : 14, panel), input: dark ? mix(panel, 90, text) : panel })
+    .forEach(([k, v]) => r.setProperty('--' + k, v));
+  document.documentElement.classList.toggle('darkui', dark);
+}
+applyTheme(+localStorage.getItem('theme') || 0);
+function themePicker(btn) {
+  const m = $(`<div class="ctx themes"></div>`);
+  THEMES.forEach((t, i) => {
+    const b = $(`<button type="button" title="${esc(t[0])}"><span class="sw" style="background:${t[1]};border-color:${t[5]}"><i style="background:${t[2]}"></i><i style="background:${t[6]}"></i></span>${esc(t[0])}</button>`);
+    if ((+localStorage.getItem('theme') || 0) === i) b.classList.add('cur');
+    b.onmouseenter = () => applyTheme(i);  // live preview while pointing
+    b.onclick = () => { localStorage.setItem('theme', i); m.remove(); applyTheme(i); toast('پوسته: ' + t[0]); };
+    m.append(b);
+  });
+  const close = e => { if (m.contains(e.target)) return; m.remove(); applyTheme(+localStorage.getItem('theme') || 0); document.removeEventListener('mousedown', close, true); };
+  document.addEventListener('mousedown', close, true);
+  document.body.append(m);
+  const r = btn.getBoundingClientRect();
+  m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(4, r.left) + 'px';
+}
 
 // ---- side menu: sections in NAV order, each with its own colour; the user drags sections up/down and pages within or
 // between sections. The order is kept in localStorage 'navorder' as [[section title, [page ids]], ...]; right-click = default.

@@ -20,7 +20,7 @@ body { display: flex; font: 13px/1.6 Vazirmatn, Tahoma, sans-serif; background: 
 #nav { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 #nav h6 { margin: 0; padding: 10px 26px 2px 0; font-size: 11px; color: var(--muted); }
-#nav a { display: flex; gap: 10px; align-items: center; margin: 1px 12px; padding: 6px 12px; border-radius: 8px; color: #4A4741;
+#nav a { display: flex; gap: 10px; align-items: center; margin: 1px 12px; padding: 6px 12px; border-radius: 8px; color: color-mix(in srgb, var(--text) 82%, var(--panel));
   cursor: pointer; border-right: 3px solid transparent; text-decoration: none; }
 #nav a:hover { background: var(--card2); color: var(--text); }
 #nav a.on { background: var(--sel); color: var(--text); font-weight: 700; border-right-color: var(--accent); } /* the paint mark on a cast pile */
@@ -214,3 +214,12 @@ table[data-cw] td, table[data-cw] th { border: 1px solid var(--border); }
 #nav .navtop { height: 4px; }
 #nav .dropbefore { box-shadow: 0 -2px 0 var(--accent); }
 #nav .dropafter { box-shadow: 0 2px 0 var(--accent); }
+/* theme picker: a grid of swatches (background, panel, accent) under the palette button */
+.ctx.themes { display: grid; grid-template-columns: repeat(3, 170px); max-width: none; max-height: 70vh; overflow-y: auto; }
+.ctx.themes button { display: flex; gap: 8px; align-items: center; }
+.ctx.themes button.cur { background: var(--sel); font-weight: 700; }
+.ctx.themes .sw { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid; border-radius: 6px; flex: none; }
+.ctx.themes .sw i { width: 12px; height: 16px; border-radius: 3px; }
+#theme { padding: 5px 10px; } #theme .mdi { font-size: 18px; }
+/* dark themes: inputs, buttons and scrollbars follow */
+html.darkui { color-scheme: dark; }

@@ -2055,13 +2055,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو',
-  ['pillar', 'production'], ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'],
-  ['hammer-wrench', 'piecework'], ['printer', 'forms'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
-  ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
-  ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
-  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'], ['delete', 'cleanup'],
-  ['history', 'audit'], ['information', 'settings']];
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   const p = PAGES[id] || { title: id, sub: '', build: pg => pg.append($(`<div class="card fill"><div class="empty">${icon('folder-open')}<b>این صفحه در مرحله‌های بعد ساخته می‌شود</b></div></div>`)) };

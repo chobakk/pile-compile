@@ -307,6 +307,8 @@ namespace PileCompile
         // ---------------------------------------------------------------- payroll: _app_months / _calc / compute_payroll / ensure_payroll
         static readonly string[] PayInputs = { "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h" };
         const string ManualCdays = "روز کنتراتی دستی";
+        // paid outside this app (managers: احمدرضا کاروان، عنایت اله محمودیان مهر): attendance only, never on money pages (user 2026-12-08)
+        public const string NoMoney = "e.national_id NOT IN ('1284721191','4240090954')";
         static readonly Dictionary<string, long> FixedPay = new Dictionary<string, long> { { "1741869137", 750000000 } };  // مصطفی داودی
 
         static List<int[]> AppMonths(int[] until)
@@ -331,7 +333,8 @@ namespace PileCompile
         static void Calc(Row r, string nid)
         {
             Func<string, double> g = k => D(r[k]);
-            double hours = (g("attendance_days") - g("contract_days")) * 10 - g("disciplinary_h") - g("hourly_deduction_h") + g("incentive_ot_h") + g("hourly_ot_h");
+            // کسر انضباطی removed from کارکرد و حقوق (user 2026-12-08): no longer deducted, column hidden
+            double hours = (g("attendance_days") - g("contract_days")) * 10 - g("hourly_deduction_h") + g("incentive_ot_h") + g("hourly_ot_h");
             r["final_hours"] = hours;
             if (FixedPay.ContainsKey(nid)) r["final_pay"] = FixedPay[nid];
             else r["final_pay"] = Truthy(r["daily_wage"]) ? (object)(Round(hours * L(r["daily_wage"]) / 10) + L(r["piecework_amount"])) : null;
@@ -413,7 +416,7 @@ namespace PileCompile
             var debt = CarriedDebt(year, month);
             var outl = new List<Row>();
             foreach (var p in Db.Query(@"SELECT p.*, e.id AS eid, e.first_name, e.last_name, e.national_id, e.job_title FROM payroll_record p
-                    JOIN employee e ON e.id = p.employee_id WHERE p.year=? AND p.month=? ORDER BY e.last_name", year, month))
+                    JOIN employee e ON e.id = p.employee_id WHERE p.year=? AND p.month=? AND " + NoMoney + " ORDER BY e.last_name", year, month))
             {
                 long eid = L(p["eid"]);
                 long a = adv.ContainsKey(eid) && adv[eid] != 0 ? adv[eid] : L(p["advance"]);
@@ -483,7 +486,7 @@ namespace PileCompile
             var paid = PayrollKeys();
             var outl = new List<Row>();
             foreach (var a in Db.Query(@"SELECT a.*, e.first_name, e.last_name, e.national_id, e.job_title FROM advance a JOIN employee e ON e.id = a.employee_id
-                    WHERE a.paid_on BETWEEN ? AND ? ORDER BY a.paid_on DESC", start, end))
+                    WHERE a.paid_on BETWEEN ? AND ? AND " + NoMoney + " ORDER BY a.paid_on DESC", start, end))
             {
                 var r = new Row { { "id", a["id"] }, { "date", a["paid_on"] }, { "name", (a["first_name"] + " " + a["last_name"]).Trim() }, { "national_id", a["national_id"] },
                     { "job", a["job_title"] }, { "amount", a["amount"] }, { "account", a["account"] }, { "receipt", a["receipt"] }, { "notes", a["notes"] } };
@@ -516,7 +519,7 @@ namespace PileCompile
             var paid = PayrollKeys();
             var per = new Dictionary<long, Row>();
             var order = new List<long>();
-            foreach (var a in Db.Query(@"SELECT a.*, e.first_name, e.last_name, e.national_id, e.job_title FROM advance a JOIN employee e ON e.id = a.employee_id ORDER BY a.paid_on"))
+            foreach (var a in Db.Query(@"SELECT a.*, e.first_name, e.last_name, e.national_id, e.job_title FROM advance a JOIN employee e ON e.id = a.employee_id WHERE " + NoMoney + " ORDER BY a.paid_on"))
             {
                 long eid = L(a["employee_id"]);
                 Row r;
@@ -589,7 +592,7 @@ namespace PileCompile
             var rows = new Dictionary<long, Row>();
             var order = new List<long>();
             foreach (var p in Db.Query(@"SELECT p.year, p.month, p.final_pay, p.daily_wage, e.id, e.first_name, e.last_name, e.national_id, e.card_no, e.iban
-                    FROM payroll_record p JOIN employee e ON e.id = p.employee_id WHERE p.year*100+p.month BETWEEN ? AND ? ORDER BY p.id",
+                    FROM payroll_record p JOIN employee e ON e.id = p.employee_id WHERE p.year*100+p.month BETWEEN ? AND ? AND " + NoMoney + " ORDER BY p.id",
                     K(months[0][0], months[0][1]), K(end[0], end[1])))
             {
                 long eid = L(p["id"]);

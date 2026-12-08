@@ -37,6 +37,13 @@ namespace PileCompile
         }
 
         /// <summary>'2026-04-21' or '2026-12-07 12:07:21.000000' (as stored by SQLAlchemy) -> '1405/02/01' [+ ' 12:07'].</summary>
+        /// <summary>Stored summaries keep ISO dates (like Python); on screen every yyyy-mm-dd inside text is shown as Shamsi.</summary>
+        public static string ShamsiText(object text)
+        {
+            var s = text as string;
+            return s == null ? null : System.Text.RegularExpressions.Regex.Replace(s, @"\b(19|20)\d\d-\d\d-\d\d\b", m => FromIso(m.Value) ?? m.Value);
+        }
+
         public static string FromIso(object iso, bool withTime = false)
         {
             var s = iso as string;

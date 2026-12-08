@@ -33,13 +33,16 @@ const $ = (html) => { const d = document.createElement('div'); d.innerHTML = htm
 
 // ---- table: search + sort + count + totals + edit + empty state (kinds as the Python Col: text | date | datetime | num | money | nid | bool)
 // col: {key, title, kind, total, edit}; row: _color (bad|warn|accent|muted), _tip; onEdit(row, key, text) -> new row (or throws)
-function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], search = true, onPick, onOpen, onEdit, title } = {}) {
+// add: { fields: { colKey: { type: 'date'|'select'|'num'|'money'|'text', options: () => [[text, value]], value, keep } }, save: async vals => {} }
+//   = a ready entry row under the data with a «+» at its end (Enter also saves); kept fields stay filled for the next row
+function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], search = true, onPick, onOpen, onEdit, title, add } = {}) {
   const el = $(`<div class="tbl">
     <div class="bar">${search ? `<input class="search" placeholder="جستجو…">` : ''}<span class="muted count"></span><span class="grow"></span>
       <button class="xl">${icon('microsoft-excel')} خروجی اکسل</button></div>
     <div class="scroll"></div></div>`);
   const box = el.querySelector('.scroll'), count = el.querySelector('.count'), q = el.querySelector('.search');
   let rows = [], shown = [], sortKey = null, asc = true, sel = null;
+  const addVals = {};
   const center = k => k && k !== 'text';
   const cell = (c, v) => {
     if (v == null || v === '') return '';
@@ -52,16 +55,24 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     shown = needle ? rows.filter(r => cols.some(c => key(r[c.key]).includes(needle))) : rows.slice();
     if (sortKey) shown.sort((a, b) => { const x = a[sortKey] ?? '', y = b[sortKey] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
     count.textContent = fa(shown.length) + ' ردیف';
-    if (!rows.length) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
-    const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}</tr></tfoot>` : '';
+    if (!rows.length && !add) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
+    const tail = add ? '<td></td>' : '';
+    const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
+    const addInput = (k, f) => {
+      const v = addVals[k] ?? f.value ?? '';
+      if (f.type === 'select') return `<select data-add="${k}">${select(f.options(), '— انتخاب —')}</select>`;
+      return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
+    };
+    const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (Enter)">${icon('plus')}</button></td></tr>` : '';
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
-    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}</tr></thead>
+    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add ? '<th></th>' : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
-        `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}</tr>`).join('')}</tbody>${tot}</table>`;
+        `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
+    if (add) for (const [k, f] of Object.entries(add.fields)) if (f.type === 'select' && addVals[k] != null) box.querySelector(`[data-add="${k}"]`).value = addVals[k];
   }
   box.addEventListener('click', e => {
     const th = e.target.closest('th');
-    if (th) { const k = th.dataset.k; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
+    if (th) { const k = th.dataset.k; if (!k) return; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
     const tr = e.target.closest('tr[data-i]');
     if (tr) { sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel); }
   });
@@ -83,6 +94,22 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') finish(false); });
     inp.addEventListener('blur', () => finish(true));
   });
+  if (add) {
+    const keep = (e) => { const i = e.target.closest('[data-add]'); if (i) addVals[i.dataset.add] = i.value; };
+    box.addEventListener('input', keep); box.addEventListener('change', keep);
+    const save = async () => {
+      const v = {};
+      for (const [k, f] of Object.entries(add.fields)) { const raw = en(addVals[k] ?? f.value ?? '').trim(); v[k] = f.type === 'money' ? raw.replace(/\D/g, '') : raw; }
+      try { await add.save(v); } catch { return; }
+      for (const [k, f] of Object.entries(add.fields)) if (!f.keep) delete addVals[k];
+      draw();
+      const first = Object.entries(add.fields).find(([, f]) => !f.keep);
+      first && box.querySelector(`[data-add="${first[0]}"]`)?.focus();
+    };
+    box.addEventListener('click', e => { if (e.target.closest('.addcell .plus')) save(); });
+    box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('[data-add]')) { keep(e); save(); } });
+    box.addEventListener('input', e => { const i = e.target.closest('input[data-add].numin'); if (i && add.fields[i.dataset.add].type === 'money') { const d = en(i.value).replace(/\D/g, ''); i.value = d ? num(d) : ''; addVals[i.dataset.add] = i.value; } });
+  }
   if (q) q.addEventListener('input', draw);
   el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, shown);
   el.set = r => { rows = r || []; sel = null; draw(); };
@@ -142,7 +169,7 @@ function dialog(title, fields, onSave, { ok = 'ذخیره', note, wide } = {}) {
     else if (f.type === 'textarea') inp = `<textarea name="${f.key}" rows="3">${esc(v)}</textarea>`;
     else if (f.type === 'check') inp = `<label><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${esc(f.text || '')}</label>`;
     else if (f.type === 'html') inp = f.html;
-    else inp = `<input name="${f.key}" value="${esc(f.type === 'money' || f.type === 'date' ? fa(v) : v)}" ${f.type === 'date' ? 'placeholder="۱۴۰۵/۰۹/۰۱"' : ''}>`;
+    else inp = `<input name="${f.key}" value="${esc(f.type === 'money' || f.type === 'date' ? fa(v) : v)}" ${f.type === 'date' ? 'placeholder="۱۴۰۵/۰۹/۰۱" data-date' : ''}>`;
     form.append($(`<label class="row"><span>${esc(f.label || '')}</span>${inp}</label>`));
     if (f.type === 'select' && f.value != null) form.querySelector(`[name="${f.key}"]`).value = f.value;
     if (f.hint) form.append($(`<small class="muted">${esc(f.hint)}</small>`));
@@ -307,7 +334,7 @@ async function employeeDialog(id, onDone, contractorId) {
     { key: 'contractor_id', label: 'پیمانکار / کارگاه', type: 'select', options: d.contractors.map(c => [c.name, c.id]), none: '—', value: e.contractor_id ?? contractorId ?? null },
     { key: 'children', label: 'تعداد فرزند', value: e.children ?? 0 },
     { key: 'address', label: 'آدرس', type: 'textarea', value: e.address ?? '' }, { key: 'notes', label: 'توضیحات', type: 'textarea', value: e.notes ?? '' }];
-  dialog(id ? 'ویرایش پرسنل' : 'پرسنل جدید', fields, async v => { await api('employee_save', { ...v, id }); toast('ذخیره شد ✓'); onDone && onDone(); }, { wide: true });
+  dialog(id ? 'ویرایش پرسنل' : 'پرسنل جدید', fields, async v => { const nid = await api('employee_save', { ...v, id }); toast('ذخیره شد ✓'); onDone && onDone(nid); }, { wide: true });
 }
 
 // PersonFile: everything about one national ID
@@ -545,7 +572,7 @@ const PAGES = {
   prices: {
     title: 'قیمت‌ها', sub: 'قیمت هر کار برای هر بازه؛ تولید هر روز با قیمت همان روز حساب می‌شود',
     build(pg, t) {
-      const bar = $(`<div class="bar"><span>قیمت‌ها در تاریخ:</span><input id="on" size="11" placeholder="۱۴۰۵/۰۹/۱۷"></div>`);
+      const bar = $(`<div class="bar"><span>قیمت‌ها در تاریخ:</span><input id="on" size="11" placeholder="۱۴۰۵/۰۹/۱۷" data-date></div>`);
       const chg = $(`<button class="primary">${icon('pencil')} تغییر قیمت</button>`); bar.append($(`<span class="grow"></span>`), chg); let all = [];
       chg.onclick = () => all.length && priceDialog(tb.current() ? tb.current().id : null, all, load);
       const on = bar.querySelector('#on');
@@ -579,7 +606,7 @@ const PAGES = {
         روز کنتراتی، کسورات و اضافه‌کار را با دوبار کلیک در جدول تایپ کنید</p>`);
       const staff = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
         { key: 'daily_wage', title: 'مزد روزانه', kind: 'money' }, { key: 'attendance_days', title: 'روز حضور', kind: 'num', total: 1 },
-        { key: 'contract_days', title: 'روز کنتراتی', kind: 'num', total: 1, edit: 1 }, { key: 'disciplinary_h', title: 'کسر انضباطی (ساعت)', kind: 'num', edit: 1 },
+        { key: 'contract_days', title: 'روز کنتراتی', kind: 'num', total: 1, edit: 1 },
         { key: 'hourly_deduction_h', title: 'کسر ساعتی', kind: 'num', edit: 1 }, { key: 'incentive_ot_h', title: 'اضافه‌کار تشویقی', kind: 'num', edit: 1 },
         { key: 'hourly_ot_h', title: 'اضافه‌کار ساعتی', kind: 'num', edit: 1 }, { key: 'final_hours', title: 'ساعت نهایی', kind: 'num', total: 1 },
         { key: 'piecework_amount', title: 'کنتراتی', kind: 'money', total: 1 }, { key: 'final_pay', title: 'حقوق نهایی', kind: 'money', total: 1 },
@@ -662,7 +689,14 @@ const PAGES = {
       const month = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
         { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1 }, { key: 'status', title: 'وضعیت' },
         { key: 'account', title: 'حساب / کارت' }, { key: 'receipt', title: 'رسید' }, { key: 'notes', title: 'توضیحات' }],
-        { empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده' });
+        { empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
+          add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, name: { type: 'select', options: () => d.people.map(p => [`${p.name} – ${fa(p.national_id)}`, p.id]) },
+            amount: { type: 'money' }, account: { type: 'text' }, notes: { type: 'text' } },
+            save: async v => {
+              if (!v.name) { toast('پرسنل را انتخاب کنید'); throw 0; }
+              await api('save_advance', { date: v.date, employee_id: v.name, amount: v.amount, account: v.account, notes: v.notes });
+              toast('مساعده ثبت شد ✓'); load();
+            } } });
       const tick = $(`<button class="primary">کسر شد ✓</button>`), untick = $(`<button>کسر نشده</button>`);
       const mb = $(`<div class="bar"><span class="muted grow">«کسر از حقوق»: با حقوق همان ماه در برنامه کم می‌شود · «کسر شد ✓»: جای دیگر تسویه شده و دیگر هیچ‌جا کم نمی‌شود</span></div>`);
       mb.append(untick, tick);
@@ -731,7 +765,7 @@ const PAGES = {
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
       bar.append(mp, $(`<span class="grow"></span>`), form, add);
       const c = card(); pg.append(bar, c);
-      let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ;
+      let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ, people = await api('employees', { active: 1 });
       const load = async () => {
         const x = await api('piece_month', { month: mp.value() });
         if (!live(t)) return;
@@ -746,7 +780,17 @@ const PAGES = {
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
                   onEdit: (r, k, v) => api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
-                  onOpen: r => pieceDialog(r.employee_id, r.date, load) }));
+                  onOpen: r => pieceDialog(r.employee_id, r.date, load),
+                  add: { fields: { name: { type: 'select', options: () => people.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]) },
+                      date: { type: 'date', value: lastDay, keep: 1 }, ...Object.fromEntries(sh.items.map(w => ['q_' + w.code, { type: 'num' }])), notes: { type: 'text' } },
+                    save: async v => {
+                      if (!v.name) { toast('پرسنل را انتخاب کنید'); throw 0; }
+                      const q = Object.fromEntries(Object.entries(v).filter(([k, x]) => k.startsWith('q_') && x !== ''));
+                      if (!Object.keys(q).length) { toast('حداقل یک عدد کار وارد کنید'); throw 0; }
+                      for (const [k, x] of Object.entries(q)) await api('piece_cell', { date: v.date, employee_id: v.name, key: k, text: x });
+                      if (v.notes) await api('piece_cell', { date: v.date, employee_id: v.name, key: 'notes', text: v.notes, q });
+                      lastDay = v.date; toast('ثبت شد ✓'); load();
+                    } } }));
           tabsEl = tabs(sheets.map((sh, i) => [sh.title, tbs[i]])); c.append(tabsEl);
         }
         sheets.forEach((sh, i) => tbs[i].set(sh.rows));
@@ -756,8 +800,9 @@ const PAGES = {
         const i = tabsEl.index();
         if (sheets[i].title === 'کل') return toast('یکی از برگه‌های برش، خاموت، فول جوش یا مونتاژ را انتخاب کنید');
         const emps = await api('employees', { active: 1 });
-        dialog('ردیف جدید', [{ key: 'date', label: 'تاریخ', type: 'date', value: lastDay },
-          { key: 'employee_id', label: 'پرسنل', type: 'select', none: '', options: emps.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]) }], async v => {
+        const empOpts = () => emps.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]);
+        const dlg = dialog('ردیف جدید', [{ key: 'date', label: 'تاریخ', type: 'date', value: lastDay },
+          { key: 'employee_id', label: 'پرسنل', type: 'select', none: '', options: empOpts() }], async v => {
           if (!v.employee_id) { toast('پرسنل را انتخاب کنید'); throw 0; }
           lastDay = v.date;
           const rows = tbs[i].rows(), e = emps.find(x => String(x.id) === v.employee_id);
@@ -765,6 +810,14 @@ const PAGES = {
             tbs[i].set([{ name: e.name, national_id: e.national_id, date: v.date, employee_id: e.id, notes: null }, ...sheets[i].rows]);
           toast('عددها را با دوبار کلیک در خانه‌های همین ردیف بنویسید');
         }, { ok: 'افزودن' });
+        // «+» next to the person list: add a new person without leaving this dialog, then pick them
+        const sel = dlg.querySelector('[name="employee_id"]'), pick = $(`<span class="pick"></span>`);
+        const plus = $(`<button type="button" class="plus" title="افزودن نفر جدید">${icon('plus')}</button>`);
+        sel.replaceWith(pick); pick.append(sel, plus);
+        plus.onclick = () => employeeDialog(null, async id => {
+          emps.splice(0, emps.length, ...await api('employees', { active: 1 }));
+          sel.innerHTML = select(empOpts(), ''); sel.value = String(id);
+        });
       };
       load();
     } },
@@ -809,7 +862,7 @@ const PAGES = {
   dailyform: {
     title: 'فرم آمار روزانه', sub: 'از حضور و غیاب همان روز پر می‌شود: صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران',
     async build(pg, t) {
-      const bar = $(`<div class="bar"><span>تاریخ:</span><input size="11" value="${fa(BOOT.todayJ)}"><span class="grow"></span></div>`), day = bar.querySelector('input');
+      const bar = $(`<div class="bar"><span>تاریخ:</span><input size="11" value="${fa(BOOT.todayJ)}" data-date><span class="grow"></span></div>`), day = bar.querySelector('input');
       const pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF برای چاپ</button>`); bar.append(pdf);
       const side = $(`<div class="card side"><h3>ناهار خوشرو (فقط درخواستی)</h3><div class="list"></div></div>`), paper = $(`<div class="paper"></div>`);
       const sp = $(`<div class="split"></div>`); sp.append(side, paper); pg.append(bar, sp);
@@ -835,7 +888,7 @@ const PAGES = {
   project: {
     title: 'کنترل پروژه', sub: 'گزارش روزانه از روی ورودی‌های همان روز ساخته می‌شود · فقط موانع و تعداد ماشین‌ها را اینجا بنویسید',
     async build(pg, t) {
-      const bar = $(`<div class="bar"><span>تاریخ:</span><button class="prev">${icon('chevron-right')} روز قبل</button><input size="11" value="${fa(BOOT.todayJ)}"><button class="next">روز بعد ${icon('chevron-left')}</button><span class="grow"></span>
+      const bar = $(`<div class="bar"><span>تاریخ:</span><button class="prev">${icon('chevron-right')} روز قبل</button><input size="11" value="${fa(BOOT.todayJ)}" data-date><button class="next">روز بعد ${icon('chevron-left')}</button><span class="grow"></span>
         <button class="lr">${icon('image')} لوگو راست</button><button class="ll">${icon('image')} لوگو چپ</button><button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button></div>`);
       const day = bar.querySelector('input');
       const k = [stat('تولید شمع تا دیروز', 'بتن ریزی'), stat('تولید شمع امروز'), stat('مجموع'), stat('اختلاف امروز برنامه'), stat('اختلاف کلی برنامه')];
@@ -892,7 +945,7 @@ const PAGES = {
         <label data-p="year">سال <input name="year" style="width:70px"></label>
         <label data-p="month">ماه <select name="month">${select(MONTHS.map((m, i) => [m, i + 1]), '—')}</select></label>
         <label data-p="contractor">پیمانکار <select name="contractor_id">${select(BOOT.contractors.map(c => [c.name, c.id]), '—')}</select></label>
-        <label data-p="eff">مزد از تاریخ <input name="effective_from" placeholder="۱۴۰۵/۰۲/۰۱" style="width:110px"></label>
+        <label data-p="eff">مزد از تاریخ <input name="effective_from" placeholder="۱۴۰۵/۰۲/۰۱" style="width:110px" data-date></label>
         <label data-p="active"><input type="checkbox" name="active"> پرسنل فعال</label>
         <span class="grow"></span><button class="replan">${icon('refresh')} اعمال و بازخوانی</button></div>`);
       const probs = $(`<div class="problems"></div>`);
@@ -1045,3 +1098,64 @@ setInterval(async () => {
     if (s.state === 'ready' && !document.querySelector('.modal')) api('update_install');
   } catch { }
 }, 60000);
+
+
+// ---- Jalali date picker: any <input data-date> opens a month calendar; typing by hand still works
+const jdiv = (a, b) => ~~(a / b), jmod = (a, b) => a - ~~(a / b) * b;
+function jalCal(jy) {  // jalaali-js: leap flag + Gregorian day of 1 Farvardin
+  const BR = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+  let gy = jy + 621, leapJ = -14, jp = BR[0], jm, jump = 0, n, i;
+  for (i = 1; i < BR.length; i++) { jm = BR[i]; jump = jm - jp; if (jy < jm) break; leapJ += jdiv(jump, 33) * 8 + jdiv(jmod(jump, 33), 4); jp = jm; }
+  n = jy - jp; leapJ += jdiv(n, 33) * 8 + jdiv(jmod(n, 33) + 3, 4);
+  if (jmod(jump, 33) === 4 && jump - n === 4) leapJ += 1;
+  const march = 20 + leapJ - (jdiv(gy, 4) - jdiv((jdiv(gy, 100) + 1) * 3, 4) - 150);
+  if (jump - n < 6) n = n - jump + jdiv(jump + 4, 33) * 33;
+  let leap = jmod(jmod(n + 1, 33) - 1, 4); if (leap === -1) leap = 4;
+  return { leap, gy, march };
+}
+const g2d = (gy, gm, gd) => jdiv((gy + jdiv(gm - 8, 6) + 100100) * 1461, 4) + jdiv(153 * jmod(gm + 9, 12) + 2, 5) + gd - 34840408 - jdiv(jdiv(gy + 100100 + jdiv(gm - 8, 6), 100) * 3, 4) + 752;
+const jDays = (y, m) => m <= 6 ? 31 : m <= 11 ? 30 : jalCal(y).leap === 0 ? 30 : 29;
+const jWeekday = (y, m, d) => { const c = jalCal(y); return (g2d(c.gy, 3, c.march) + (m - 1) * 31 - jdiv(m, 7) * (m - 7) + d - 1 + 2) % 7; };  // 0 = شنبه
+const pad2 = n => String(n).padStart(2, '0');
+
+let dpEl = null;
+function closeDatePicker() { dpEl && dpEl.remove(); dpEl = null; }
+function openDatePicker(inp) {
+  closeDatePicker();
+  const today = BOOT.todayJ.split('/').map(Number);
+  const cur = (en(inp.value).trim().match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/) || []).slice(1).map(Number);
+  let [y, m] = cur.length && cur[1] >= 1 && cur[1] <= 12 ? cur : today;
+  dpEl = $(`<div class="datepick"></div>`);
+  const pick = (d) => { inp.value = fa(`${y}/${pad2(m)}/${pad2(d)}`); closeDatePicker(); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+  const draw = () => {
+    const first = jWeekday(y, m, 1), n = jDays(y, m);
+    let cells = '';
+    for (let i = 0; i < first; i++) cells += '<span></span>';
+    for (let d = 1; d <= n; d++) {
+      const cls = [d === cur[2] && m === cur[1] && y === cur[0] ? 'on' : '', d === today[2] && m === today[1] && y === today[0] ? 'today' : '', (first + d - 1) % 7 === 6 ? 'fri' : ''].join(' ');
+      cells += `<button type="button" class="${cls}" data-d="${d}">${fa(d)}</button>`;
+    }
+    dpEl.innerHTML = `<div class="dp-head"><button type="button" class="dp-prev" title="ماه قبل">${icon('chevron-right')}</button><b>${MONTHS[m - 1]} ${fa(y)}</b><button type="button" class="dp-next" title="ماه بعد">${icon('chevron-left')}</button></div>
+      <div class="dp-wd">${WD.map(w => `<span>${w[0]}</span>`).join('')}</div><div class="dp-grid">${cells}</div>
+      <div class="dp-foot"><button type="button" class="dp-today">امروز</button><button type="button" class="dp-clear">پاک کردن</button></div>`;
+  };
+  dpEl.addEventListener('mousedown', e => e.preventDefault());  // keep focus in the input
+  dpEl.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.d) return pick(+b.dataset.d);
+    if (b.classList.contains('dp-prev')) { if (--m < 1) { m = 12; y--; } }
+    else if (b.classList.contains('dp-next')) { if (++m > 12) { m = 1; y++; } }
+    else if (b.classList.contains('dp-today')) { [y, m] = today; return pick(today[2]); }
+    else if (b.classList.contains('dp-clear')) { inp.value = ''; closeDatePicker(); inp.dispatchEvent(new Event('change', { bubbles: true })); return; }
+    draw();
+  });
+  draw();
+  document.body.append(dpEl);
+  const r = inp.getBoundingClientRect(), h = dpEl.offsetHeight, w = dpEl.offsetWidth;
+  dpEl.style.top = (r.bottom + 4 + h > innerHeight ? Math.max(4, r.top - h - 4) : r.bottom + 4) + 'px';
+  dpEl.style.left = Math.min(Math.max(4, r.right - w), innerWidth - w - 4) + 'px';
+}
+document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('input[data-date]')) openDatePicker(e.target); else if (dpEl && !dpEl.contains(e.target)) closeDatePicker(); });
+document.addEventListener('mousedown', e => { if (dpEl && !dpEl.contains(e.target) && !(e.target.matches && e.target.matches('input[data-date]'))) closeDatePicker(); });
+document.addEventListener('click', e => { if (e.target.matches && e.target.matches('input[data-date]') && !dpEl) openDatePicker(e.target); });
+document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e.key === 'Tab' || e.key === 'Enter')) { closeDatePicker(); if (e.key === 'Escape') e.stopPropagation(); } }, true);

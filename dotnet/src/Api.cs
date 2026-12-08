@@ -94,7 +94,7 @@ namespace PileCompile
             var ym = S(a, "month") != null ? Ym(a, "month") : Money.LatestAdvanceMonth() ?? Money.TodayYM();
             var mr = Money.MonthRange(ym[0], ym[1]);
             return new { month = Ymd(ym), rows = J(Money.ListAdvances(mr[0], mr[1]), "date"), balances = J(Money.AdvanceBalances(), "last"),
-                         people = Db.Query("SELECT id, first_name || ' ' || last_name AS name, national_id FROM employee WHERE active = 1 ORDER BY last_name, first_name") };
+                         people = Db.Query("SELECT id, first_name || ' ' || last_name AS name, national_id FROM employee e WHERE active = 1 AND " + Money.NoMoney + " ORDER BY last_name, first_name") };
         }
 
         static object SetDeducted(Dictionary<string, object> a)
@@ -329,8 +329,8 @@ namespace PileCompile
                     at = Jalali.FromIso(r["at"], true),
                     action = Actions.TryGetValue(act, out tr) ? tr : act,
                     module = r["module"],
-                    summary = (r["summary"] ?? "") + (r["reason"] != null ? " (دلیل: " + r["reason"] + ")" : ""),
-                    changes = ch.Length > 400 ? ch.Substring(0, 400) : ch,
+                    summary = Jalali.ShamsiText((r["summary"] ?? "") + (r["reason"] != null ? " (دلیل: " + r["reason"] + ")" : "")),
+                    changes = Jalali.ShamsiText(ch.Length > 400 ? ch.Substring(0, 400) : ch),
                 });
             }
             return outRows;

@@ -141,3 +141,20 @@ svg.trend { width: 100%; height: 170px; }
 button.danger { color: var(--bad); border-color: var(--bad); }
 .scrollpage > *, .scrollpage .split, .scrollpage .card { flex-shrink: 0; } .scrollpage .split { flex: none; align-items: stretch; } .scrollpage .col > .card { flex: 1; }
 .scrollpage > .card { flex: none; }
+
+.pick { display: flex; gap: 6px; }
+.pick select { flex: 1; min-width: 0; }
+.pick .plus { padding: 0 10px; }
+
+.datepick { position: fixed; z-index: 1000; width: 252px; padding: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.45); direction: rtl; }
+.datepick .dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.datepick .dp-head button { padding: 2px 8px; }
+.datepick .dp-wd, .datepick .dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.datepick .dp-wd span { font-size: 11px; opacity: .6; padding-bottom: 4px; }
+.datepick .dp-grid button { padding: 0; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--text); }
+.datepick .dp-grid button:hover { background: var(--sel); }
+.datepick .dp-grid button.fri { color: var(--bad); }
+.datepick .dp-grid button.today { outline: 1px solid var(--accent); }
+.datepick .dp-grid button.on { background: var(--accent); color: var(--accent-text); }
+.datepick .dp-foot { display: flex; justify-content: space-between; margin-top: 8px; }
+.datepick .dp-foot button { padding: 2px 10px; }

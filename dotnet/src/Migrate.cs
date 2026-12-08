@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace PileCompile
+{
+    /// <summary>Port of migrations/versions 0002–0006 and seed_service.seed_defaults: an older Python DB is upgraded
+    /// (after a pre_migration backup) instead of refused. SQL copied from a real 0006 DB so the result matches Alembic's.</summary>
+    static class Migrate
+    {
+        static string Now { get { return DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.ffffff"); } }
+
+        static readonly string[][] Machines = {
+            new[] { "دیگ بخار ظرفیت 2 تن", "دستگاه", "equipment", "2", "1" }, new[] { "برش آرماتور", "دستگاه", "equipment", "2", "2" },
+            new[] { "خم کن آرماتور", "دستگاه", "equipment", "1", "1" }, new[] { "خاموت زن", "دستگاه", "equipment", "9", "5" },
+            new[] { "رکتیفایر 3 فاز", "دستگاه", "equipment", "4", "4" }, new[] { "موتور جوش تک فاز", "دستگاه", "equipment", "3", "3" },
+            new[] { "قالب 15 متری", "عدد", "count", "0", "72" }, new[] { "چادر برزنتی", "عدد", "count", "0", "18" },
+            new[] { "کانکس", "عدد", "equipment", "2", "2" }, new[] { "کانتینر انبار  و متریال", "عدد", "equipment", "1", "1" } };
+
+        static void Step(Db db, string to)
+        {
+            switch (to)
+            {
+                case "0002":
+                    db.Exec(@"CREATE TABLE advance (
+	id INTEGER NOT NULL,
+	employee_id INTEGER NOT NULL,
+	paid_on DATE NOT NULL,
+	amount INTEGER NOT NULL,
+	account VARCHAR(100),
+	receipt VARCHAR(200),
+	notes TEXT,
+	source VARCHAR(20) NOT NULL,
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL,
+	CONSTRAINT pk_advance PRIMARY KEY (id),
+	CONSTRAINT ck_advance_amount_positive CHECK (amount > 0),
+	CONSTRAINT fk_advance_employee_id_employee FOREIGN KEY(employee_id) REFERENCES employee (id)
+)");
+                    db.Exec("CREATE INDEX ix_advance_employee_id ON advance (employee_id)");
+                    db.Exec("CREATE INDEX ix_advance_paid_on ON advance (paid_on)");
+                    break;
+                case "0003": db.Exec("UPDATE work_item SET unit = 'بندل' WHERE \"group\" = 'rebar_cut'"); break;
+                case "0004": db.Exec("ALTER TABLE advance ADD COLUMN deducted_on DATE"); break;
+                case "0005":
+                    db.Exec(@"CREATE TABLE machine (
+	id INTEGER NOT NULL,
+	name VARCHAR(100) NOT NULL,
+	unit VARCHAR(20) NOT NULL,
+	kind VARCHAR(10) NOT NULL,
+	total INTEGER NOT NULL,
+	default_active INTEGER NOT NULL,
+	sort INTEGER NOT NULL,
+	active BOOLEAN NOT NULL,
+	created_at DATETIME,
+	updated_at DATETIME,
+	CONSTRAINT pk_machine PRIMARY KEY (id)
+)");
+                    db.Exec(@"CREATE TABLE project_day (
+	day DATE NOT NULL,
+	problems TEXT,
+	machines TEXT,
+	created_at DATETIME,
+	updated_at DATETIME,
+	CONSTRAINT pk_project_day PRIMARY KEY (day)
+)");
+                    var now = Now;
+                    for (int i = 0; i < Machines.Length; i++)
+                    {
+                        var m = Machines[i];
+                        db.Exec("INSERT INTO machine(name, unit, kind, total, default_active, sort, active, created_at, updated_at) VALUES(?,?,?,?,?,?,1,?,?)",
+                                m[0], m[1], m[2], long.Parse(m[3]), long.Parse(m[4]), (long)i, now, now);
+                    }
+                    break;
+                case "0006": db.Exec("ALTER TABLE attendance ADD COLUMN lunch BOOLEAN DEFAULT 0 NOT NULL"); break;
+            }
+        }
+
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006" };
+
+        /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
+        public static bool Known(string rev) { return Order.Contains(rev); }
+
+        /// <summary>Upgrade from rev to App.Schema in one transaction; the caller has already made the backup.</summary>
+        public static void Upgrade(Db db, string rev)
+        {
+            db.Exec("BEGIN");
+            try
+            {
+                foreach (var to in Order.SkipWhile(r => r != rev).Skip(1)) Step(db, to);
+                db.Exec("UPDATE alembic_version SET version_num = ?", App.Schema);
+                db.Exec("COMMIT");
+            }
+            catch { db.Exec("ROLLBACK"); throw; }
+        }
+
+        // ---------------------------------------------------------------- seed_service.seed_defaults (only inserts what is missing)
+        static readonly int[][] Combos = { new[] { 1, 12 }, new[] { 1, 15 }, new[] { 2, 12 }, new[] { 2, 15 } };
+
+        public static void Seed(Db db)
+        {
+            string now = Now;
+            var have = new HashSet<string>(db.Query("SELECT name FROM contractor").Select(r => (string)r["name"]));
+            foreach (var c in new[] { new[] { "محمودیان", "محمودیان", "پیمانکار اصلی تولید شمع بتنی و نظارت تولید" }, new[] { "خوشرو", "سبد باف", "ساخت سبد آرماتور (سبدبافی)" },
+                                      new[] { "دورقی", "بتن ریز", "بتن‌ریزی، قالب‌بندی و درآوردن شمع" } })
+                if (!have.Contains(c[0])) db.Exec("INSERT INTO contractor(name, workshop_label, role, active, created_at, updated_at) VALUES(?,?,?,1,?,?)", c[0], c[1], c[2], now, now);
+
+            foreach (var t in new[] { new[] { "pile_type", "پارت {0} - {1} متری" }, new[] { "basket_type", "سبد پارت {0} - {1} متری" } })
+            {
+                var got = new HashSet<string>(db.Query("SELECT part, length_m FROM " + t[0]).Select(r => Money.L(r["part"]) + "/" + Money.D(r["length_m"])));
+                foreach (var pl in Combos)
+                    if (!got.Contains(pl[0] + "/" + pl[1])) db.Exec("INSERT INTO " + t[0] + "(part, length_m, title, active) VALUES(?,?,?,1)", (long)pl[0], (double)pl[1], string.Format(t[1], pl[0], pl[1]));
+            }
+
+            var sizes = new HashSet<string>(db.Query("SELECT kind, size_mm FROM material_size").Select(r => r["kind"] + "/" + Money.L(r["size_mm"])));
+            foreach (var ks in new[] { "stirrup/8", "stirrup/10", "rebar/8", "rebar/10", "rebar/20" })
+                if (!sizes.Contains(ks)) db.Exec("INSERT INTO material_size(kind, size_mm, active) VALUES(?,?,1)", ks.Split('/')[0], long.Parse(ks.Split('/')[1]));
+
+            Func<string, Dictionary<string, long>> typeIds = tb => db.Query("SELECT id, part, length_m FROM " + tb).ToDictionary(r => Money.L(r["part"]) + "/" + Money.D(r["length_m"]), r => Money.L(r["id"]));
+            var pt = typeIds("pile_type"); var bt = typeIds("basket_type");
+            var codes = new HashSet<string>(db.Query("SELECT code FROM work_item").Select(r => (string)r["code"]));
+            foreach (var it in WorkItems(pt, bt))
+                if (!codes.Contains((string)it[0]))
+                    db.Exec("INSERT INTO work_item(code, title, \"group\", unit, per_person, pile_type_id, basket_type_id, sort, active) VALUES(?,?,?,?,?,?,?,?,1)", it);
+
+            if (Money.L(db.Scalar("SELECT count(*) FROM price")) == 0)
+            {
+                var ids = db.Query("SELECT code, id FROM work_item").ToDictionary(r => (string)r["code"], r => Money.L(r["id"]));
+                foreach (var kv in Rates())
+                {
+                    bool assembly = kv.Key.StartsWith("assembly_");
+                    db.Exec("INSERT INTO price(work_item_id, unit_price, basis, effective_from, effective_to, notes, created_at) VALUES(?,?,?,?,?,?,?)",
+                            ids[kv.Key], kv.Value.Item1, kv.Value.Item2, "2026-04-21", assembly ? "2026-10-22" : null, "از فایل‌های اکسل", now);
+                    if (assembly)
+                        db.Exec("INSERT INTO price(work_item_id, unit_price, basis, effective_from, effective_to, notes, created_at) VALUES(?,?,?,?,NULL,?,?)",
+                                ids[kv.Key], 500000L, kv.Value.Item2, "2026-10-23", "تغییر قیمت مونتاژ از آبان ۱۴۰۵", now);
+                }
+            }
+
+            var keys = new HashSet<string>(db.Query("SELECT key FROM app_setting").Select(r => (string)r["key"]));
+            foreach (var s in new[] { new[] { "curing_steam_hours", "13" }, new[] { "curing_total_hours", "18" }, new[] { "employee_contractor_exclusions", "[]" }, new[] { "auto_backup_daily", "true" } })
+                if (!keys.Contains(s[0])) db.Exec("INSERT INTO app_setting(key, value) VALUES(?,?)", s[0], s[1]);
+        }
+
+        static List<object[]> WorkItems(Dictionary<string, long> pt, Dictionary<string, long> bt)
+        {
+            var items = new List<object[]>();
+            for (int i = 0; i < Combos.Length; i++)
+            {
+                int p = Combos[i][0], l = Combos[i][1];
+                items.Add(new object[] { "basket_p" + p + "_" + l, "سبد پارت " + p + " - " + l + " متری", "basket", "عدد", 0L, null, bt[p + "/" + (double)l], (long)(10 + i) });
+                items.Add(new object[] { "pour_p" + p + "_" + l, "بتن‌ریزی پارت " + p + " - " + l + " متری", "concrete", "عدد", 0L, pt[p + "/" + (double)l], null, (long)(20 + i) });
+            }
+            var ops = new[] { new[] { "cover_make", "ساخت کاور" }, new[] { "mold_oil", "روغن‌کاری قالب" }, new[] { "pile_demold", "درآوردن شمع" },
+                              new[] { "basket_place_12", "جاگذاری سبد ۱۲ متری" }, new[] { "basket_place_15", "جاگذاری سبد ۱۵ متری" }, new[] { "box_place", "جاگذاری باکس" } };
+            for (int i = 0; i < ops.Length; i++) items.Add(new object[] { ops[i][0], ops[i][1], "concrete_op", "عدد", 0L, null, null, (long)(30 + i) });
+            var cons = new[] { new[] { "rebar_used", "میلگرد مصرف‌شده" }, new[] { "stirrup_used", "خاموت مصرف‌شده" }, new[] { "box_used", "باکس مصرف‌شده" } };
+            for (int i = 0; i < cons.Length; i++) items.Add(new object[] { cons[i][0], cons[i][1], "consumption", "عدد", 0L, null, null, (long)(40 + i) });
+            var per = new[] { new[] { "rebar_cut", "rebar_cut_8", "برش میلگرد ۸" }, new[] { "rebar_cut", "rebar_cut_10", "برش میلگرد ۱۰" },
+                new[] { "rebar_cut", "rebar_cut_20_low", "برش میلگرد ۲۰ کم" }, new[] { "rebar_cut", "rebar_cut_20_high", "برش میلگرد ۲۰ زیاد" },
+                new[] { "stirrup", "stirrup_8", "خاموت ۸" }, new[] { "stirrup", "stirrup_10", "خاموت ۱۰" },
+                new[] { "box_weld", "weld_tip", "فول جوش باکس نوک با شاخک" }, new[] { "box_weld", "weld_mid", "فول جوش باکس میانی با شاخک" },
+                new[] { "box_weld", "weld_hammer", "فول جوش باکس چکش‌خور با شاخک" },
+                new[] { "box_assembly", "assembly_tip", "مونتاژ باکس نوک با شاخک" }, new[] { "box_assembly", "assembly_mid", "مونتاژ باکس میانی با شاخک" },
+                new[] { "box_assembly", "assembly_hammer", "مونتاژ باکس چکش‌خور با شاخک" } };
+            for (int i = 0; i < per.Length; i++) items.Add(new object[] { per[i][1], per[i][2], per[i][0], per[i][0] == "rebar_cut" ? "بندل" : "عدد", 1L, null, null, (long)(50 + i) });
+            return items;
+        }
+
+        static Dictionary<string, Tuple<long, string>> Rates()
+        {
+            var r = new Dictionary<string, Tuple<long, string>>();
+            foreach (var pl in Combos) r["basket_p" + pl[0] + "_" + pl[1]] = Tuple.Create(1500000L, "per_meter");
+            foreach (var pl in Combos) r["pour_p" + pl[0] + "_" + pl[1]] = Tuple.Create(1100000L, "per_meter");
+            r["rebar_cut_8"] = Tuple.Create(17000000L, "per_piece"); r["rebar_cut_10"] = Tuple.Create(17000000L, "per_piece");
+            r["rebar_cut_20_low"] = Tuple.Create(10000000L, "per_piece"); r["rebar_cut_20_high"] = Tuple.Create(15000000L, "per_piece");
+            r["stirrup_8"] = Tuple.Create(15000L, "per_piece"); r["stirrup_10"] = Tuple.Create(15000L, "per_piece");
+            foreach (var w in new[] { "weld_tip", "weld_mid", "weld_hammer" }) r[w] = Tuple.Create(1000000L, "per_piece");
+            foreach (var w in new[] { "assembly_tip", "assembly_mid", "assembly_hammer" }) r[w] = Tuple.Create(400000L, "per_piece");
+            return r;
+        }
+    }
+}

@@ -51,3 +51,13 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - GitHub Release in chobakk/pile-compile, tag v1.0.0, asset PileCompile.exe from dist\.
 - Every Python 0.3.x install sees 1.0.0 > 0.3.5 and swaps itself to this exe at its next check (same folder, same DB, same %LOCALAPPDATA%\PileCompile).
 - Target PCs need the Microsoft Edge WebView2 Runtime (part of Windows 11; Windows 10 usually has it with Edge).
+
+## 1.0.1 (released 2026-12-08, https://github.com/chobakk/pile-compile/releases/tag/v1.0.1)
+- Startup update: small window checks GitHub (15 s), downloads with progress, pre_update backup, swap + restart (tested end to end with PILECOMPILE_FAKE_VERSION=0.9). Hourly background check kept.
+- Old DBs: src\Migrate.cs ports Alembic 0002–0006 (pre_migration backup, one transaction) + seed_defaults on every start. Tested: a real DB downgraded to 0001 upgrades to the same tables/data as Python init_database.
+- Shamsi date picker for every input[data-date] (Jalali maths checked against known dates/leap years); audit/dashboard text dates shown Shamsi (Jalali.ShamsiText).
+- table({add}) = ready entry row with «+» (Enter saves): مساعده‌های ماه and تولید پرسنل sheets. «+» beside the person list in «ردیف جدید» adds a new person.
+- Money.NoMoney hides احمدرضا کاروان / عنایت اله محمودیان مهر from payroll, payday, advances (attendance and daily form keep them).
+- کسر انضباطی column removed and no longer deducted (never used in the real data).
+- Parity after these changes: entry 0, import 0, backup 0; money/ops differ only by the two hidden people (by design).
+- Debug harness: env WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 + _tmp\pcdbg\cdp.mjs drives the real window. (--shot + SHOT_JS hangs on the advances page; harness issue only.)

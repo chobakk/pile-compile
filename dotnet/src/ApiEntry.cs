@@ -37,7 +37,7 @@ namespace PileCompile
             var cid = N(a, "contractor_id");
             if (cid == null) throw new ArgumentException("پیمانکار این بخش تعریف نشده");
             var id = N(a, "id");
-            string key = S(a, "key"), text = S(a, "text") ?? "", date = S(a, "date");
+            string key = S(a, "key"), text = S(a, "text") ?? "", date = Iso(a, "date");  // the entry row sends Shamsi, cell edits ISO
             Row rep;
             Dictionary<long, object> lines;
             if (id != null)

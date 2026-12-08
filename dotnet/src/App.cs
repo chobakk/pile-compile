@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Pile Compile")]
 [assembly: AssemblyProduct("Pile Compile")]
 [assembly: AssemblyCompany("Mahmoodian")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace PileCompile
 {
@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public const string Version = "1.0.0";
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.0.1";  // env: test-only, to exercise the updater
         public const string Schema = "0006";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -54,8 +54,18 @@ namespace PileCompile
                           : Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "pile-compile.db");
                 if (!File.Exists(db)) return Fail("فایل اطلاعات پیدا نشد:\n" + db + "\n\nبرنامه را کنار pile-compile.db اجرا کنید.");
                 Api.Db = new Db(db);
-                var rev = Api.Db.Scalar("SELECT version_num FROM alembic_version") as string;
-                if (rev != Schema) return Fail("نسخه ساختار اطلاعات (" + rev + ") با این برنامه (" + Schema + ") یکی نیست.\nبرنامه را به‌روز کنید.");
+                var rev = Convert.ToInt64(Api.Db.Scalar("SELECT count(*) FROM sqlite_master WHERE name='alembic_version'")) == 0 ? null
+                        : Api.Db.Scalar("SELECT version_num FROM alembic_version") as string;
+                if (rev != Schema)
+                {
+                    if (rev == null || !Migrate.Known(rev))
+                        return Fail("فایل " + Path.GetFileName(db) + " دیتابیس این برنامه نیست یا از نسخه‌ای ناشناخته است (" + (rev ?? "بدون نسخه") + ").");
+                    // older Python DB: back up first (like init_database), then upgrade in one transaction
+                    Log.Write("Migrating " + rev + " -> " + Schema);
+                    Backup.Create("pre_migration");
+                    Migrate.Upgrade(Api.Db, rev);
+                }
+                Migrate.Seed(Api.Db);  // seed_defaults: only adds missing master data
                 // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)
                 int q = Array.IndexOf(args, "--api");
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
@@ -74,12 +84,53 @@ namespace PileCompile
                     try { Backup.AutoIfDue(); } catch (Exception e) { Log.Write("auto backup failed: " + e); }
                     if (Update.Pending() != null)  // a new version is waiting: install it before opening (it restarts by itself)
                         try { Update.InstallAndRestart(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
+                    try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("startup update failed: " + e); }
                 }
                 UnpackWebView2();
                 Run();
                 return 0;
             }
             catch (Exception e) { Log.Write(e.ToString()); return Fail(e.Message); }
+        }
+
+        /// <summary>Before the window opens (like the Python splash): a small window asks GitHub (15 s, this office link is slow);
+        /// a newer release is downloaded with progress, then installed and restarted. Offline or any error: open the app as it is.</summary>
+        static bool StartupUpdate()
+        {
+            var repo = Update.Repo;  // read on this thread: the DB connection is not shared with workers
+            var f = new Form { Text = "Pile Compile", ClientSize = new Size(420, 90), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+                               RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, ControlBox = false, Font = new Font("Segoe UI", 10) };
+            var lbl = new Label { Text = "بررسی نسخه جدید…", Bounds = new Rectangle(16, 14, 388, 26), TextAlign = ContentAlignment.MiddleCenter };
+            var bar = new ProgressBar { Bounds = new Rectangle(16, 48, 388, 22), Maximum = 100, Style = ProgressBarStyle.Marquee };
+            f.Controls.Add(lbl); f.Controls.Add(bar);
+            Dictionary<string, object> found = null;
+            bool ok = false;
+            var t = new Timer { Interval = 200 };
+            t.Tick += (s, e) => { if (Update.Total > 0) { bar.Style = ProgressBarStyle.Continuous; bar.Value = (int)Math.Min(100, Update.Done * 100 / Update.Total); } };
+            f.Shown += (s, e) =>
+            {
+                t.Start();
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        found = Update.Check(15000, repo);
+                        if (found != null)
+                        {
+                            f.BeginInvoke((Action)(() => lbl.Text = "نسخه جدید " + found["version"] + " در حال دریافت…"));
+                            Update.Download((string)found["url"]);
+                            ok = true;
+                        }
+                    }
+                    catch (Exception x) { Log.Write("startup update: " + x.Message); }
+                    f.BeginInvoke((Action)f.Close);
+                });
+            };
+            Application.Run(f);
+            t.Stop();
+            if (!ok) return false;
+            Update.InstallAndRestart();
+            return true;
         }
 
         static int Fail(string msg)

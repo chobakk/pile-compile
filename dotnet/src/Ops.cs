@@ -300,7 +300,7 @@ namespace PileCompile
                     .ToDictionary(r => (string)r["name"], r => r["n"]) },
                 { "active_employees", Db.Scalar("SELECT COUNT(id) FROM employee WHERE active = 1") },
                 { "monthly_pours", series.Select(kv => new object[] { kv.Key / 100, kv.Key % 100, kv.Value }).ToList() },
-                { "recent", Db.Query("SELECT at, COALESCE(summary, action || ' ' || module) AS text FROM audit_log ORDER BY id DESC LIMIT 12") },
+                { "recent", Db.Query("SELECT at, COALESCE(summary, action || ' ' || module) AS text FROM audit_log ORDER BY id DESC LIMIT 12").Select(r => { r["text"] = Jalali.ShamsiText(r["text"]); return r; }).ToList() },
                 { "present_per_day", points },
                 { "top_piecework", Db.Query(@"SELECT e.first_name || ' ' || e.last_name AS name, e.job_title AS job, COUNT(DISTINCT p.work_date) AS n
                     FROM employee e JOIN piecework_entry p ON p.employee_id = e.id WHERE p.work_date BETWEEN ? AND ?

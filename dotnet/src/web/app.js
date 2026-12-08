@@ -472,29 +472,33 @@ function dailyFormHtml(d) {
   }).join('<br>');
 }
 
-// «گزارش روزانه گروه اجرایی ساخت شمع» (A4 landscape), white and grey only
+// «گزارش روزانه گروه اجرایی ساخت شمع» (A4 landscape), same blue look as «آمار روزانه کلی» / «نفر روز و تولید کلی»
 function dayHtml(r, x) {
   const n = v => v == null ? '' : num(v);
-  const grey = '#D9D9D9', zebra = '#F5F5F5', todayBg = '#E7E7E7';
-  const cell = (v, o = {}) => `<td style="text-align:${o.align || 'center'};${o.bg ? `background:${o.bg};` : ''}${o.bold ? 'font-weight:bold;' : ''}${o.size ? `font-size:${o.size};` : ''}">${v}</td>`;
-  const block = (title, heads, rows) => `<table><tr><td colspan="${heads.length}" style="background:#BFBFBF;font-weight:bold;text-align:right;font-size:12pt">${title}</td></tr>
-    <tr>${heads.map(h => cell(h, { bg: grey, bold: 1 })).join('')}</tr>${rows.map((row, i) => `<tr>${row.map(([v, o]) => cell(v, { ...(i % 2 ? { bg: zebra } : {}), ...o })).join('')}</tr>`).join('')}</table>`;
-  const mach = r.machines.map(m => [[esc(m.name), { align: 'right' }], [n(m.active), { bold: 1 }], [n(m.ready), {}], [esc(m.unit), {}]]);
-  const staff = r.staff.map(s => [[esc(s.role), { align: 'right' }], [n(s.total), {}], [n(s.present), { bold: 1 }]]);
-  staff.push([['جمع کل', { bold: 1, bg: grey, align: 'right' }], [n(r.staff_total), { bold: 1, bg: grey }], [n(r.staff_present), { bold: 1, bg: grey }]]);
-  const work = r.work.map((w, i) => [[fa(i + 1), {}], [esc(w.label), { align: 'right' }], [n(w.before), {}], [n(w.today), { bold: 1, bg: todayBg }], [n(w.total), { bold: 1 }], [w.unit, {}]]);
-  const st = (t, v) => `<td style="width:20%"><span style="color:#555">${t}</span><br><span style="font-size:20pt;font-weight:bold">${n(v)}</span></td>`;
-  const logo = s => x['logo_' + s] ? `<td style="width:9%;background:#fff"><img src="${x['logo_' + s]}" style="height:64px"></td>` : '';
-  return `<div style="font-family:Vazirmatn;font-size:8pt;color:#000" dir="rtl">
-    <table><tr>${logo('right')}${cell('گزارش روزانه گروه اجرایی  ساخت شمع ( کاروان)', { bg: grey, bold: 1, size: '17pt' })}${cell('تاریخ: <b>' + fa(r.dayJ) + '</b>', { bg: grey, size: '14pt' })}${logo('left')}</tr></table><br>
-    <table style="border:0"><tr><td style="width:47%;vertical-align:top;border:0;padding:0 0 0 4px">${block('کار های اجرایی', ['ردیف', 'شرح', 'تا دیروز', 'امروز', 'مجموع', 'واحد'], work)}</td>
+  const head = '#2F5597', light = '#D9E1F2', zebra = '#F7F7F7', today = '#DDEBF7', B = 'border:1px solid #555;padding:4px 5px;vertical-align:middle;';
+  const cell = (v, o = {}) => `<td style="${B}text-align:${o.align || 'center'};background:${o.bg || '#fff'};${o.color ? `color:${o.color};` : ''}${o.bold ? 'font-weight:bold;' : ''}${o.size ? `font-size:${o.size};` : ''}">${v}</td>`;
+  const bar = (t, span) => `<tr><td colspan="${span}" style="${B}background:${head};color:#fff;font-weight:bold;text-align:right;font-size:12pt">${t}</td></tr>`;
+  const block = (title, heads, rows) => `<table style="border-collapse:collapse;width:100%">${bar(title, heads.length)}
+    <tr>${heads.map(h => cell(h, { bg: light, bold: 1 })).join('')}</tr>${rows.map((row, i) => `<tr>${row.map(([v, o]) => cell(v, { bg: i % 2 ? zebra : '#fff', ...o })).join('')}</tr>`).join('')}</table>`;
+  const mach = r.machines.map(m => [[esc(m.name), { align: 'right' }], [n(m.active), { bold: 1, color: head }], [n(m.ready), {}], [esc(m.unit), {}]]);
+  const staff = r.staff.map(s => [[esc(s.role), { align: 'right' }], [n(s.total), {}], [n(s.present), { bold: 1, color: head }]]);
+  staff.push([['جمع کل', { bold: 1, bg: light, align: 'right' }], [n(r.staff_total), { bold: 1, bg: light }], [n(r.staff_present), { bold: 1, bg: light }]]);
+  const work = r.work.map((w, i) => [[fa(i + 1), {}], [esc(w.label), { align: 'right' }], [n(w.before), {}], [n(w.today), { bold: 1, bg: today, color: head }], [n(w.total), { bold: 1 }], [w.unit, {}]]);
+  const sign = v => v == null ? '#000' : v < 0 ? '#B00020' : '#1E6B1E';
+  const st = (t, v, c) => `<td style="${B}width:20%;text-align:center;background:#fff;padding:8px 4px"><div style="color:#555;font-size:9pt">${t}</div><div style="font-size:22pt;font-weight:bold;color:${c || head}">${n(v)}</div></td>`;
+  const logo = x.logo_right ? `<img src="${x.logo_right}" style="height:58px">` : '';
+  return `<div style="font-family:Vazirmatn;font-size:8.5pt;color:#000" dir="rtl">
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid ${head};padding-bottom:6px;margin-bottom:8px">
+      ${logo}<div style="font-size:18pt;font-weight:bold;color:${head}">گزارش روزانه گروه اجرایی ساخت شمع (کاروان)</div>
+      <div style="background:${head};color:#fff;font-size:13pt;padding:6px 14px;border-radius:4px">تاریخ: <b>${fa(r.dayJ)}</b></div></div>
+    <table style="border:0;border-collapse:collapse;width:100%"><tr><td style="width:47%;vertical-align:top;border:0;padding:0 0 0 4px">${block('کارهای اجرایی', ['ردیف', 'شرح', 'تا دیروز', 'امروز', 'مجموع', 'واحد'], work)}</td>
       <td style="width:22%;vertical-align:top;border:0;padding:0 4px">${block('نیروی انسانی', ['شرح نفرات', 'تعداد کلی', 'حضور'], staff)}</td>
-      <td style="width:31%;vertical-align:top;border:0;padding:0 4px 0 0">${block('ماشین آلات', ['نام دستگاه', 'فعال', 'آماده به کار', 'واحد'], mach)}</td></tr></table><br>
-    <table><tr><td colspan="5" style="background:#BFBFBF;font-weight:bold;text-align:right;font-size:12pt">امار کلی تولید شمع</td></tr><tr>
+      <td style="width:31%;vertical-align:top;border:0;padding:0 4px 0 0">${block('ماشین آلات', ['نام دستگاه', 'فعال', 'آماده به کار', 'واحد'], mach)}</td></tr></table>
+    <table style="border-collapse:collapse;width:100%;margin-top:8px">${bar('آمار کلی تولید شمع', 5)}<tr>
       ${st('تولید شمع تا دیروز', r.pours_before)}${st('تولید شمع امروز', r.pours_today)}${st('مجموع', r.pours_total)}
-      ${st(`اختلاف امروز برنامه (${fa(r.plan.plan_daily_target)} در روز)`, r.dev_today)}${st(`اختلاف کلی برنامه (از ${fa(r.baseJ)})`, r.dev_all)}</tr></table><br>
-    <table><tr><td style="text-align:right;vertical-align:top"><b>موانع و مشکلات :</b><br>${esc(r.problems || '—').replace(/\n/g, '<br>')}</td>
-      <td style="width:22%;height:120px;vertical-align:top">امضاء سرپرست اجرائی (کاروان)</td><td style="width:22%;vertical-align:top">امضاء سرپرست اجرائی کارفرما</td></tr></table></div>`;
+      ${st(`اختلاف امروز برنامه (${fa(r.plan.plan_daily_target)} در روز)`, r.dev_today, sign(r.dev_today))}${st(`اختلاف کلی برنامه (از ${fa(r.baseJ)})`, r.dev_all, sign(r.dev_all))}</tr></table>
+    <table style="border-collapse:collapse;width:100%;margin-top:8px"><tr><td style="${B}text-align:right;vertical-align:top;background:#fff"><b style="color:${head}">موانع و مشکلات :</b><br>${esc(r.problems || '—').replace(/\n/g, '<br>')}</td>
+      <td style="${B}width:22%;height:110px;vertical-align:top;text-align:center;background:${light}"><b>امضاء سرپرست اجرائی (کاروان)</b></td><td style="${B}width:22%;vertical-align:top;text-align:center;background:${light}"><b>امضاء سرپرست اجرائی کارفرما</b></td></tr></table></div>`;
 }
 
 // ---- pages (same menu as the Python app). build(page) fills #page; only the current page may paint (late replies ignored).

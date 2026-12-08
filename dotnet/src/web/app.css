@@ -5,8 +5,6 @@
 
 :root { --bg:#F4F3F1; --panel:#FFFFFF; --card:#FFFFFF; --card2:#F8F7F5; --border:#E2E0DB; --text:#1F1E1C; --muted:#6E6A63;
   --accent:#E8920C; --accent-text:#1A1203; --good:#2F8A3E; --bad:#C2413A; --warn:#B7791F; --info:#2F6FB0; --sel:#F1EEE8; --sidebar:#1C1C1A; --input:#FFFFFF; }
-.dark { color-scheme: dark; --bg:#161615; --panel:#1C1C1A; --card:#20201E; --card2:#262624; --border:#33322F; --text:#ECEAE6; --muted:#9C988F;
-  --accent:#F0A23A; --good:#5DAE6B; --bad:#E0605A; --warn:#D9A040; --info:#5B9BD5; --sel:#2E2D2A; --sidebar:#121211; --input:#1A1A18; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -160,3 +158,15 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .datepick .dp-foot button { padding: 2px 10px; }
 th.plusth { width: 40px; text-align: center; position: sticky; left: 0; }
 th.plusth .plus, td.addcell .plus { padding: 2px 9px; line-height: 1.2; }
+
+/* fit columns to the window (user 2026-12-08): headers wrap, tighter cells, entry-row inputs size to their column */
+th { white-space: normal; padding: 6px 6px; line-height: 1.25; vertical-align: bottom; }
+td { padding: 6px 6px; max-width: 240px; }
+tr.addrow td { padding: 3px 3px; }
+tr.addrow input, tr.addrow select { width: 100%; min-width: 44px; box-sizing: border-box; padding: 4px 5px; }
+tr.addrow input.numin { min-width: 40px; }
+tr.addrow input[data-date] { min-width: 92px; }
+tr.addrow select { min-width: 130px; }
+.grid td, .grid th { min-width: 22px; padding: 3px 1px; font-size: 12px; }
+.grid td.name, .grid th.name { min-width: 120px; padding: 3px 6px; }
+th, td { padding-left: 5px; padding-right: 5px; }

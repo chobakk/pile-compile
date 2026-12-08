@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -216,10 +216,13 @@ const CYCLE = [null, 'present', 'absent', 'leave', 'mission'];
 const MARK = { present: '۱', absent: '۰', leave: 'م', mission: 'ع' };
 const GROUP_TITLES = { basket: 'سبدبافی (عدد)', concrete: 'بتن‌ریزی (عدد شمع)', concrete_op: 'عملیات', consumption: 'مصرف مصالح', rebar_cut: 'برش میلگرد (بندل)', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 
-// the exe asks where to save, then prints #print (A4) to that file
+// the exe asks where to save, then prints #print (A4) to that file; after toPrinter(btn) the same pages go to the print window
+let PRINT_NEXT = false;
+const toPrinter = btn => { PRINT_NEXT = true; btn.onclick(); };
 async function printPdf(name, landscape, html, openAfter) {
   const p = document.getElementById('print');
   p.innerHTML = `<style>@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 8mm; }</style>` + html;
+  if (PRINT_NEXT) { PRINT_NEXT = false; addEventListener('afterprint', () => p.innerHTML = '', { once: true }); window.print(); return null; }
   try { const path = await api('print_pdf', { name, landscape: !!landscape, open: !!openAfter }); if (path && !openAfter) toast('فایل PDF ذخیره شد ✓'); return path; }
   finally { p.innerHTML = ''; }
 }
@@ -836,6 +839,7 @@ const PAGES = {
       bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">■</b> حاضر <b style="color:var(--bad)">■</b> غایب <b style="color:var(--warn)">■</b> مرخصی <b style="color:var(--info)">■</b> مأموریت</span>`),
         $(`<span class="grow"></span>`), pdf, xl);
       const addP = $(`<button class="primary">${icon('account-plus')} افزودن نفر</button>`); pdf.before(addP);
+      const prtA = $(`<button>${icon('printer')} چاپ</button>`); pdf.after(prtA); prtA.onclick = () => toPrinter(pdf);
       addP.onclick = () => employeeDialog(null, () => { load(); toast('نفر جدید به لیست اضافه شد ✓'); }, cs.value || null);
       const c = card(), box = $(`<div class="scroll"></div>`), sum = $(`<p class="muted"></p>`);
       c.append(box, sum); pg.append(bar, c);
@@ -870,7 +874,8 @@ const PAGES = {
     title: 'فرم آمار روزانه', sub: 'از حضور و غیاب همان روز پر می‌شود: صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران',
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>تاریخ:</span><input size="11" value="${fa(BOOT.todayJ)}" data-date><span class="grow"></span></div>`), day = bar.querySelector('input');
-      const pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF برای چاپ</button>`); bar.append(pdf);
+      const pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF برای چاپ</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append(pdf, prtD);
+      prtD.onclick = () => toPrinter(pdf);
       const side = $(`<div class="card side"><h3>ناهار خوشرو (فقط درخواستی)</h3><div class="list"></div></div>`), paper = $(`<div class="paper"></div>`);
       const sp = $(`<div class="split"></div>`); sp.append(side, paper); pg.append(bar, sp);
       let d;
@@ -896,7 +901,7 @@ const PAGES = {
     title: 'کنترل پروژه', sub: 'گزارش روزانه از روی ورودی‌های همان روز ساخته می‌شود · فقط موانع و تعداد ماشین‌ها را اینجا بنویسید',
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>تاریخ:</span><button class="prev">${icon('chevron-right')} روز قبل</button><input size="11" value="${fa(BOOT.todayJ)}" data-date><button class="next">روز بعد ${icon('chevron-left')}</button><span class="grow"></span>
-        <button class="lr">${icon('image')} لوگو راست</button><button class="ll">${icon('image')} لوگو چپ</button><button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button></div>`);
+        <button class="lr">${icon('image')} لوگو راست</button><button class="ll">${icon('image')} لوگو چپ</button><button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="ppm">${icon('printer')} چاپ کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button><button class="ppd">${icon('printer')} چاپ این روز</button></div>`);
       const day = bar.querySelector('input');
       const k = [stat('تولید شمع تا دیروز', 'بتن ریزی'), stat('تولید شمع امروز'), stat('مجموع'), stat('اختلاف امروز برنامه'), stat('اختلاف کلی برنامه')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
@@ -936,6 +941,7 @@ const PAGES = {
         if (await printPdf(name, true, x.days.map(r => `<div class="pg">${dayHtml(r, x)}</div>`).join(''))) toast(`PDF ذخیره شد (${fa(x.days.length)} صفحه) ✓`);
       };
       bar.querySelector('.pd').onclick = () => pdfOut(false); bar.querySelector('.pm').onclick = () => pdfOut(true);
+      bar.querySelector('.ppd').onclick = () => toPrinter(bar.querySelector('.pd')); bar.querySelector('.ppm').onclick = () => toPrinter(bar.querySelector('.pm'));
       load();
     } },
   importer: {
@@ -1049,19 +1055,12 @@ function open(id, a) {
 
 window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`); a ? a.click() : open(id, null); };
 
-function setTheme(dark) {
-  document.body.classList.toggle('dark', dark);
-  document.getElementById('themeIcon').textContent = String.fromCodePoint(MDI[dark ? 'white-balance-sunny' : 'weather-night']);
-}
-
 (async function start() {
   BOOT = await api('boot');
-  setTheme(BOOT.dark);
   document.getElementById('ver').textContent = fa('v' + BOOT.version) + ' · آفلاین';
   document.getElementById('today').textContent = fa(BOOT.today);
   const clock = () => document.getElementById('clock').textContent = fa(new Date().toTimeString().slice(0, 5));
   clock(); setInterval(clock, 15000);
-  document.getElementById('themeBtn').onclick = () => { BOOT.dark = !BOOT.dark; setTheme(BOOT.dark); api('set_theme', { dark: BOOT.dark ? 'True' : 'False' }); };
   const nav = document.getElementById('nav');
   let first;
   for (const n of NAV) {

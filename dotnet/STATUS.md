@@ -70,3 +70,8 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - DB compatibility on update: an older DB is upgraded on open (Migrate); a DB already upgraded by a newer exe (Migrate.Newer) makes an old exe fetch the update first, else it asks to update; restoring an older backup upgrades it after the swap (Migrate.Bring). Rule for the future: every schema change gets a Migrate.Step + Order entry and App.Schema bump.
 - «+» at the end of the header row on every entry table (table option plus): پرسنل, پیمانکاران, قیمت‌ها, تولید پیمانکاری, تولید پرسنل (کل → full form), حضور و غیاب, مساعده (jumps to the entry row).
 - Parity 1.0.2: step1 1 diff (audit summary shown Shamsi, intended), entry 0, import 0, backup 0. parity_step1 args: <exe> <NEW cs db path> <py home with a db copy> — it COPIES OVER arg 2: never pass the source DB there (did once 2026-12-08; source restored from an identical copy, pristine copy kept at _tmp\pilecompile_rar\pristine-0da145b91d.db).
+
+## 1.0.3 (2026-12-08): light only, print buttons, columns fit
+- Dark mode removed (always light; ui_dark setting ignored).
+- "چاپ" button beside every PDF button (attendance, daily form, project day/month): fills #print and calls window.print().
+- Tighter table CSS (wrapping headers, smaller padding, compact attendance grid): all pages fit 1366px wide (checked via CDP fit.js).

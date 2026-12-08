@@ -92,40 +92,43 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - Header sync light (#sync): green همگام / orange n تغییر در صف / blue running / red error; click = sync now; hidden until sync is set up; refreshed every 20 s.
 - Dashboard: «هزینه و درآمد – ۶ ماه اخیر» paired bars + this month spending/income + all-time balance (Fin.Dash); quick button to the page.
 
-## 1.1.2 (built 2026-12-08, released in 1.6.0)
+## 1.1.2 (built 2026-12-08, not released)
 - جستجوی نفر page: name or national ID + date range → attendance and every production entry day by day, plus totals per job (route person_jobs).
 - Light sidebar and light window background (sidebar was hard-coded dark).
 
-## 1.1.3 (built 2026-12-08, released in 1.6.0)
+## 1.1.3 (built 2026-12-08, not released)
 - Keyboard entry in every table({add}) row and editable cell: person cell = type part of name/national ID (list, arrows, left-arrow/Enter take it); left arrow = next field when the caret is at the end (RTL), right arrow = back; up/down on a date = next/previous day; + or Enter saves the row and the cursor stays in the entry row.
 - Editable cells: click = current cell, arrows move, typing starts editing, Enter/arrows save and move, + goes to the entry row or the page plus.
 - Attendance grid: arrows move, 1 present, 0 absent, 2/m leave, 3/e mission, Delete clears, Space cycles, + new person.
 - Tested with simulated keys on a DB copy (piecework row saved with the stepped date; attendance 1,1,0 saved).
 
-## 1.2.0 (built 2026-12-08, released in 1.6.0)
+## 1.2.0 (built 2026-12-08, not released)
 - New menu group اموال. Migration 0008: tables exit_form, exit_item, asset (pre_migration backup is automatic).
 - خروج موقت page: every form stays in the DB; filter by date range or «فقط کالاهای بیرون»; status بیرون / بخشی عودت شد / عودت شد; عودت شد button sets the return date; form editor (header + item rows, every cell editable, keyboard entry); PDF in the same A4 layout as the Excel form. New forms default to today and مصطفی داودی.
 - ورود از اکسل reads the old خروج موقت xlsx files (date L1, header row 6, items rows 10-19); duplicates skipped (10 files → 9 forms; the "- Copy" file is a duplicate).
 - فهرست اموال page: editable list imported from اموال.xlsx (95 rows), status from forms still out.
 
-## 1.3.0 (built 2026-12-08, released in 1.6.0)
+## 1.3.0 (built 2026-12-08, not released)
 - Migration 0009: statement + statement_line, payment, piecework_entry.solo (pre_migration backup is automatic).
-- صورت وضعیت page (مالی): every statement kept; import of the old workbooks (sheet WPA: C9 number, C10 period, rows from 13; monthly sheet: H1 date, approved column; 1.xlsx/2.xlsx sit one column right). New statement = last one's rows and prices, number +1, next month, pile counts = all concrete pours of that part/length up to the month's last day (matches statements 4-6 exactly). Excel = the base workbook (6.xlsx, embedded) with WPA and the monthly sheet filled; exporting #6 gives the original cell for cell. Shortcut: the template has 4 rows on WPA.
+- صورت وضعیت page (مالی): every statement kept; import of the old workbooks (sheet WPA: C9 number, C10 period, rows from 13; monthly sheet: H1 date, approved column; 1.xlsx/2.xlsx sit one column right). New statement = last one's rows and prices, number +1, next month, pile counts = all concrete pours of that part/length up to the month's last day (matches statements 4-6 exactly). Excel = the base workbook (6.xlsx, embedded) with WPA and the monthly sheet filled; exporting #6 gives the original cell for cell, minus the stray «Sheet1» price list (removed from the template 2026-12-08, so prints are 2 pages: WPA + monthly sheet). Shortcut: the template has 4 rows on WPA.
 - برش «تکی» tick on each row of the برش sheet: that person cut alone that day, gets his own bundles and is left out of that day's shared pool (tested: 29.5M + 29.5M → 34M + 25M).
 - پرداخت‌ها page (مالی): every payment to personnel or contractors: date, payee (personnel by «name – national ID»: ID and card filled in), amount, method, card/account, tracking no, بابت, notes, receipt files (owner 'payment', synced like the others).
 
-## 1.4.0 (built 2026-12-08, released in 1.6.0)
+## 1.4.0 (built 2026-12-08, not released)
 - اسکن button in every receipt dialog (WIA scanner → JPEG in work\scans, attached at once; friendly error when no scanner).
 - New menu group گیت پاس. Migration 0010: gp_pass (staff/guest), gp_medical, gp_class, gp_request.
 - لیست اصلی: one row per person (personnel details merged, any cell editable), expiry = date + days, red expired / orange ≤ 7 days.
 - سفارش گیت پاس: new / renew / guest request, rows picked by person, saved and printed in the workbook's A4 layout; توضیحات = latest طب کار + کلاس ایمنی by national ID; history reprint.
 - مهمان, طب کار, کلاس ایمنی pages; import from گیت پاس.xlsx (59 staff, 4 guests, 2365 medical, 1398 class; re-import adds nothing).
-## 1.5.0 (built 2026-12-08, released in 1.6.0)
+## 1.5.0 (built 2026-12-08, not released)
 - Migration 0011: letter, entry_form, entry_item (pre_migration backup is automatic). Receipt owner 'letter'.
 - نامه‌ها page: every letter kept; new letter = next number of the Shamsi year, today, last recipient; fields: number, date, پیوست دارد/ندارد, recipient title + name, subject, greeting, body, closing, signer (احمدرضا کاروان or سرپرست کارگاه شمع سازی / عنایت اله محمودیان مهر). Word output = letter 99.docx (embedded, gitignored) with header and body replaced: same fonts (B Titr / B Mitra / B Nazanin) and letterhead.
 - Import of the old letters (.docx: header number/date/پیوست parsed, body split into fields, original file attached) and the signed scans (PDF named by number, attached as «اسکن n.pdf»): 87 letters + 25 scans; re-import adds nothing. Letter 86's header date 1405/07/31 does not exist → stored as 1405/07/30 with a note.
 - ورود کالا به سایت page: forms with J1 «PM/1405/n» (next number automatic), J2 date, up to 24 item rows; Excel output = form 20.xlsx (embedded, gitignored, the drawn strike-out picture removed), one A4 page. Import of the old forms (14).- بیمه پیمانکاران page: contractor + date range (default last month) → everyone of that contractor present in attendance that range with details from پرسنل and days present; print / PDF in the layout of بیمه پیمانکار\4.xlsx (A4 landscape, blank تایید/امضا columns, three signature boxes). Tested against تیر 1405: دورقی's 18 people match the workbook exactly.
 
+## Release 1.5.0 (2026-12-08)
+- Published on the user's OK: all work since 1.1.1 (search, exits/assets, statements, payments, gate pass, letters, ورودی, بیمه, فرم خام, statement month-end dates) as one release: https://github.com/chobakk/pile-compile/releases/tag/v1.5.0
+- The DB is not in this (public) repo. Sync is not set up on this PC yet (no sync.key): the user sets it up in تنظیمات with a private repo and their own token.
 
-## 1.6.0 (released 2026-12-08, https://github.com/chobakk/pile-compile/releases/tag/v1.6.0)
-- Everything from 1.1.2 to 1.5.0, plus: بیمه پیمانکاران, print fixes, letter signature on the left, gate pass as the Excel form, فرم خام (روزانه / کلی blank forms, one PDF per sheet), صورت وضعیت date fixed to the last day of its month.
+## Release 1.6.0 (2026-12-08)
+- فرم خام - کلی: forms as one PDF per sheet, plain look again (branch feat/raw-forms). https://github.com/chobakk/pile-compile/releases/tag/v1.6.0

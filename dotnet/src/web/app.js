@@ -1108,15 +1108,15 @@ const PAGES = {
         const c = card();
         if (!names.length) c.append($(`<div class="empty">${icon('folder-open')}<b>فرمی نیست</b></div>`));
         names.forEach(n => {
-          const r = $(`<div class="bar"><b>${esc(n.replace(/\.(pdf|xlsx)$/, ''))}</b><span class="muted">${esc(hint)}</span><span class="grow"></span>
+          const r = $(`<div class="bar"><b>${esc(n.replace(/^.*\//, '').replace(/\.pdf$/, ''))}</b><span class="muted">${esc(hint)}</span><span class="grow"></span>
             <button class="primary">${icon('printer')} باز کردن و چاپ</button></div>`);
           r.querySelector('button').onclick = () => api('form_open', { name: n });
           c.append(r);
         });
         return c;
       };
-      pg.append(tabs([['روزانه', list(f.pdf, 'دو نسخه کنار هم روی یک برگ A4 افقی')],
-        ['کلی', list(f.xlsx, 'هر برگه اکسل روی یک صفحه A4؛ برای همه برگه‌ها «Print Entire Workbook»')]]));
+      pg.append(tabs([['روزانه', list(f.daily, 'دو نسخه کنار هم روی یک برگ A4 افقی')],
+        ['کلی', list(f.kolli, 'یک صفحه A4 عمودی')]]));
     }
   },
   payments: {

@@ -60,6 +60,13 @@ namespace PileCompile
             var m = System.Text.RegularExpressions.Regex.Match(Jalali.En(desc ?? ""), @"شمع\s*(12|15)\s*متری\s*پارت\s*(1|2)");
             return m.Success ? "pour_p" + m.Groups[2].Value + "_" + m.Groups[1].Value : null;
         }
+        /// <summary>The date of a statement is always the last day of its month: "1405-07" → "1405/07/30"; null without a month.</summary>
+        static string StSheetDate(string month)
+        {
+            if (month == null) return null;
+            var p = month.Split('-'); int y = int.Parse(p[0]), m = int.Parse(p[1]);
+            return string.Format("{0}/{1:00}/{2:00}", y, m, Jalali.MonthDays(y, m));
+        }
         static string StPeriodText(string month) { var p = month.Split('-'); return Jalali.Months[int.Parse(p[1]) - 1] + p[0]; }  // as C10: «مهر1405»
 
         static double StTotal(IEnumerable<Row> lines) { return lines.Sum(l => Num(l["quantity"]) * (l["weight"] == null ? 1 : Num(l["weight"])) * Num(l["unit_price"])); }
@@ -104,9 +111,8 @@ namespace PileCompile
                 var code = (string)l["item_code"];
                 if (code != null) { double q; l["quantity"] = counts.TryGetValue(code, out q) ? q : 0; }
             }
-            var mp = month.Split('-');
             return new Row { { "id", null }, { "number", last == null ? 1L : Convert.ToInt64(last["number"]) + 1 }, { "month", month }, { "period", StPeriodText(month) },
-                { "sheet_date", mp[0] + "/" + mp[1] + "/" + Jalali.MonthDays(int.Parse(mp[0]), int.Parse(mp[1])).ToString("00") },
+                { "sheet_date", StSheetDate(month) },
                 { "contract_no", last == null ? "CON-TPCW-405-CV-02" : last["contract_no"] }, { "subject", last == null ? "عملیات اجرائی ساخت شمع پیش ساخته (( آقای کاروان))" : last["subject"] },
                 { "contractor", last == null ? "کاروان" : last["contractor"] }, { "notes", null }, { "lines", lines } };
         }
@@ -139,7 +145,7 @@ namespace PileCompile
             Db.Exec("BEGIN");
             try
             {
-                var head = new object[] { number, period, month, T(Jalali.En(S(a, "sheet_date"))), T(S(a, "contract_no")), T(S(a, "subject")), T(S(a, "contractor")), T(S(a, "notes")) };
+                var head = new object[] { number, period, month, StSheetDate(month) ?? T(Jalali.En(S(a, "sheet_date"))), T(S(a, "contract_no")), T(S(a, "subject")), T(S(a, "contractor")), T(S(a, "notes")) };
                 if (isNew)
                     id = Db.Insert("INSERT INTO statement(number, period, month, sheet_date, contract_no, subject, contractor, notes, source, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                    head.Concat(new object[] { S(a, "source") ?? "app", now, now }).ToArray());

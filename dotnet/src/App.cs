@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Pile Compile")]
 [assembly: AssemblyProduct("Pile Compile")]
 [assembly: AssemblyCompany("Mahmoodian")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace PileCompile
 {
@@ -32,8 +32,8 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.4.0";  // env: test-only, to exercise the updater
-        public const string Schema = "0010";  // Alembic revision this build reads and writes
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.5.0";  // env: test-only, to exercise the updater
+        public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
         [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string path);
@@ -198,6 +198,8 @@ namespace PileCompile
         /// <summary>Save dialog owned by the window; null when cancelled. Default folder = Documents (config.exports_dir).</summary>
         public static string SaveAs(string name, string filter)
         {
+            var test = Environment.GetEnvironmentVariable("PILECOMPILE_SAVE_DIR");  // test-only: save there without the dialog
+            if (test != null) return Path.Combine(test, name);
             using (var d = new SaveFileDialog { FileName = name, Filter = filter, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), OverwritePrompt = true })
                 return d.ShowDialog(Instance) == DialogResult.OK ? d.FileName : null;
         }

@@ -49,8 +49,9 @@ def pending() -> Path | None:
     return new if new.exists() and new.stat().st_size >= 1_000_000 else None
 
 
-def download(url: str) -> None:
-    """Download to a temp name, then rename to .new.exe so a half-finished file is never installed."""
+def download(url: str, progress=None) -> None:
+    """Download to a temp name, then rename to .new.exe so a half-finished file is never installed.
+    progress(done_bytes, total_bytes) is called after every chunk (total 0 = unknown); raising in it cancels."""
     if not config.FROZEN:
         raise RuntimeError("به‌روزرسانی فقط در نسخه exe کار می‌کند")
     exe = _exe()
@@ -58,8 +59,12 @@ def download(url: str) -> None:
     part.parent.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "PileCompile-updater"}),
                                 timeout=30) as r, open(part, "wb") as f:
+        total, done = int(r.headers.get("Content-Length") or 0), 0
         while chunk := r.read(256 * 1024):
             f.write(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, total)
     if part.stat().st_size < 1_000_000:  # a broken/HTML download must never replace the working exe
         part.replace(_staged(".bad-download"))
         raise RuntimeError("فایل دانلود شده ناقص است")

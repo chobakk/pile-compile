@@ -41,3 +41,26 @@ def test_frozen_app_folder_holds_only_exe_and_db(monkeypatch, tmp_path):
     assert config.db_path().parent == app
     for d in (config.backups_dir(), config.logs_dir(), config.work_dir()):
         assert app not in d.parents and d != app
+
+
+def test_download_reports_progress_and_can_be_cancelled(monkeypatch, tmp_path):
+    from app.core import config
+    from app.services import update_service as us
+    monkeypatch.setattr(config, "FROZEN", True)
+    monkeypatch.setenv("PILE_COMPILE_HOME", str(tmp_path))
+    monkeypatch.setattr(us.sys, "executable", str(tmp_path / "app" / "PileCompile.exe"))
+    src = tmp_path / "release.exe"
+    src.write_bytes(b"x" * 1_300_000)
+    seen = []
+    us.download(src.as_uri(), lambda done, total: seen.append((done, total)))
+    assert seen[-1] == (1_300_000, 1_300_000) and len(seen) > 1  # file:// gives Content-Length like GitHub
+    assert us.pending() == tmp_path / "PileCompile.new.exe"
+    us.pending().unlink()
+
+    def cancel(done, total):
+        raise RuntimeError("cancelled")
+    try:
+        us.download(src.as_uri(), cancel)
+    except RuntimeError:
+        pass
+    assert us.pending() is None  # a cancelled download is never installed

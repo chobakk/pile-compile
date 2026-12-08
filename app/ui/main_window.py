@@ -4,6 +4,7 @@ import logging
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+                               QProgressBar, QProgressDialog,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.core import config
@@ -154,6 +155,15 @@ class MainWindow(QMainWindow):
             except Exception as e:  # noqa: BLE001 - offline is normal; only a manual check reports it
                 box["e"] = e
         threading.Thread(target=work, daemon=True).start()
+        if manual:  # GitHub can take ~16 s here: show at once that something is happening
+            self._upd_dlg = QProgressDialog("در حال بررسی نسخه جدید در گیت‌هاب…", "لغو", 0, 0, self)
+            self._upd_dlg.setWindowTitle("به‌روزرسانی")
+            self._upd_dlg.setMinimumWidth(460)
+            self._upd_dlg.setAutoClose(False)
+            self._upd_dlg.setAutoReset(False)
+            self._upd_dlg.setWindowModality(Qt.WindowModal)  # no edits half-way through an update
+            self._upd_dlg.findChild(QProgressBar).setTextVisible(False)  # the label shows ٪ in Persian digits
+            self._upd_dlg.show()
         poll = QTimer(self)
 
         def done():
@@ -167,14 +177,18 @@ class MainWindow(QMainWindow):
     def _update_result(self, box, manual):
         from app.services import update_service
         from app.ui.widgets import error, toast
+        if manual:
+            if self._upd_dlg.wasCanceled():
+                return self._upd_dlg.close()
+            if box.get("r"):
+                return self._download_with_progress(box["r"])
+            self._upd_dlg.close()
         if "e" in box:
             return manual and error(self, f"اتصال به گیت‌هاب ممکن نشد:\n{box['e']}")
         r = box["r"]
         if not r:
             return manual and toast(self, "برنامه به‌روز است ✓" if settings_service.get("update_repo", config.UPDATE_REPO) else
                                     "اول آدرس مخزن را در تنظیمات وارد کنید")
-        if manual:
-            toast(self, f"نسخه {r['version']} در حال دانلود است؛ خودکار نصب می‌شود")
         import threading
 
         def get():  # background download; the watcher installs it when it lands
@@ -183,6 +197,63 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001 - a failed download leaves the current exe working; retried next check
                 logging.getLogger("pile").exception("update download failed")
         threading.Thread(target=get, daemon=True).start()
+
+    def _download_with_progress(self, r: dict):
+        """Manual update: the dialog shows which version, what is new, MB done/total, % and time left."""
+        import threading
+        import time
+        from app.services import update_service
+        from app.ui.widgets import confirm, error, toast
+        from app.utils.jalali import fa
+        dlg = self._upd_dlg
+        st = {"done": 0, "total": 0, "t0": time.time()}
+        dlg.canceled.connect(lambda: st.update(cancel=True))
+        notes = (r["notes"] or "").strip()
+        head = f"نسخه {r['version']} (نسخه فعلی {config.APP_VERSION})" + (f"\n{notes[:300]}" if notes else "")
+
+        def prog(done, total):  # download thread: only writes st, the UI timer reads it
+            if st.get("cancel"):
+                raise RuntimeError("دانلود لغو شد")
+            st.update(done=done, total=total)
+
+        def work():
+            try:
+                update_service.download(r["url"], prog)
+                st["ok"] = True
+            except Exception as e:  # noqa: BLE001 - shown in the dialog; the current exe keeps working
+                st["e"] = e
+        threading.Thread(target=work, daemon=True).start()
+        poll = QTimer(self)
+
+        def tick():
+            done, total = st["done"], st["total"]
+            mb = done / 1_048_576
+            if total:
+                dlg.setRange(0, 100)
+                dlg.setValue(int(done * 100 / total))
+                speed = done / max(time.time() - st["t0"], 0.1)
+                left = int((total - done) / speed) if done else 0
+                eta = f"{left // 60} دقیقه و {left % 60} ثانیه" if left >= 60 else f"{left} ثانیه"
+                line = f"دانلود: {mb:.1f} از {total / 1_048_576:.1f} مگابایت · {done * 100 // total}٪ · حدود {eta} مانده"
+            else:
+                line = f"دانلود: {mb:.1f} مگابایت"
+            dlg.setLabelText(fa(f"{head}\n\n{line}"))
+            if "ok" not in st and "e" not in st:
+                return
+            poll.stop()
+            dlg.close()
+            if "e" in st:
+                return toast(self, "دانلود لغو شد") if st.get("cancel") else error(self, f"دانلود نشد:\n{st['e']}")
+            if not confirm(self, f"نسخه {r['version']} دانلود شد.\nبرنامه بسته و نسخه جدید باز شود؟"):
+                return toast(self, "نسخه جدید در اولین فرصت خودکار نصب می‌شود")
+            try:
+                update_service.install_and_restart()
+            except Exception as e:  # noqa: BLE001 - a failed install leaves the current exe working
+                logging.getLogger("pile").exception("update install failed")
+                return error(self, f"نصب نشد:\n{e}")
+            QApplication.quit()
+        poll.timeout.connect(tick)
+        poll.start(300)
 
     def watch_updates(self):
         """Auto update: every minute, check for a waiting new exe (downloaded or built locally) and install it,

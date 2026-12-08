@@ -1,0 +1,245 @@
+// Pile Compile (.NET): one exe + pile-compile.db beside it. The page is served from memory to a WebView2 window
+// at https://app.local/ (no TCP port). The WebView2 DLLs ride inside the exe and are unpacked to %LOCALAPPDATA%\PileCompile\bin.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("Pile Compile")]
+[assembly: AssemblyProduct("Pile Compile")]
+[assembly: AssemblyCompany("Mahmoodian")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+namespace PileCompile
+{
+    public static class Log
+    {
+        public static string Dir;
+        public static void Write(string s)
+        {
+            try { File.AppendAllText(Path.Combine(Dir, "app.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + Environment.NewLine, Encoding.UTF8); } catch { }
+        }
+    }
+
+    public static class App
+    {
+        public const string Version = "1.0.0";
+        public const string Schema = "0006";  // Alembic revision this build reads and writes
+        public static string Work, Bin;
+
+        [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string path);
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Work = Environment.GetEnvironmentVariable("PILECOMPILE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PileCompile");  // HOME: tests
+            Log.Dir = Path.Combine(Work, "logs");
+            Directory.CreateDirectory(Log.Dir);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            try
+            {
+                // --db <path> is for tests on a copy; the real app always uses the DB beside the exe
+                int i = Array.IndexOf(args, "--db");
+                string db = i >= 0 && i + 1 < args.Length ? Path.GetFullPath(args[i + 1])
+                          : Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "pile-compile.db");
+                if (!File.Exists(db)) return Fail("فایل اطلاعات پیدا نشد:\n" + db + "\n\nبرنامه را کنار pile-compile.db اجرا کنید.");
+                Api.Db = new Db(db);
+                var rev = Api.Db.Scalar("SELECT version_num FROM alembic_version") as string;
+                if (rev != Schema) return Fail("نسخه ساختار اطلاعات (" + rev + ") با این برنامه (" + Schema + ") یکی نیست.\nبرنامه را به‌روز کنید.");
+                // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)
+                int q = Array.IndexOf(args, "--api");
+                if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
+                int qb = Array.IndexOf(args, "--api-batch");  // test-only: [[route, args], ...] in one process, answers as a JSON list
+                if (qb >= 0)
+                {
+                    var calls = ((System.Collections.IEnumerable)Api.Json.DeserializeObject(File.ReadAllText(args[qb + 1], Encoding.UTF8))).Cast<object>();
+                    var answers = calls.Select(c => ((System.Collections.IEnumerable)c).Cast<object>().ToArray()).Select(c => Api.Call((string)c[0], Api.Json.Serialize(c[1])));
+                    File.WriteAllText(args[qb + 2], "[" + string.Join(",\n", answers) + "]", new UTF8Encoding(false));
+                    return 0;
+                }
+                int k = Array.IndexOf(args, "--shot");
+                if (k >= 0) MainForm.ShotDir = args[k + 1];
+                if (k < 0 && i < 0)  // the real app only: tests on a DB copy never back up or update
+                {
+                    try { Backup.AutoIfDue(); } catch (Exception e) { Log.Write("auto backup failed: " + e); }
+                    if (Update.Pending() != null)  // a new version is waiting: install it before opening (it restarts by itself)
+                        try { Update.InstallAndRestart(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
+                }
+                UnpackWebView2();
+                Run();
+                return 0;
+            }
+            catch (Exception e) { Log.Write(e.ToString()); return Fail(e.Message); }
+        }
+
+        static int Fail(string msg)
+        {
+            MessageBox.Show(msg, "Pile Compile", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return 1;
+        }
+
+        static Stream Res(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
+
+        static void UnpackWebView2()
+        {
+            Bin = Path.Combine(Work, "bin", Version);
+            Directory.CreateDirectory(Bin);
+            foreach (var n in new[] { "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll" })
+            {
+                var path = Path.Combine(Bin, n);
+                using (var s = Res("lib/" + n))
+                {
+                    if (File.Exists(path) && new FileInfo(path).Length == s.Length) continue;
+                    using (var f = File.Create(path)) s.CopyTo(f);
+                }
+            }
+            LoadLibrary(Path.Combine(Bin, "WebView2Loader.dll"));
+            AppDomain.CurrentDomain.AssemblyResolve += (o, e) =>
+            {
+                var p = Path.Combine(Bin, new AssemblyName(e.Name).Name + ".dll");
+                return File.Exists(p) ? Assembly.LoadFrom(p) : null;
+            };
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]  // WebView2 types load only after AssemblyResolve is hooked
+        static void Run() { Application.Run(new MainForm()); }
+    }
+
+    public class MainForm : Form
+    {
+        readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
+        const string Host = "https://app.local/";
+
+        public static string ShotDir;
+        public static MainForm Instance;
+
+        /// <summary>Save dialog owned by the window; null when cancelled. Default folder = Documents (config.exports_dir).</summary>
+        public static string SaveAs(string name, string filter)
+        {
+            using (var d = new SaveFileDialog { FileName = name, Filter = filter, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), OverwritePrompt = true })
+                return d.ShowDialog(Instance) == DialogResult.OK ? d.FileName : null;
+        }
+
+        public static string[] OpenFiles(string filter, bool multi)
+        {
+            using (var d = new OpenFileDialog { Filter = filter, Multiselect = multi })
+                return d.ShowDialog(Instance) == DialogResult.OK ? d.FileNames : null;
+        }
+
+        public static string PickFolder(string title)
+        {
+            using (var d = new FolderBrowserDialog { Description = title, ShowNewFolderButton = false })
+                return d.ShowDialog(Instance) == DialogResult.OK ? d.SelectedPath : null;
+        }  // --shot <dir>: test-only, saves every built page as PNG then exits
+
+        public MainForm()
+        {
+            Instance = this;
+            Text = "PILE COMPILE — سامانه مدیریت تولید شمع بتنی";
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")) Icon = new Icon(s);
+            MinimumSize = new Size(1100, 700);
+            Size = new Size(1440, 900);
+            WindowState = FormWindowState.Maximized;
+            BackColor = Color.FromArgb(0x1C, 0x1C, 0x1A);
+            Controls.Add(web);
+            Load += async (o, e) =>
+            {
+                try
+                {
+                    var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(App.Work, "webview"));
+                    await web.EnsureCoreWebView2Async(env);
+                }
+                catch (Exception ex)
+                {
+                    Log.Write(ex.ToString());
+                    MessageBox.Show("Microsoft Edge WebView2 Runtime روی این کامپیوتر نیست یا باز نشد.\n" + ex.Message, "Pile Compile");
+                    Close();
+                    return;
+                }
+                var c = web.CoreWebView2;
+                c.Settings.IsStatusBarEnabled = false;
+                c.Settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("PILECOMPILE_DEV") == "1";
+                c.Settings.IsZoomControlEnabled = true;
+                c.AddWebResourceRequestedFilter(Host + "*", CoreWebView2WebResourceContext.All);
+                c.WebResourceRequested += Serve;
+                c.NewWindowRequested += (s2, e2) => e2.Handled = true;  // no stray browser windows
+                if (ShotDir != null) c.NavigationCompleted += async (s3, e3) =>
+                {
+                    WindowState = FormWindowState.Normal; Size = new Size(1440, 900);
+                    var pre = Environment.GetEnvironmentVariable("PILECOMPILE_SHOT_JS");  // test-only setup, e.g. load import files
+                    if (pre != null) { await c.ExecuteScriptAsync(pre); await System.Threading.Tasks.Task.Delay(3000); }
+                    foreach (var id in (Environment.GetEnvironmentVariable("PILECOMPILE_SHOTS") ?? "employees,contractors,prices,audit").Split(','))
+                    {
+                        await System.Threading.Tasks.Task.Delay(800);
+                        await c.ExecuteScriptAsync("go('" + id + "')");
+                        await System.Threading.Tasks.Task.Delay(1500);
+                        using (var f = File.Create(Path.Combine(ShotDir, id + ".png"))) await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f);
+                    }
+                    Close();
+                };
+                c.Navigate(Host + "index.html");
+            };
+        }
+
+        static readonly Dictionary<string, string> Types = new Dictionary<string, string> {
+            { ".html", "text/html; charset=utf-8" }, { ".css", "text/css; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" },
+            { ".ttf", "font/ttf" }, { ".ico", "image/x-icon" }, { ".svg", "image/svg+xml" }, { ".jpg", "image/jpeg" }, { ".png", "image/png" } };
+
+        /// <summary>The page has put the print HTML in #print (shown only by @media print); save it as a PDF.</summary>
+        async System.Threading.Tasks.Task<string> PrintPdf(string body)
+        {
+            var a = (Dictionary<string, object>)Api.Json.DeserializeObject(body);
+            var path = SaveAs((string)a["name"] + ".pdf", "PDF (*.pdf)|*.pdf");
+            if (path == null) return "{\"data\":null}";
+            bool land = Equals(a["landscape"], true);
+            var ps = web.CoreWebView2.Environment.CreatePrintSettings();
+            ps.Orientation = land ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
+            ps.ShouldPrintBackgrounds = true;
+            ps.ShouldPrintHeaderAndFooter = false;
+            ps.MarginTop = ps.MarginBottom = ps.MarginLeft = ps.MarginRight = 0.3;
+            bool ok = await web.CoreWebView2.PrintToPdfAsync(path, ps);
+            if (!ok) return Api.Json.Serialize(new { error = "ذخیره نشد (فایل باز است؟): " + path });
+            if (Equals(a["open"], true)) System.Diagnostics.Process.Start(path);
+            return Api.Json.Serialize(new { data = path });
+        }
+
+        void Serve(object sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
+            var env = web.CoreWebView2.Environment;
+            if (path.StartsWith("api/"))
+            {
+                string body = null;
+                if (e.Request.Content != null) using (var r = new StreamReader(e.Request.Content, Encoding.UTF8)) body = r.ReadToEnd();
+                // answered later on the UI thread, so a route may open a file dialog or await a PDF
+                var deferral = e.GetDeferral();
+                var name = path.Substring(4);
+                BeginInvoke(new Action(async () =>
+                {
+                    string json;
+                    try { json = name == "print_pdf" ? await PrintPdf(body) : Api.Call(name, body); }
+                    catch (Exception ex) { Log.Write(name + ": " + ex); json = Api.Json.Serialize(new { error = "خطا: " + ex.Message }); }
+                    e.Response = env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(json)), 200, "OK",
+                        "Content-Type: application/json; charset=utf-8\nCache-Control: no-store");
+                    deferral.Complete();
+                }));
+                return;
+            }
+            var res = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + path);
+            if (res == null) { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
+            string type;
+            Types.TryGetValue(Path.GetExtension(path), out type);
+            e.Response = env.CreateWebResourceResponse(res, 200, "OK", "Content-Type: " + (type ?? "application/octet-stream"));
+        }
+    }
+}

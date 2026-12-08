@@ -1,0 +1,224 @@
+// Step 5 routes: dashboard, employee/contractor dialogs, person file, price change, checks + merge, backup page, settings, updates.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+
+namespace PileCompile
+{
+    using Row = Dictionary<string, object>;
+
+    public static partial class Api
+    {
+        static readonly string[] DateFields = { "birth_date", "hire_date", "termination_date" };
+
+        static string Jiso(string label, string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return null;
+            var iso = Jalali.ToIso(s.Trim());
+            if (iso == null) throw new ArgumentException(label + ": تاریخ «" + s + "» نامعتبر است (نمونه درست: ۱۴۰۵/۰۸/۰۱)");
+            return iso;
+        }
+
+        // ---------------------------------------------------------------- dashboard
+        static object DashboardRoute(Dictionary<string, object> a)
+        {
+            var t = Money.TodayYM(); var today = DateTime.Today.ToString("yyyy-MM-dd");
+            string[] r;
+            switch (S(a, "preset") ?? "year")
+            {
+                case "today": r = new[] { today, today }; break;
+                case "month": r = Money.MonthRange(t[0], t[1]); break;
+                case "last_month": r = t[1] > 1 ? Money.MonthRange(t[0], t[1] - 1) : Money.MonthRange(t[0] - 1, 12); break;
+                case "year": r = new[] { Jalali.ToDate(t[0], 1, 1).ToString("yyyy-MM-dd"), today }; break;
+                default: r = new[] { "2000-01-01", "2100-01-01" }; break;
+            }
+            var d = Ops.Dashboard(r[0], r[1]);
+            d["range"] = S(a, "preset") == "all" ? "" : Jalali.FromIso(r[0]) + " تا " + Jalali.FromIso(r[1]);
+            foreach (var x in (List<Row>)d["recent"]) x["at"] = Jalali.FromIso(x["at"], true);
+            foreach (var p in (List<object[]>)d["present_per_day"]) p[0] = Jalali.FromIso(p[0]);
+            return d;
+        }
+
+        // ---------------------------------------------------------------- employees / contractors
+        static object EmployeeGet(Dictionary<string, object> a)
+        {
+            var ex = Setting("employee_contractor_exclusions") as System.Collections.IEnumerable;
+            var excluded = new HashSet<string>(ex == null ? new string[0] : ex.Cast<object>().Select(Convert.ToString));
+            var choices = Db.Query("SELECT id, name, workshop_label FROM contractor WHERE active=1 ORDER BY id")
+                .Where(c => !excluded.Contains((string)c["name"]) && !excluded.Contains((c["workshop_label"] as string) ?? ""))
+                .Select(c => new Row { { "id", c["id"] }, { "name", c["workshop_label"] != null && (string)c["workshop_label"] != "" && (string)c["workshop_label"] != (string)c["name"] ? c["name"] + " (" + c["workshop_label"] + ")" : c["name"] } }).ToList();
+            Row e = null;
+            var id = N(a, "id");
+            if (id.HasValue)
+            {
+                e = Db.Query("SELECT * FROM employee WHERE id=?", id)[0];
+                foreach (var k in DateFields) e[k] = Jalali.FromIso(e[k]);
+                e.Remove("extra");
+            }
+            return new Row { { "employee", e }, { "contractors", choices } };
+        }
+
+        static object EmployeeSave(Dictionary<string, object> a)
+        {
+            var data = new Row();
+            foreach (var k in Ops.Editable)
+            {
+                var v = S(a, k);
+                if (k == "contractor_id" || k == "children") { var n = string.IsNullOrWhiteSpace(v) ? (long?)null : long.Parse(Jalali.En(v).Trim()); data[k] = k == "children" && n == 0 ? null : n; }
+                else if (DateFields.Contains(k)) data[k] = Jiso(k == "birth_date" ? "تاریخ تولد" : k == "hire_date" ? "تاریخ استخدام" : "تاریخ ترک کار", v);
+                else data[k] = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+            }
+            return Ops.SaveEmployee(data, N(a, "id"));
+        }
+
+        static object EmployeeActive(Dictionary<string, object> a)
+        {
+            var r = S(a, "reason");
+            Ops.SetActive(N(a, "id").Value, S(a, "active") == "True", string.IsNullOrEmpty(r) ? null : r);
+            return true;
+        }
+
+        static object ContractorSave(Dictionary<string, object> a)
+        {
+            Func<string, string> orNull = k => string.IsNullOrEmpty(S(a, k)) ? null : S(a, k);
+            return Ops.SaveContractor(new Row { { "name", S(a, "name") }, { "workshop_label", S(a, "workshop_label") }, { "role", orNull("role") },
+                { "notes", orNull("notes") }, { "active", S(a, "active") != "False" } }, N(a, "id"));
+        }
+
+        static object PersonRoute(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value;
+            var e = Db.Query(@"SELECT e.*, c.name AS contractor FROM employee e LEFT JOIN contractor c ON c.id = e.contractor_id WHERE e.id=?", id)[0];
+            var h = Ops.PersonHistory(id);
+            foreach (var r in (List<Row>)h["advances"]) r["date"] = Jalali.FromIso(r["date"]);
+            foreach (var r in (List<Row>)h["piecework"]) r["date"] = Jalali.FromIso(r["date"]);
+            var name = ((string)e["first_name"] + " " + (string)e["last_name"]).Trim();
+            h["name"] = name;
+            h["info"] = "کد ملی " + e["national_id"] + " · " + ((e["job_title"] as string) ?? "—") + " · " + ((e["contractor"] as string) ?? "بدون پیمانکار") + " · " +
+                        (True(e["active"]) ? "فعال" : "غیرفعال") + " · موبایل " + ((e["mobile"] as string) ?? "—") + " · استخدام " + (e["hire_date"] != null ? Jalali.FromIso(e["hire_date"]) : "—");
+            return h;
+        }
+
+        static object PriceSet(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value;
+            var ids = new List<long> { id };
+            if (S(a, "group") == "True")
+            {
+                var grp = Db.Scalar("SELECT \"group\" FROM work_item WHERE id=?", id);
+                ids = Db.Query("SELECT id FROM work_item WHERE active=1 AND \"group\"=? ORDER BY sort, id", grp).Select(r => Money.L(r["id"])).ToList();
+            }
+            var p = S(a, "price");
+            Ops.SetPrice(ids, string.IsNullOrWhiteSpace(p) ? (long?)null : (long)Math.Round(double.Parse(Jalali.En(p).Replace(",", "").Replace("٬", "")), MidpointRounding.ToEven),
+                         Jiso("از تاریخ", S(a, "start")), Jiso("تا تاریخ", S(a, "end")), string.IsNullOrWhiteSpace(S(a, "notes")) ? null : S(a, "notes").Trim());
+            return true;
+        }
+
+        // ---------------------------------------------------------------- checks
+        static object ChecksRoute(Dictionary<string, object> a)
+        {
+            var rows = Ops.Checks();
+            foreach (var r in rows) if (r.ContainsKey("date")) r["date"] = Jalali.FromIso(r["date"]);
+            return rows;
+        }
+
+        static object MergeRoute(Dictionary<string, object> a)
+        {
+            var ids = Arr(a["ids"]).Select(x => Convert.ToInt64(x)).ToList();
+            try { if (S(a, "no_backup") != "True") Backup.Create("pre_merge"); }  // no_backup: tests only
+            catch (Exception e) { throw new ArgumentException("ادغام انجام نشد:\n" + e.Message); }
+            return ids.Skip(1).Sum(d => (int)Ops.Merge(ids[0], d)["moved"]);
+        }
+
+        // ---------------------------------------------------------------- backup page
+        static readonly string[][] BackupKinds = { new[] { "manual", "دستی" }, new[] { "auto", "خودکار روزانه" }, new[] { "pre_restore", "ایمنی قبل از بازیابی" },
+            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" } };
+
+        static object BackupsRoute(Dictionary<string, object> a)
+        {
+            var last = Backup.LiveLastChange();
+            return new Row {
+                { "computer", Environment.MachineName }, { "db", Db.Path }, { "last", last == null ? "—" : Jalali.FromIso(last, true) },
+                { "rows", Backup.List().Select(p => { var n = Path.GetFileNameWithoutExtension(p); var k = BackupKinds.FirstOrDefault(x => n.EndsWith(x[0]));
+                    return new Row { { "path", p }, { "name", Path.GetFileName(p) }, { "at", Jalali.FromIso(File.GetLastWriteTime(p).ToString("yyyy-MM-dd HH:mm:ss"), true) },
+                        { "kind", k == null ? "" : k[1] }, { "size", (long)Math.Round(new FileInfo(p).Length / 1024.0, MidpointRounding.ToEven) } }; }).ToList() } };
+        }
+
+        static object BackupMake(Dictionary<string, object> a)
+        {
+            var d = S(a, "dir") ?? MainForm.PickFolder("پوشه مقصد (مثلاً فلش)");  // dir: tests
+            if (d == null) return null;
+            try { return Path.GetFileName(Backup.Create("manual", d)); }
+            catch (Exception e) { throw new ArgumentException("پشتیبان گرفته نشد:\n" + e.Message); }
+        }
+
+        /// <summary>BackupPage.restore, first half: pick and validate, return the confirmation text.</summary>
+        static object BackupInfo(Dictionary<string, object> a)
+        {
+            var path = S(a, "path");
+            if (path == null) { var f = MainForm.OpenFiles("PILE COMPILE (*" + Backup.Ext + ")|*" + Backup.Ext, false); if (f == null) return null; path = f[0]; }
+            var info = Backup.Read(path);
+            var text = "بازیابی از:\n" + Path.GetFileName(path) + "\n\nکامپیوتر: " + info.Computer + "\nزمان پشتیبان: " + (info.CreatedAt != null ? Jalali.FromIso(info.CreatedAt.Replace('T', ' '), true) : "?") +
+                       "\nآخرین تغییر در آن: " + (info.LastChangeAt != null ? Jalali.FromIso(info.LastChangeAt, true) : "?") + "\nتعداد پرسنل: " + info.Employees + "\n\n";
+            var warn = Backup.Warning(info);
+            if (warn != null) text += "⚠ " + warn + "\n\n";
+            return new Row { { "path", path }, { "text", text + "همه اطلاعات فعلی این کامپیوتر با این فایل جایگزین شود؟" } };
+        }
+
+        static object BackupRestore(Dictionary<string, object> a)
+        {
+            try { var s = Backup.Restore(S(a, "path")); return Path.GetFileName(s); }
+            catch (Exception e) { Log.Write("restore: " + e); throw new ArgumentException("بازیابی انجام نشد؛ اطلاعات فعلی دست‌نخورده است:\n" + e.Message); }
+        }
+
+        static object OpenFolder(Dictionary<string, object> a)
+        {
+            var w = S(a, "which");
+            var p = w == "backups" ? Backup.Dir : w == "logs" ? Log.Dir : w == "exports" ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) : Path.GetDirectoryName(Db.Path);
+            Directory.CreateDirectory(p);
+            Process.Start(p);
+            return true;
+        }
+
+        // ---------------------------------------------------------------- settings + updates
+        static object SettingsRoute(Dictionary<string, object> a)
+        {
+            return new Row { { "db", Db.Path }, { "backups", Backup.Dir }, { "logs", Log.Dir }, { "exports", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) },
+                { "repo", Update.Repo }, { "service_price", Money.ServicePrice() }, { "version", App.Version } };
+        }
+
+        static object SettingsSave(Dictionary<string, object> a)
+        {
+            Ops.SetSetting("update_repo", (S(a, "repo") ?? "").Trim().Trim('/'));
+            var p = Jalali.En(S(a, "service_price") ?? "0").Replace(",", "").Replace("٬", "").Trim();
+            Ops.SetSetting("service_price", (long)Math.Round(double.Parse(p == "" ? "0" : p)));
+            return true;
+        }
+
+        static object UpdateCheck(Dictionary<string, object> a)  // manual check: runs on a worker, the page polls update_state
+        {
+            if (Update.Repo == "") return "no_repo";
+            Update.State = "idle"; Update.Found = null;
+            Update.CheckAndFetchAsync();
+            return true;
+        }
+
+        static object UpdateState(Dictionary<string, object> a)
+        {
+            if (S(a, "cancel") == "True" && Update.State == "downloading") Update.State = "cancel";
+            if (S(a, "auto") == "True" && Update.State == "idle" && (DateTime.Now - lastAuto).TotalMinutes >= 60) { lastAuto = DateTime.Now; Update.CheckAndFetchAsync(); }
+            return new Row { { "state", Update.Pending() != null && !Update.State.StartsWith("checking") ? "ready" : Update.State }, { "done", Update.Done }, { "total", Update.Total },
+                { "found", Update.Found }, { "current", App.Version } };
+        }
+        static DateTime lastAuto = DateTime.MinValue;
+
+        static object UpdateInstall(Dictionary<string, object> a)
+        {
+            Update.InstallAndRestart();
+            MainForm.Instance.BeginInvoke(new Action(() => System.Windows.Forms.Application.Exit()));
+            return true;
+        }
+    }
+}

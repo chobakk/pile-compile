@@ -1,0 +1,53 @@
+# Pile Compile .NET — status
+
+Plan: PLAN.md (approved 2026-12-08: same GitHub repo later; WebView2 with its DLLs inside the one exe).
+Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
+
+## Build / test
+- `powershell -File build.ps1` → `dist\PileCompile.exe` (one file, ~3 MB; .NET Framework 4.8 csc, no SDK/NuGet).
+- Run on a copy: `dist\PileCompile.exe --db D:\CLAUDE\_tmp\pcnet\pile-compile.db` (never the original DB).
+- Screenshots of pages: add `--shot <dir>` (saves PNGs, then exits).
+- One route as JSON: `--api <route> <json-args> <outfile>`.
+- Step 1 parity: `tests\parity_step1.py` with the Python venv (`-I -X utf8`), args: exe, C# db copy, Python home dir with a db copy.
+- Jalali check: `tests\JalaliCheck.cs` + `tests\jalali_check.py` → 0 differences 1990–2060 vs jdatetime.
+
+## Design notes
+- SQLite = Windows' own winsqlite3.dll (P/Invoke, src\Sqlite.cs). DB must be at Alembic 0006, else the app refuses to open.
+- Page served from memory at https://app.local/ through WebView2 WebResourceRequested: no TCP port.
+- WebView2 DLLs unpacked to %LOCALAPPDATA%\PileCompile\bin\<version>; WebView2 profile in ...\webview; log in ...\logs\app.log.
+- Stored formats match SQLAlchemy: dates 'YYYY-MM-DD', datetimes 'YYYY-MM-DD HH:MM:SS.000000', JSON columns.
+
+- Many routes in one run (tests): `--api-batch <calls.json> <outfile>`, calls = [[route, args], ...].
+- Money parity: `tests\parity_money.py <exe> <source-db> <work-dir>` → keys 114, FAILS 0.
+- Entry parity: `tests\parity_entry.py <exe> <source-db> <work-dir>` → 31 edits, every table equal, audit JSON byte-equal (timestamps ignored).
+- Audit JSON is written like Python json.dumps (Api.PyJson): ensure_ascii, ", "/": ", floats keep ".0"; a typed whole number is an int (like _parse_num).
+- PDFs: the page puts HTML in #print (@media print), the exe asks where to save and calls WebView2 PrintToPdfAsync. API calls are answered through a deferral so routes can open dialogs / await.
+
+## Steps
+1. Shell + read-only pages (پرسنل، پیمانکاران، قیمت‌ها، تاریخچه تغییرات) — done, parity 0.
+2. Money engine + payroll/payday/advances pages + Excel export — done, parity 0.
+3. Entry pages: تولید پیمانکاری، تولید پرسنل، حضور و غیاب (Excel/PDF)، فرم آمار روزانه (PDF)، کنترل پروژه (PDF day/month, logos) — done, parity 0. «افزودن نفر» added in step 5.
+4. Excel import (ورود اطلاعات از اکسل) — done, parity 0: tests\parity_import.py <exe> <source-db> <work-dir> builds 7 workbooks / 9 sheets (all 8 kinds, every action) from real people, plans + commits on both sides → plans row-equal, every table equal. Pre-import backup (Backup.cs = backup_service port, VACUUM INTO copy). Xlsx reader now gives ints as long and error cells as text (openpyxl). Screenshot with data: env PILECOMPILE_SHOT_JS runs JS before --shot.
+5. Dashboard, بررسی داده‌ها (+ merge), پشتیبان‌گیری و انتقال, تنظیمات, GitHub update, employee/contractor/price dialogs, person file, «افزودن نفر» — done, parity 0:
+   tests\parity_ops.py <exe> <source-db> <work-dir> (21 edits incl. errors; checks, dashboard all/year, person files, every table, audit text).
+   tests\backup_roundtrip.py <exe> <source-db> <work-dir>: a C# .pcbackup is read by Python; a Python one is read + restored by the exe (pre_restore safety copy made).
+   Services src\Ops.cs, routes src\ApiOps.cs, src\Backup.cs, src\Update.cs. Startup (real app only): daily auto backup, install a waiting update.
+6. Build + checks — done 2026-12-08: every suite re-run on the final exe (step1, money 114 keys, entry 31, import 9 sheets, ops 21, backup round trip) → FAILS 0;
+   17-page screenshot sweep + the dialogs OK; the exe was never quarantined by Symantec in ~40 runs. NOT released: waits for the user's OK.
+
+## Test switches
+- `PILECOMPILE_HOME=<dir>`: work folder (backups, logs, WebView2 profile) instead of %LOCALAPPDATA%\PileCompile — keeps tests off C:.
+- `--db`, `--shot`, `--api`, `--api-batch` never run the auto backup or the updater.
+
+## Not verified / known gaps
+- GitHub update not run end to end (needs a real Release). Check, download (≥ 1 MB), .new.exe and the swap batch file follow update_service.py.
+- Python checks GitHub before opening (splash); this exe checks in the background about a minute after opening, installs when no dialog is open, or at the next start.
+- Restoring a backup from an older schema (< 0006) is refused; Python migrated it forward.
+- Charts are HTML/SVG (same numbers, simpler look than QtCharts).
+- No real company Excel files on this PC: import parity uses generated workbooks shaped like them.
+
+## Release
+- 2026-12-08: released v1.0.0 on the user's OK: https://github.com/chobakk/pile-compile/releases/tag/v1.0.0 (Python 0.3.5 update check sees it).
+- GitHub Release in chobakk/pile-compile, tag v1.0.0, asset PileCompile.exe from dist\.
+- Every Python 0.3.x install sees 1.0.0 > 0.3.5 and swaps itself to this exe at its next check (same folder, same DB, same %LOCALAPPDATA%\PileCompile).
+- Target PCs need the Microsoft Edge WebView2 Runtime (part of Windows 11; Windows 10 usually has it with Edge).

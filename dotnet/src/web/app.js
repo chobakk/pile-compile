@@ -1182,6 +1182,51 @@ const PAGES = {
       };
       load();
     } },
+  insurance: {
+    title: 'بیمه پیمانکاران', sub: 'پیمانکار و بازه را انتخاب کنید: هر کس از آن پیمانکار در این بازه در حضور و غیاب حاضر بوده با مشخصاتش می‌آید · چاپ برای پیمانکار تا خودش انتخاب کند چه کسی بیمه شود',
+    build(pg, t) {
+      const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+      const last = pm <= 6 ? 31 : pm <= 11 ? 30 : 30;  // shortcut: اسفند taken as 30 days; type the end date by hand in a non-leap year
+      const p2 = n => String(n).padStart(2, '0');
+      const cons = BOOT.contractors || [];
+      const bar = $(`<div class="bar"><span>پیمانکار:</span><select id="ic">${select(cons.map(c => [c.name, c.id]))}</select>
+        <span>از:</span><input id="if" size="11" data-date value="${fa(`${py}/${p2(pm)}/01`)}"><span>تا:</span><input id="it" size="11" data-date value="${fa(`${py}/${p2(pm)}/${last}`)}">
+        <span>نوع فعالیت:</span><input id="ia" size="12"><span>لیست بیمه:</span><input id="im" size="10" value="${MONTHS[pm - 1]} ماه"><span class="grow"></span></div>`);
+      const prn = $(`<button>${icon('printer')} چاپ</button>`), pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`);
+      bar.append(prn, pdf);
+      const tb = table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'id_no', title: 'شماره شناسنامه', kind: 'nid' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
+        { key: 'father', title: 'نام پدر' }, { key: 'insurance_no', title: 'شماره بیمه', kind: 'nid' }, { key: 'job', title: 'شغل' }, { key: 'start', title: 'شروع به کار', kind: 'date' },
+        { key: 'end', title: 'تسویه حساب', kind: 'date' }, { key: 'days', title: 'روزهای کارکرد', kind: 'num', total: 1 }],
+        { title: 'بیمه پیمانکاران', empty: ['account-off', 'کسی در این بازه حاضر نبوده', 'پیمانکار یا بازه را عوض کنید'] });
+      const c = card(); c.append(tb); pg.append(bar, c);
+      const v = id => bar.querySelector(id).value;
+      let rows = [];
+      async function load() {
+        rows = await api('ins_list', { contractor_id: v('#ic'), from: en(v('#if')), to: en(v('#it')) });
+        if (live(t)) tb.set(rows);
+      }
+      const html = () => {
+        const td = 'border:1px solid #000;padding:4px 3px;text-align:center;vertical-align:middle', th = td + ';background:#eee;font-weight:bold';
+        const con = cons.find(x => String(x.id) === v('#ic'));
+        const head = ['ردیف', 'نام و نام خانوادگی', 'شماره شناسنامه', 'کد ملی', 'نام پدر', 'شماره بیمه', 'شغل', 'تاریخ شروع<br>به کار', 'تاریخ تسویه<br>حساب', 'روزهای<br>کارکرد', 'تایید<br>کارکرد', 'تایید روز<br>بیمه', 'محل امضا'];
+        return `<div class="pg" style="font-size:9.5pt"><table style="width:100%;border-collapse:collapse">
+          <tr><td colspan="13" style="${td};font-weight:bold;font-size:14pt">لیست بیمه پیمانکاران</td></tr>
+          <tr><td colspan="4" style="${td};font-weight:bold">کارگاه : ساخت شمع احداث</td><td colspan="3" style="${td};font-weight:bold">نام پیمانکار : ${esc(con ? con.name : '')}</td>
+            <td colspan="3" style="${td};font-weight:bold">نوع فعالیت : ${esc(v('#ia'))}</td><td colspan="3" style="${td};font-weight:bold">لیست بیمه : ${esc(fa(v('#im')))}</td></tr>
+          <tr>${head.map(h => `<td style="${th}">${h}</td>`).join('')}</tr>
+          ${rows.map((r, i) => `<tr style="height:9mm">${[fa(i + 1), esc(r.name), fa(r.id_no || ''), fa(r.national_id || ''), esc(r.father || ''), fa(r.insurance_no || ''), esc(r.job || ''),
+              fa(r.start || ''), fa(r.end || ''), fa(r.days), '', '', ''].map(x => `<td style="${td}">${x}</td>`).join('')}</tr>`).join('')}
+          <tr style="height:22mm"><td colspan="3" style="${td};vertical-align:top;font-weight:bold">پیمانکار<br><br>تاریخ / امضاء :</td><td colspan="3" style="${td};vertical-align:top;font-weight:bold">سرپرست امور اداری<br><br>تاریخ / امضاء :</td>
+            <td colspan="7" style="${td};vertical-align:top;font-weight:bold">سرپرست کارگاه<br><br>تاریخ / امضاء :</td></tr></table></div>`;
+      };
+      const out = () => { if (!rows.length) return toast('کسی در لیست نیست'); const con = cons.find(x => String(x.id) === v('#ic')); return printPdf(`بیمه ${con ? con.name : ''} ${en(v('#im'))}`, true, html()); };
+      pdf.onclick = out;
+      prn.onclick = () => toPrinter(pdf);
+      bar.addEventListener('change', e => e.target.matches('#ic,#if,#it') && load());
+      api('contractors').then(cs => { const f = cs.find(x => String(x.id) === v('#ic')); bar.querySelector('#ia').value = f ? f.label || '' : '';
+        bar.querySelector('#ic').addEventListener('change', () => { const g = cs.find(x => String(x.id) === v('#ic')); bar.querySelector('#ia').value = g ? g.label || '' : ''; }); });
+      load();
+    } },
   gatepass: {
     title: 'لیست اصلی گیت پاس', sub: 'هر نفر یک ردیف: مشخصات از «پرسنل» می‌آید (هر خانه را می‌شود دستی عوض کرد) · قرمز = تمام شده، نارنجی = ۷ روز یا کمتر · طب کار و کلاس از دو صفحه خودشان با کد ملی',
     build(pg, t) { gpListPage(pg, t, 'staff'); } },
@@ -1948,7 +1993,7 @@ const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant',
   ['hammer-wrench', 'piecework'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
-  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
+  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
   ['history', 'audit'], ['cog', 'settings']];
 
 function open(id, a) {

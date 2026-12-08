@@ -38,7 +38,7 @@ namespace PileCompile
             { "letter_list", LetterList }, { "letter_get", LetterGet }, { "letter_save", LetterSave }, { "letter_docx", LetterDocx }, { "letter_import", LetterImport },
             { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList },
             { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete },
-            { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "merge", MergeRoute },
+            { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "merge", MergeRoute }, { "period_delete", PeriodDelete },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
             { "settings", SettingsRoute }, { "settings_save", SettingsSave }, { "update_check", UpdateCheck }, { "update_state", UpdateState }, { "update_install", UpdateInstall },
             { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },

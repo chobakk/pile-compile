@@ -961,6 +961,38 @@ const PAGES = {
       folder.onclick = () => api('open_folder', { which: 'backups' });
       load();
     } },
+  cleanup: {
+    title: 'حذف اطلاعات یک بازه', sub: 'بازه را بدهید، تیک بزنید چه چیزهایی کامل پاک شود، بعد دوباره وارد کنید',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span>از:</span><input id="cf" size="11" data-date placeholder="۱۴۰۵/۰۸/۰۱"><span>تا:</span><input id="ct" size="11" data-date placeholder="۱۴۰۵/۰۹/۳۰">
+        <button class="show">${icon('magnify')} نمایش</button><span class="grow"></span></div>`);
+      const c = card('چه چیزهایی پاک شود؟'), box = $(`<div style="line-height:2.2"></div>`);
+      const all = $(`<button>همه را تیک بزن</button>`), go = $(`<button class="danger">${icon('delete')} حذف موارد تیک‌خورده</button>`);
+      const bb = $(`<div class="bar"></div>`); bb.append(all, go);
+      c.append($(`<span class="muted">فقط اطلاعات داخل همین بازه حذف می‌شود. پرسنل، پیمانکاران و قیمت‌ها دست نمی‌خورند. قبل از حذف پشتیبان گرفته می‌شود (در «پشتیبان‌گیری» قابل بازیابی است).</span>`), box, bb);
+      pg.append(bar, c);
+      const range = () => ({ from: bar.querySelector('#cf').value, to: bar.querySelector('#ct').value });
+      const load = async () => {
+        const rows = await api('period_delete', range());
+        if (!live(t) || !rows) return;
+        box.innerHTML = rows.map(r => `<label style="display:block"><input type="checkbox" value="${esc(r.key)}" ${r.count ? '' : 'disabled'}> ${esc(r.title)} — <b>${fa(r.count)}</b> ردیف</label>`).join('');
+      };
+      bar.querySelector('.show').onclick = load;
+      all.onclick = () => box.querySelectorAll('input:not(:disabled)').forEach(x => x.checked = true);
+      go.onclick = async () => {
+        const picked = [...box.querySelectorAll('input:checked')];
+        if (!picked.length) return toast('اول «نمایش» بزنید و چیزی را تیک بزنید');
+        const r = range(), names = picked.map(x => x.parentNode.textContent.trim()).join('\n');
+        if (!await confirmBox(fa(`از ${r.from} تا ${r.to} این‌ها کامل پاک شود؟
+
+${names}
+
+قبلش پشتیبان گرفته می‌شود.`))) return;
+        toast('در حال حذف…', 60000);
+        const n = await api('period_delete', { ...r, go: true, keys: picked.map(x => x.value) });
+        toast(`حذف شد ✓  ${fa(n)} ردیف`, 5000); load();
+      };
+    } },
   settings: {
     title: 'تنظیمات', sub: 'مسیر اطلاعات و مقادیر پایه',
     async build(pg, t) {
@@ -1986,7 +2018,7 @@ const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant',
   ['hammer-wrench', 'piecework'], ['printer', 'forms'], ['account-hard-hat', 'employees'], ['account-search', 'search'], ['domain', 'contractors'], 'مالی',
   ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['cash-fast', 'advances'], ['cash-check', 'payments'],['scale-balance', 'finance'], ['tag-multiple', 'prices'], ['file-document-outline', 'statements'], 'اموال',
   ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس',
-  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'],
+  ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], ['shield-check', 'insurance'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['backup-restore', 'backup'], ['delete', 'cleanup'],
   ['history', 'audit'], ['cog', 'settings']];
 
 function open(id, a) {

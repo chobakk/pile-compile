@@ -178,9 +178,60 @@ namespace PileCompile
             return ids.Skip(1).Sum(d => (int)Ops.Merge(ids[0], d)["moved"]);
         }
 
+        // ---------------------------------------------------------------- delete a period (to enter it again)
+        // [key/table, title, date column, child table, child fk]; the user ticks which keys to delete.
+        static readonly string[][] PeriodTables = {
+            new[] { "attendance", "حضور و غیاب", "work_date" }, new[] { "piecework_entry", "کارکرد پرسنل (تولید پرسنل)", "work_date" },
+            new[] { "daily_report", "کنترات / آمار روزانه پیمانکاران (شمع)", "report_date", "daily_report_line", "report_id" },
+            new[] { "project_day", "کنترل پروژه (روز)", "day" }, new[] { "advance", "مساعده", "paid_on" },
+            new[] { "payroll_record", "حقوق ماهانه (فقط ماه‌های کامل بازه)", null },
+            new[] { "expense", "هزینه", "spent_on" }, new[] { "income", "درآمد", "received_on" }, new[] { "payment", "پرداخت", "paid_on" },
+            new[] { "letter", "نامه‌ها", "letter_date" }, new[] { "exit_form", "فرم خروج کالا", "form_date", "exit_item", "form_id" },
+            new[] { "entry_form", "فرم ورود کالا", "form_date", "entry_item", "form_id" }, new[] { "gp_request", "درخواست گیت‌پاس", "req_date" } };
+        static readonly HashSet<string> ReceiptTables = new HashSet<string> { "expense", "income", "advance", "payment", "letter" };
+
+        /// <summary>from/to Shamsi. Without go: [{key, title, count}]. With go + keys: pre_delete backup, then one transaction.</summary>
+        static object PeriodDelete(Dictionary<string, object> a)
+        {
+            var f = Jiso("از تاریخ", S(a, "from")); var t = Jiso("تا تاریخ", S(a, "to"));
+            if (f == null || t == null) throw new ArgumentException("هر دو تاریخ «از» و «تا» را بنویسید");
+            if (string.CompareOrdinal(f, t) > 0) throw new ArgumentException("«از تاریخ» بعد از «تا تاریخ» است");
+            // payroll is per Shamsi month: only months wholly inside the period
+            int y, m, d; Jalali.FromDate(DateTime.Parse(f), out y, out m, out d);
+            long pFrom = d == 1 ? y * 100 + m : (m == 12 ? (y + 1) * 100 + 1 : y * 100 + m + 1);
+            Jalali.FromDate(DateTime.Parse(t), out y, out m, out d);
+            long pTo = d == Jalali.MonthDays(y, m) ? y * 100 + m : (m == 1 ? (y - 1) * 100 + 12 : y * 100 + m - 1);
+            Func<string[], string> where = p => p[2] == null ? " WHERE year * 100 + month BETWEEN ?1 AND ?2" : " WHERE " + p[2] + " BETWEEN ?1 AND ?2";
+            Func<string[], object[]> args = p => p[2] == null ? new object[] { pFrom, pTo } : new object[] { f, t };
+            var rows = PeriodTables.Select(p => new Row { { "key", p[0] }, { "title", p[1] },
+                { "count", Convert.ToInt64(Db.Scalar("SELECT count(*) FROM " + p[0] + where(p), args(p))) } }).ToList();
+            if (S(a, "go") != "True") return rows;
+            var keys = new HashSet<string>(a.ContainsKey("keys") ? Arr(a["keys"]).Select(x => x.ToString()) : Enumerable.Empty<string>());
+            var pick = PeriodTables.Where(p => keys.Contains(p[0])).ToList();
+            if (pick.Count == 0) throw new ArgumentException("چیزی برای حذف انتخاب نشده");
+            try { if (S(a, "no_backup") != "True") Backup.Create("pre_delete"); }  // no_backup: tests only
+            catch (Exception e) { throw new ArgumentException("حذف انجام نشد (پشتیبان گرفته نشد):\n" + e.Message); }
+            Db.Exec("BEGIN");
+            try
+            {
+                foreach (var p in pick)
+                {
+                    var ids = "(SELECT id FROM " + p[0] + where(p) + ")";
+                    if (p.Length > 3) Db.Exec("DELETE FROM " + p[3] + " WHERE " + p[4] + " IN " + ids, args(p));
+                    if (ReceiptTables.Contains(p[0])) Db.Exec("DELETE FROM receipt WHERE owner = '" + p[0] + "' AND owner_id IN " + ids, args(p));
+                    Db.Exec("DELETE FROM " + p[0] + where(p), args(p));
+                }
+                var sum = string.Join("، ", rows.Where(r => keys.Contains((string)r["key"])).Select(r => r["title"] + " " + r["count"]));
+                AddAudit("delete", "period", null, null, null, null, null, "حذف اطلاعات " + Jalali.FromIso(f) + " تا " + Jalali.FromIso(t) + ": " + sum);
+                Db.Exec("COMMIT");
+            }
+            catch { Db.Exec("ROLLBACK"); throw; }
+            return rows.Where(r => keys.Contains((string)r["key"])).Sum(r => (long)r["count"]);
+        }
+
         // ---------------------------------------------------------------- backup page
         static readonly string[][] BackupKinds = { new[] { "manual", "دستی" }, new[] { "auto", "خودکار روزانه" }, new[] { "pre_restore", "ایمنی قبل از بازیابی" },
-            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" } };
+            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" }, new[] { "pre_delete", "قبل از حذف بازه" } };
 
         static object BackupsRoute(Dictionary<string, object> a)
         {

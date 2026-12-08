@@ -31,6 +31,26 @@ function toast(text, ms = 2600) {
 
 const $ = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; };
 
+// RTL keyboard: ← goes to the next field once the caret is at the end of the text (or all of it is selected), → back from the start
+function arrowStep(e, inp) {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.shiftKey || e.ctrlKey || e.altKey) return 0;
+  if (inp.tagName === 'SELECT') return e.key === 'ArrowLeft' ? 1 : -1;
+  const a = inp.selectionStart, b = inp.selectionEnd, n = inp.value.length, all = a === 0 && b === n;
+  if (e.key === 'ArrowLeft') return (a === n && b === n) || all ? 1 : 0;
+  return (a === 0 && b === 0) || all ? -1 : 0;
+}
+// a Shamsi date one day later / earlier (1405/08/31 + 1 = 1405/09/01); bad text starts from today
+function dayStep(text, d) {
+  const m = en(text).trim().match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  let [y, mo, da] = (m ? m.slice(1) : BOOT.todayJ.split('/')).map(Number);
+  if (m) {
+    da += d;
+    if (da < 1) { if (--mo < 1) { mo = 12; y--; } da = jDays(y, mo); }
+    else if (da > jDays(y, mo)) { da = 1; if (++mo > 12) { mo = 1; y++; } }
+  }
+  return `${y}/${pad2(mo)}/${pad2(da)}`;
+}
+
 // ---- table: search + sort + count + totals + edit + empty state (kinds as the Python Col: text | date | datetime | num | money | nid | bool)
 // col: {key, title, kind, total, edit}; row: _color (bad|warn|accent|muted), _tip; onEdit(row, key, text) -> new row (or throws)
 // add: { fields: { colKey: { type: 'date'|'select'|'num'|'money'|'text', options: () => [[text, value]], value, keep } }, save: async vals => {} }
@@ -52,6 +72,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     return esc(fa(v));
   };
   function draw() {
+    const fk = add && document.activeElement && document.activeElement.closest && document.activeElement.closest('tr.addrow [data-add]');
+    const keepFocus = fk && box.contains(fk) ? fk.dataset.add : null;  // a reload after «+» redraws the table: stay in the entry row
     const needle = q ? key(q.value) : '';
     shown = needle ? rows.filter(r => cols.some(c => key(r[c.key]).includes(needle))) : rows.slice();
     if (sortKey) shown.sort((a, b) => { const x = a[sortKey] ?? '', y = b[sortKey] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
@@ -61,7 +83,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
     const addInput = (k, f) => {
       const v = addVals[k] ?? f.value ?? '';
-      if (f.type === 'select') return `<select data-add="${k}">${select(f.options(), f.value == null ? '— انتخاب —' : null)}</select>`;
+      if (f.type === 'select') {  // type-to-find: part of the name or national ID, ↑↓ to choose, ← or Enter to take it
+        const id = addVals[k] ?? f.value, lab = id == null ? '' : (f.options().find(o => String(o[1]) === String(id)) || [''])[0];
+        return `<input data-add="${k}" data-pick value="${esc(lab)}" placeholder="بخشی از نام یا کد ملی…" autocomplete="off">`;
+      }
       if (f.list) return `<input data-add="${k}" value="${esc(fa(v))}" list="dl-${k}"><datalist id="dl-${k}">${f.list().map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
       return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
     };
@@ -70,8 +95,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
         `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? ' ed' : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cell(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
-    if (add) for (const [k, f] of Object.entries(add.fields)) if (f.type === 'select' && (addVals[k] ?? f.value) != null) box.querySelector(`[data-add="${k}"]`).value = addVals[k] ?? f.value;
+    onDraw && onDraw();
+    mark();
+    const kf = keepFocus && box.querySelector(`tr.addrow [data-add="${keepFocus}"]`); if (kf) { kf.focus(); kf.select && kf.select(); }
   }
+  let onDraw = null;
   box.addEventListener('click', e => {
     if (e.target.closest('.plusth .plus')) {
       if (plus) return plus();
@@ -81,28 +109,106 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     const th = e.target.closest('th');
     if (th) { const k = th.dataset.k; if (!k) return; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
     const tr = e.target.closest('tr[data-i]');
-    if (tr) { sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel); }
+    if (tr) {
+      sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel);
+      const td = e.target.closest('td.ed');
+      if (td && !e.target.closest('input')) { cur = { i: +tr.dataset.i, k: td.dataset.k }; mark(); box.focus({ preventScroll: true }); }
+    }
   });
   box.addEventListener('dblclick', e => {
     const tr = e.target.closest('tr[data-i]'), td = e.target.closest('td.ed');
-    if (!tr) return;
-    const r = shown[tr.dataset.i];
-    if (!td) return onOpen && onOpen(r);
-    const k = td.dataset.k, inp = $(`<input class="cell" value="${esc(r[k] == null ? '' : fa(r[k]))}">`);
-    td.innerHTML = ''; td.append(inp); inp.focus(); inp.select();
+    if (!tr || e.target.closest('input')) return;
+    if (!td) return onOpen && onOpen(shown[tr.dataset.i]);
+    edit(td, null);
+  });
+  // ---- keyboard on the cells: one current cell (cur); RTL so ← = next column. Typing starts editing, Enter / arrows save and move.
+  const edKeys = cols.filter(c => c.edit && onEdit).map(c => c.key);
+  let cur = null;  // {i: row index in shown, k: column key}
+  box.tabIndex = 0;
+  function mark() {
+    box.querySelectorAll('td.cur').forEach(x => x.classList.remove('cur'));
+    const td = cur && box.querySelector(`tr[data-i="${cur.i}"] td[data-k="${cur.k}"]`);
+    if (td) { td.classList.add('cur'); td.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+  const okRow = i => shown[i] && shown[i]._editable !== false;
+  const step = (di, dk) => {
+    if (!cur || !edKeys.length) return;
+    let i = cur.i, c = edKeys.indexOf(cur.k) + dk;
+    if (c >= edKeys.length) { c = 0; i++; } else if (c < 0) { c = edKeys.length - 1; i--; }
+    i += di;
+    const dir = di || dk || 1;
+    while (i >= 0 && i < shown.length && !okRow(i)) i += dir;  // skip read-only rows
+    if (i < 0 || i >= shown.length) return;
+    cur = { i, k: edKeys[c] }; mark();
+  };
+  const plusKey = () => {  // «+»: go to the entry row, or open the page's own «+»
+    const f = box.querySelector('tr.addrow [data-add]');
+    if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); f.select && f.select(); } else if (plus) plus();
+  };
+  function edit(td, first) {
+    const i = +td.closest('tr[data-i]').dataset.i, r = shown[i], k = td.dataset.k, kind = (cols.find(c => c.key === k) || {}).kind;
+    cur = { i, k };
+    const inp = $(`<input class="cell" value="${esc(first != null ? first : r[k] == null ? '' : fa(r[k]))}">`);
+    td.innerHTML = ''; td.append(inp); inp.focus();
+    if (first != null) inp.setSelectionRange(inp.value.length, inp.value.length); else inp.select();
     let done = false;
-    const finish = async (save) => {
+    const finish = async (save, di = 0, dk = 0, then) => {
       if (done) return; done = true;
       if (save && en(inp.value).trim() !== String(r[k] ?? '')) {
         try { Object.assign(r, await onEdit(r, k, en(inp.value).trim())); } catch { }
       }
-      draw();
+      draw(); step(di, dk); box.focus({ preventScroll: true }); then && then();
     };
-    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') finish(false); });
+    inp.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      const m = arrowStep(ev, inp);
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true, 1, 0); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, 0, ev.shiftKey ? -1 : 1); }
+      else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); finish(true, ev.key === 'ArrowDown' ? 1 : -1, 0); }
+      else if (m) { ev.preventDefault(); finish(true, 0, m); }
+      else if (ev.key === '+' && (kind === 'num' || kind === 'money')) { ev.preventDefault(); finish(true, 0, 0, plusKey); }
+    });
     inp.addEventListener('blur', () => finish(true));
+  }
+  box.addEventListener('keydown', e => {
+    if (e.target !== box) return;
+    const k = e.key, td = () => cur && box.querySelector(`tr[data-i="${cur.i}"] td[data-k="${cur.k}"]`);
+    if (k === '+') { e.preventDefault(); return plusKey(); }
+    if (!edKeys.length) return;
+    if (!cur && /^Arrow/.test(k)) { const i = shown.findIndex((r, j) => okRow(j)); if (i >= 0) { cur = { i, k: edKeys[0] }; mark(); } e.preventDefault(); return; }
+    if (!cur) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); step(0, k === 'ArrowLeft' ? 1 : -1); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); step(k === 'ArrowDown' ? 1 : -1, 0); }
+    else if (k === 'Tab') { e.preventDefault(); step(0, e.shiftKey ? -1 : 1); }
+    else if (k === 'Enter' || k === 'F2') { e.preventDefault(); td() && edit(td(), null); }
+    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); td() && edit(td(), ''); }
+    else if (k.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); td() && edit(td(), k); }
   });
   if (add) {
-    const keep = (e) => { const i = e.target.closest('[data-add]'); if (i) addVals[i.dataset.add] = i.value; };
+    const keep = (e) => { const i = e.target.closest('[data-add]'); if (i && i.dataset.pick == null) addVals[i.dataset.add] = i.value; };
+    // person / ledger list under a [data-pick] input
+    const pop = $(`<div class="pickpop"></div>`);
+    let pickInp = null, hits = [], hl = 0;
+    const closePop = () => { pop.remove(); pickInp = null; };
+    onDraw = closePop;
+    const paint = () => pop.querySelectorAll('div').forEach((d, j) => d.classList.toggle('on', j === hl));
+    const showPop = inp => {
+      const q = key(inp.value);
+      hits = add.fields[inp.dataset.add].options().filter(([t]) => !q || key(t).includes(q)).slice(0, 8); hl = 0;
+      if (!hits.length) return closePop();
+      pickInp = inp;
+      pop.innerHTML = hits.map(([t], j) => `<div data-j="${j}">${esc(t)}</div>`).join(''); paint();
+      const r = inp.getBoundingClientRect();
+      Object.assign(pop.style, { top: r.bottom + 2 + 'px', right: innerWidth - r.right + 'px', minWidth: r.width + 'px' });
+      document.body.append(pop);
+    };
+    const accept = () => { const i = pickInp, [t, v] = hits[hl]; i.value = t; addVals[i.dataset.add] = v; closePop(); return i; };
+    const fields = () => [...box.querySelectorAll('tr.addrow [data-add]')];
+    const go = (i, m) => { const all = fields(), n = all[all.indexOf(i) + m]; if (n) { n.focus(); n.select && n.select(); return true; } };
+    pop.addEventListener('mousedown', e => { const d = e.target.closest('[data-j]'); if (d) { e.preventDefault(); hl = +d.dataset.j; go(accept(), 1); } });
+    box.addEventListener('input', e => { const i = e.target.closest('[data-pick]'); if (i) { delete addVals[i.dataset.add]; showPop(i); } });
+    box.addEventListener('focusout', e => { if (e.target === pickInp) setTimeout(() => pickInp === e.target && closePop(), 150); });
     box.addEventListener('input', keep); box.addEventListener('change', keep);
     const save = async () => {
       const v = {};
@@ -111,10 +217,22 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       for (const [k, f] of Object.entries(add.fields)) if (!f.keep) delete addVals[k];
       draw();
       const first = Object.entries(add.fields).find(([, f]) => !f.keep);
-      first && box.querySelector(`[data-add="${first[0]}"]`)?.focus();
+      const fi = first && box.querySelector(`[data-add="${first[0]}"]`); if (fi) { fi.focus(); fi.select && fi.select(); }
     };
     box.addEventListener('click', e => { if (e.target.closest('.addcell .plus')) save(); });
-    box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('[data-add]')) { keep(e); save(); } });
+    box.addEventListener('keydown', e => {
+      const i = e.target.closest('[data-add]'); if (!i) return;
+      const f = add.fields[i.dataset.add], k = e.key;
+      if (pickInp === i) {  // the list is open: it takes ↑ ↓ and ← / Enter / Tab accept
+        if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); hl = (hl + (k === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; return paint(); }
+        if (k === 'Enter' || k === 'ArrowLeft' || k === 'Tab') { e.preventDefault(); return go(accept(), e.shiftKey ? -1 : 1); }
+        if (k === 'Escape') { e.preventDefault(); return closePop(); }
+      }
+      const m = arrowStep(e, i);
+      if (k === 'Enter' || (k === '+' && f.type !== 'text')) { e.preventDefault(); keep(e); save(); }
+      else if (f.type === 'date' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); i.value = fa(dayStep(i.value, k === 'ArrowUp' ? 1 : -1)); keep(e); }
+      else if (m && go(i, m)) e.preventDefault();
+    });
     box.addEventListener('input', e => { const i = e.target.closest('input[data-add].numin'); if (i && add.fields[i.dataset.add].type === 'money') { const d = en(i.value).replace(/\D/g, ''); i.value = d ? num(d) : ''; addVals[i.dataset.add] = i.value; } });
   }
   if (q) q.addEventListener('input', draw);
@@ -910,7 +1028,7 @@ const PAGES = {
       show();
     } },
   production: {
-    title: 'تولید پیمانکاری', sub: 'روی هر خانه دوبار کلیک کنید و عدد را بنویسید؛ خودکار ذخیره می‌شود · مبلغ در «کارکرد و حقوق»',
+    title: 'تولید پیمانکاری', sub: 'روی خانه کلیک کنید و عدد را بنویسید؛ Enter یا جهت‌ها ذخیره و جابه‌جا می‌کنند · + گزارش جدید · مبلغ در «کارکرد و حقوق»',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} گزارش جدید</button>`);
@@ -938,7 +1056,7 @@ const PAGES = {
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: '«ردیف جدید» بزنید، نفر و تاریخ را انتخاب کنید و عددها را در خانه‌ها بنویسید؛ خودکار ذخیره می‌شود',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، ← و عددها، + یا Enter ثبت می‌کند · خانه‌های قبلی: کلیک و عدد',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
@@ -1001,7 +1119,7 @@ const PAGES = {
       load();
     } },
   attendance: {
-    title: 'حضور و غیاب', sub: 'روی هر خانه کلیک کنید: حاضر ← غایب ← مرخصی ← مأموریت ← خالی',
+    title: 'حضور و غیاب', sub: 'کلیک: حاضر ← غایب ← مرخصی ← مأموریت ← خالی · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، ۲ یا م مرخصی، ۳ یا ع مأموریت، Delete خالی، + نفر جدید',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), cs = $(`<select>${select(BOOT.contractors.map(x => [x.name, x.id]), 'همه')}</select>`);
@@ -1022,16 +1140,50 @@ const PAGES = {
             const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);
         sum.textContent = fa(`${d.rows.length} نفر   ·   ${p} نفر-روز حضور در این ماه`);
+        markA();
       };
+      // keyboard: one current day cell; RTL so ← = next day
+      let cur = null;
+      box.tabIndex = 0;
+      const cellAt = (i, j) => box.querySelector(`tr[data-i="${i}"] td[data-j="${j}"]`);
+      function markA() {
+        box.querySelectorAll('td.cur').forEach(x => x.classList.remove('cur'));
+        const td = cur && cellAt(cur.i, cur.j);
+        if (td) { td.classList.add('cur'); td.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      }
+      const setMark = async (i, j, nxt) => {
+        const r = d.rows[i], x = d.days[j], td = cellAt(i, j);
+        await api('set_attendance', { employee_id: r.id, date: x.iso, status: nxt });
+        if (nxt) r.marks[x.iso] = nxt; else delete r.marks[x.iso];
+        if (!td) return;
+        td.className = `day ${nxt || (x.wd === 6 ? 'fri' : '')}${cur && cur.i === i && cur.j === j ? ' cur' : ''}`; td.textContent = nxt ? MARK[nxt] : '';
+        td.parentNode.querySelector('.tot').textContent = fa(total(r));
+      };
+      const cycle = (i, j) => CYCLE[(CYCLE.indexOf(d.rows[i].marks[d.days[j].iso] || null) + 1) % CYCLE.length];
       box.addEventListener('click', async e => {
         if (e.target.closest('.plusth .plus')) return addP.onclick();
         const td = e.target.closest('td.day'); if (!td) return;
-        const r = d.rows[td.parentNode.dataset.i], x = d.days[td.dataset.j];
-        const nxt = CYCLE[(CYCLE.indexOf(r.marks[x.iso] || null) + 1) % CYCLE.length];
-        await api('set_attendance', { employee_id: r.id, date: x.iso, status: nxt });
-        if (nxt) r.marks[x.iso] = nxt; else delete r.marks[x.iso];
-        td.className = `day ${nxt || (x.wd === 6 ? 'fri' : '')}`; td.textContent = nxt ? MARK[nxt] : '';
-        td.parentNode.querySelector('.tot').textContent = fa(total(r));
+        const i = +td.parentNode.dataset.i, j = +td.dataset.j;
+        cur = { i, j }; markA(); box.focus({ preventScroll: true });
+        await setMark(i, j, cycle(i, j));
+      });
+      const KEYS = { '1': 'present', '۱': 'present', '0': 'absent', '۰': 'absent', '2': 'leave', '۲': 'leave', 'م': 'leave', '3': 'mission', '۳': 'mission', 'ع': 'mission' };
+      box.addEventListener('keydown', async e => {
+        if (e.key === '+') { e.preventDefault(); return addP.onclick(); }
+        if (!d || !d.rows.length) return;
+        const mv = { ArrowLeft: [0, 1], ArrowRight: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key];
+        if (mv) {
+          e.preventDefault();
+          cur = cur ? { i: Math.min(Math.max(cur.i + mv[0], 0), d.rows.length - 1), j: Math.min(Math.max(cur.j + mv[1], 0), d.days.length - 1) } : { i: 0, j: 0 };
+          return markA();
+        }
+        if (!cur) return;
+        const { i, j } = cur;
+        if (e.key in KEYS || e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          if (e.key in KEYS && j < d.days.length - 1) { cur = { i, j: j + 1 }; markA(); }  // move on first, so fast typing fills the next days
+          await setMark(i, j, KEYS[e.key] || null);
+        } else if (e.key === ' ') { e.preventDefault(); await setMark(i, j, cycle(i, j)); }
       });
       const load = async () => { const x = await api('attendance', { month: mp.value(), contractor_id: cs.value || null }); if (live(t)) { d = x; draw(); } };
       cs.onchange = load;

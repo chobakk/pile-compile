@@ -95,3 +95,9 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 ## 1.1.2 (built 2026-12-08, not released)
 - جستجوی نفر page: name or national ID + date range → attendance and every production entry day by day, plus totals per job (route person_jobs).
 - Light sidebar and light window background (sidebar was hard-coded dark).
+
+## 1.1.3 (built 2026-12-08, not released)
+- Keyboard entry in every table({add}) row and editable cell: person cell = type part of name/national ID (list, arrows, left-arrow/Enter take it); left arrow = next field when the caret is at the end (RTL), right arrow = back; up/down on a date = next/previous day; + or Enter saves the row and the cursor stays in the entry row.
+- Editable cells: click = current cell, arrows move, typing starts editing, Enter/arrows save and move, + goes to the entry row or the page plus.
+- Attendance grid: arrows move, 1 present, 0 absent, 2/m leave, 3/e mission, Delete clears, Space cycles, + new person.
+- Tested with simulated keys on a DB copy (piecework row saved with the stepped date; attendance 1,1,0 saved).

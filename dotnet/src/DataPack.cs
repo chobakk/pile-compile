@@ -1,7 +1,7 @@
 // Data package (1.7.0): company files ride inside the exe as the resource "data.pcdata", built by build.ps1 from dotnet\data-src\
 // (gatepass\*.xlsx, fin\مالی.xlsx + fin\رسید\*, letters\*.docx|*.pdf). The exe is a PUBLIC release, so the package is a zip encrypted
 // with AES-256-CBC, key = PBKDF2-SHA256(password, salt, 200000). Layout: "PCD1" + salt(16) + iv(16) + ciphertext.
-// At startup a new package (its SHA-256 not yet in app_setting data_pack) asks for the password once, then runs the normal importers
+// At startup, on a DB that never applied a package (app_setting data_pack empty), it asks for the password once, then runs the normal importers
 // (gp_import, fin_import, letter_import): they skip what the DB already has, so applying it on any PC only adds the missing rows.
 using System;
 using System.Drawing;
@@ -30,7 +30,8 @@ namespace PileCompile
                 if (s == null) return;
                 using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "");
             }
-            if (Api.Setting("data_pack") as string == hash) return;
+            // applied once on this DB (any release: each build re-encrypts with a new salt, so the hash always changes) = never ask again
+            if (Api.Setting("data_pack") != null) return;
             var dir = Path.Combine(App.Work, "datapack", hash.Substring(0, 12));
             while (true)
             {

@@ -5,7 +5,7 @@ const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
-  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'content-copy': 0xf018f };
+  'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'arrow-expand-horizontal': 0xf084e, 'eye-off': 0xf0209, 'content-copy': 0xf018f };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
@@ -2240,7 +2240,8 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
   const saved = JSON.parse(localStorage.getItem('colw') || '{}'), css = document.head.appendChild(document.createElement('style'));
   const save = () => localStorage.setItem('colw', JSON.stringify(saved));
   const draw = () => css.textContent = Object.entries(saved).map(([k, w]) => { const [t, i] = k.split('#');
-    return `table[data-cw="${t}"] tr > :nth-child(${i}) { box-sizing: border-box; width: ${w}px; min-width: ${w}px; max-width: ${w}px; overflow: hidden; text-overflow: ellipsis; }`; }).join('\n');
+    return w === 0 ? `table[data-cw="${t}"] tr > :nth-child(${i}) { display: none; }`  // 0 = hidden from the header menu
+      : `table[data-cw="${t}"] tr > :nth-child(${i}) { box-sizing: border-box; width: ${w}px; min-width: ${w}px; max-width: ${w}px; overflow: hidden; text-overflow: ellipsis; }`; }).join('\n');
   const hash = s => { let h = 5381; for (const c of s) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
   const tag = root => root.querySelectorAll && [root, ...root.querySelectorAll('table')].forEach(tb => {
     if (tb.tagName !== 'TABLE' || !tb.tHead || tb.closest('#print, .paper, .pg, .datepick')) return;
@@ -2262,14 +2263,25 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
   });
   document.addEventListener('mouseup', () => { if (!drag) return; drag = null; dragged = true; setTimeout(() => dragged = false); save(); });
   document.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);  // a resize is not a sort click
-  document.addEventListener('contextmenu', e => {
-    const th = headAt(e); if (!th) return;
-    e.preventDefault();
-    const tb = th.closest('table'), i = th.cellIndex + 1, k = keyOf(th);
+  const fit = (tb, i) => {
+    const k = tb.dataset.cw + '#' + i;
     saved[k] = 1; draw();  // squeeze the column so every cell reports its full content width
     let w = 0;
     tb.querySelectorAll(`tr > :nth-child(${i})`).forEach(c => { if (c.colSpan === 1) w = Math.max(w, c.scrollWidth + parseFloat(getComputedStyle(c).paddingLeft) + [...c.querySelectorAll('input, select')].reduce((s, x) => s + Math.max(0, x.scrollWidth - x.clientWidth), 0)); });
-    saved[k] = Math.max(24, Math.ceil(w) + 2); draw(); save();  // scrollWidth leaves out one side's padding
+    saved[k] = Math.max(24, Math.ceil(w) + 2);  // scrollWidth leaves out one side's padding
+  };
+  // right-click a header: column items, handed to the page's right-click menu below (e.colItems)
+  document.addEventListener('contextmenu', e => {
+    const th = headAt(e); if (!th) return;
+    const tb = th.closest('table'), i = th.cellIndex + 1, k = keyOf(th), mine = Object.keys(saved).filter(x => x.startsWith(tb.dataset.cw + '#'));
+    const done = () => { draw(); save(); };
+    e.colItems = [
+      [icon('arrow-expand-horizontal') + ' اندازه این ستون به اندازه متن', () => { fit(tb, i); done(); }],
+      [icon('arrow-expand-horizontal') + ' همه ستون‌ها به اندازه متن', () => { [...th.parentNode.cells].forEach(c => saved[tb.dataset.cw + '#' + (c.cellIndex + 1)] !== 0 && fit(tb, c.cellIndex + 1)); done(); }],
+      [icon('eye-off') + ' پنهان کردن این ستون', () => { saved[k] = 0; done(); }],
+      ...(mine.some(x => saved[x] === 0) ? [[icon('eye') + ' نمایش ستون‌های پنهان', () => { mine.filter(x => saved[x] === 0).forEach(x => delete saved[x]); done(); }]] : []),
+      [icon('refresh') + ' اندازه پیش‌فرض این ستون', () => { delete saved[k]; done(); }],
+      ...(mine.length ? [[icon('refresh') + ' همه ستون‌ها پیش‌فرض', () => { mine.forEach(x => delete saved[x]); done(); }]] : [])];
   });
   draw();
 })();
@@ -2285,7 +2297,7 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
   document.addEventListener('contextmenu', e => {
     close();
     if (e.defaultPrevented || !e.target.closest || !e.target.closest('#page, .dlg') || e.target.closest('input, textarea, select, .datepick')) return;
-    const items = [], tr = e.target.closest('tbody tr[data-i]'), td = tr && e.target.closest('td');
+    const items = [...(e.colItems || [])], tr = e.target.closest('tbody tr[data-i]'), td = tr && e.target.closest('td');
     if (tr) {
       tr.dispatchEvent(new MouseEvent('click', { bubbles: true }));  // select the row, like a left click on it (never flips a tick cell)
       if (td && text(td)) items.push([icon('content-copy') + ' کپی «' + esc(text(td).length > 30 ? text(td).slice(0, 30) + '…' : text(td)) + '»', () => copy(text(td))]);

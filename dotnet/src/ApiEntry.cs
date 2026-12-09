@@ -208,8 +208,8 @@ namespace PileCompile
             foreach (Row e in (List<Row>)r["rows"])
             {
                 var marks = (Row)e["marks"];
-                var cells = days.Select(d => { object st; marks.TryGetValue(d, out st); var x = st as string;
-                    return x == "present" ? 1L : x == "absent" ? 0L : x == "leave" ? (object)"م" : x == "mission" ? "ع" : null; }).ToList();
+                var today = DateTime.Today.ToString("yyyy-MM-dd");
+                var cells = days.Select(d => marks.ContainsKey(d) ? 1L : string.CompareOrdinal(d, today) <= 0 ? (object)0L : null).ToList();  // future days blank
                 var line = new List<Xlsx.Cell> { new Xlsx.Cell((long)++n), new Xlsx.Cell(e["name"]), new Xlsx.Cell(e["national_id"], 5) };
                 line.AddRange(cells.Select(c => new Xlsx.Cell(c)));
                 line.Add(new Xlsx.Cell((long)cells.Count(c => c is long && (long)c == 1)));

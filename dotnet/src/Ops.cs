@@ -161,9 +161,14 @@ namespace PileCompile
             {
                 var ym = Money.YM((string)r["work_date"]); int key = ym[0] * 100 + ym[1];
                 Row m;
-                if (!months.TryGetValue(key, out m)) months[key] = m = new Row { { "present", 0L }, { "absent", 0L }, { "leave", 0L }, { "mission", 0L } };
-                var st = (string)r["status"];
-                m[st] = (m.ContainsKey(st) ? (long)m[st] : 0) + 1;
+                if (!months.TryGetValue(key, out m)) months[key] = m = new Row { { "present", 0L }, { "absent", 0L } };
+                m["present"] = (long)m["present"] + 1;
+            }
+            foreach (var kv in months)  // absent = the month's days up to today that have no present mark
+            {
+                var mr = Money.MonthRange(kv.Key / 100, kv.Key % 100);
+                var end = DateTime.Parse(mr[1]) < DateTime.Today ? DateTime.Parse(mr[1]) : DateTime.Today;
+                kv.Value["absent"] = Math.Max(0L, (long)(end - DateTime.Parse(mr[0])).TotalDays + 1 - (long)kv.Value["present"]);
             }
             var att = months.Reverse().Select(kv => { var o = new Row { { "month", (kv.Key / 100) + "/" + (kv.Key % 100).ToString("00") } }; foreach (var x in kv.Value) o[x.Key] = x.Value; return o; }).ToList();
             var adv = Db.Query("SELECT paid_on AS date, amount, account, receipt, notes FROM advance WHERE employee_id=? ORDER BY paid_on DESC", id);

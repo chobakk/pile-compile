@@ -338,8 +338,9 @@ const shortTitle = w => {
   return { tip: 'نوک', mid: 'میانی', hammer: 'چکش‌خور' }[p[p.length - 1]] || w.title.replace('برش ', '').replace('مونتاژ باکس ', '').replace('فول جوش باکس ', '');
 };
 const WD = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
-const CYCLE = [null, 'present', 'absent'];  // only ۱ / ۰ (old leave/mission marks still show via MARK)
-const MARK = { present: '۱', absent: '۰', leave: 'م', mission: 'ع' };
+// attendance has two states (1.9.5): a «present» row, or none = absent. Days after today are not marked yet.
+const MARK = { present: '۱', absent: '۰' };
+const markOf = (r, iso) => r.marks[iso] || (iso <= new Date().toLocaleDateString('sv') ? 'absent' : '');
 const GROUP_TITLES = { basket: 'سبدبافی (عدد)', concrete: 'بتن‌ریزی (عدد شمع)', concrete_op: 'عملیات', consumption: 'مصرف مصالح', rebar_cut: 'برش میلگرد (بندل)', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 
 // the exe asks where to save, then prints #print (A4) to that file; after toPrinter(btn) the same pages go to the print window
@@ -426,7 +427,7 @@ function mandaysHtml(d) {
 // «آمار روزانه کلی»: the month grid on 2 A4 landscape sheets (people split in half), coloured marks, Fridays shaded
 function attendanceHtml(title, d, total) {
   const B = 'border:1px solid #555;padding:4px 2px;text-align:center;vertical-align:middle;';
-  const head = '#2F5597', fri = '#E3E3E3', COL = { present: ['#E2EFDA', '#1E6B1E'], absent: ['#F8D7DA', '#B00020'], leave: ['#FFF2CC', '#8A6100'], mission: ['#DDEBF7', '#1F4E79'] };
+  const head = '#2F5597', fri = '#E3E3E3', COL = { present: ['#E2EFDA', '#1E6B1E'], absent: ['#F8D7DA', '#B00020'] };
   const half = Math.ceil(d.rows.length / 2), parts = [d.rows.slice(0, half), d.rows.slice(half)].filter(p => p.length);
   const perDay = x => d.rows.filter(r => r.marks[x.iso] === 'present').length;
   const all = d.rows.reduce((s, r) => s + total(r), 0);
@@ -441,10 +442,10 @@ function attendanceHtml(title, d, total) {
     <tr>${th('ردیف', 'width:3%')}${th('نام و نام خانوادگی', 'width:15%')}${th('کد ملی', 'width:8%')}${d.days.map((x, i) => th(`${fa(i + 1)}<br><span style="font-weight:normal;font-size:7pt">${WD[x.wd][0]}</span>`, x.wd === 6 ? 'background:#7F7F7F' : '')).join('')}${th('جمع', 'width:3.5%')}</tr>
     ${rows.map((r, i) => { n++; const z = i % 2 ? '#F7F7F7' : '#fff';
       return `<tr><td style="${B}background:${z}">${fa(n)}</td><td style="${B}background:${z};text-align:right;padding-right:6px;white-space:nowrap">${esc(r.name)}</td><td style="${B}background:${z}">${fa(r.national_id)}</td>${d.days.map(x => {
-        const s = r.marks[x.iso], c = COL[s]; return `<td style="${B}background:${c ? c[0] : x.wd === 6 ? fri : z};color:${c ? c[1] : '#000'};font-weight:bold">${s ? MARK[s] : ''}</td>`; }).join('')}<td style="${B}background:#D9E1F2;font-weight:bold">${fa(total(r))}</td></tr>`; }).join('')}
+        const s = markOf(r, x.iso), c = COL[s]; return `<td style="${B}background:${c ? c[0] : x.wd === 6 ? fri : z};color:${c ? c[1] : '#000'};font-weight:bold">${s ? MARK[s] : ''}</td>`; }).join('')}<td style="${B}background:#D9E1F2;font-weight:bold">${fa(total(r))}</td></tr>`; }).join('')}
     ${pi === parts.length - 1 ? `<tr><td colspan="3" style="${B}background:#D9E1F2;font-weight:bold">جمع حاضرین روز</td>${d.days.map(x => `<td style="${B}background:#D9E1F2;font-weight:bold">${fa(perDay(x))}</td>`).join('')}<td style="${B}background:${head};color:#fff;font-weight:bold">${fa(all)}</td></tr>` : ''}
     <tr><td colspan="${d.days.length + 4}" style="border:none;padding-top:6px;font-size:8pt;text-align:right">
-      ${Object.entries(COL).map(([k, c]) => `<span style="display:inline-block;margin-left:14px"><b style="background:${c[0]};color:${c[1]};border:1px solid #555;padding:0 6px">${MARK[k]}</b> ${{ present: 'حاضر', absent: 'غایب', leave: 'مرخصی', mission: 'مأموریت' }[k]}</span>`).join('')}
+      ${Object.entries(COL).map(([k, c]) => `<span style="display:inline-block;margin-left:14px"><b style="background:${c[0]};color:${c[1]};border:1px solid #555;padding:0 6px">${MARK[k]}</b> ${{ present: 'حاضر', absent: 'غایب' }[k]}</span>`).join('')}
       <span style="display:inline-block"><b style="background:${fri};border:1px solid #555;padding:0 8px">&nbsp;</b> جمعه</span></td></tr></table></div>`).join('');
 }
 
@@ -506,12 +507,11 @@ function dailyFormHtml(d) {
   const td = 'style="border:1px solid #000;padding:7px;text-align:center;vertical-align:middle;font-weight:bold"';
   const green = 'style="border:1px solid #000;padding:7px;text-align:center;vertical-align:middle;font-weight:bold;background:#A9D08E"';
   const cols = [['ردیف', 4], ['نام و نام خانوادگی', 20], ['شماره ملی', 13], ['سمت', 11], ['از ساعت', 6], ['الی ساعت', 6], ['تعداد حضور', 7], ['تعداد ناهار', 8], ['توضیحات', 25]];
-  const NOTE = { absent: 'غایب', leave: 'مرخصی', mission: 'مأموریت' };
   // header counts are for the whole day, both pages (the Excel form: H2 =SUM(H4:H70), J2 =SUM(I4:J70))
   const present = here.filter(r => r.marks[day] === 'present').length, lunches = here.filter(has).length;
   let n = 0;
   return pages.map(page => {
-    const body = page.map(r => { n++; const cells = [fa(n), esc(r.name), fa(r.national_id), esc(r.job), '', '', r.marks[day] === 'present' ? fa(1) : '', has(r) ? fa(1) : '', NOTE[r.marks[day]] || ''];
+    const body = page.map(r => { n++; const cells = [fa(n), esc(r.name), fa(r.national_id), esc(r.job), '', '', r.marks[day] === 'present' ? fa(1) : '', has(r) ? fa(1) : '', ''];
       return `<tr>${cells.map((v, i) => `<td ${td} width="${cols[i][1]}%">${v}</td>`).join('')}</tr>`; }).join('');
     return `<div class="pg"><table dir="rtl" style="border-collapse:collapse;font-size:9pt;width:100%;color:#000;font-family:Vazirmatn">
       <tr><td ${td} colspan="2"><img src="logo.jpg" width="170"></td><td ${td}>آمار روزانه پیمانکاری<br>محمودیان</td>
@@ -582,8 +582,7 @@ async function personFile(id) {
   ks.append(...k);
   const mk = (title, cols, rows) => { const tb = table(cols, { title: `${title} - ${h.name}`, empty: ['folder-open', 'سابقه‌ای نیست', ''] }); tb.set(rows); return [`${title} (${fa(rows.length)})`, tb]; };
   const tabsEl = tabs([
-    mk('حضور ماهانه', [{ key: 'month', title: 'ماه' }, { key: 'present', title: 'حاضر', kind: 'num', total: 1 }, { key: 'absent', title: 'غایب', kind: 'num', total: 1 },
-      { key: 'leave', title: 'مرخصی', kind: 'num', total: 1 }, { key: 'mission', title: 'مأموریت', kind: 'num', total: 1 }], h.attendance),
+    mk('حضور ماهانه', [{ key: 'month', title: 'ماه' }, { key: 'present', title: 'حاضر', kind: 'num', total: 1 }, { key: 'absent', title: 'غایب', kind: 'num', total: 1 }], h.attendance),
     mk('کارکرد و حقوق', [{ key: 'month', title: 'ماه' }, { key: 'attendance_days', title: 'روز حضور', kind: 'num', total: 1 }, { key: 'final_hours', title: 'ساعت نهایی', kind: 'num', total: 1 },
       { key: 'final_pay', title: 'حقوق نهایی', kind: 'money', total: 1 }, { key: 'advance', title: 'مساعده', kind: 'money', total: 1 }, { key: 'debt', title: 'بدهی ماه قبل', kind: 'money', total: 1 },
       { key: 'net_pay', title: 'خالص', kind: 'money', total: 1 }], h.payroll),
@@ -1197,7 +1196,7 @@ ${names}
         <span>از:</span><input id="from" size="11" value="${m1}" data-date><span>تا:</span><input id="to" size="11" value="${fa(BOOT.todayJ)}" data-date>
         <button class="primary go">${icon('account-search')} نمایش</button><span class="grow"></span></div>`);
       const head = $(`<div class="muted" style="padding:0 4px 8px"></div>`);
-      const k = { present: stat('حاضر', 'روز'), absent: stat('غایب', 'روز'), leave: stat('مرخصی', 'روز'), mission: stat('مأموریت', 'روز'), entries: stat('ثبت تولید', 'ردیف') };
+      const k = { present: stat('حاضر', 'روز'), absent: stat('غایب', 'روز'), entries: stat('ثبت تولید', 'ردیف') };
       const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
       const daysTb = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'status', title: 'حضور' }, { key: 'jobs', title: 'کارهای انجام‌شده (تعداد)' },
         { key: 'job_count', title: 'تعداد کار', kind: 'num', total: 1 }, { key: 'notes', title: 'توضیحات' }], { title: 'کارهای روزانه', empty: ['account-search', 'نفری انتخاب نشده یا در این بازه سابقه‌ای نیست', ''] });
@@ -1962,7 +1961,7 @@ ${names}
       load();
     } },
   attendance: {
-    title: 'حضور و غیاب', sub: 'کلیک: حاضر ← غایب ← خالی · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، Delete خالی، + نفر جدید · × کنار نام: حذف از لیست',
+    title: 'حضور و غیاب', sub: 'کلیک: حاضر ⇄ غایب (روزی که حاضر نیست غایب است) · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، + نفر جدید · × کنار نام: حذف از لیست',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), cs = $(`<select>${select(BOOT.contractors.map(x => [x.name, x.id]), 'همه')}</select>`);
@@ -1980,7 +1979,7 @@ ${names}
       const draw = () => {
         box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
           <tbody>${d.rows.map((r, i) => `<tr data-i="${i}"><td class="name">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map((x, j) => {
-            const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td><button type="button" class="rm" title="حذف از حضور و غیاب">${icon('close-circle')}</button></td></tr>`).join('')}</tbody></table>`;
+            const s = markOf(r, x.iso); return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td><button type="button" class="rm" title="حذف از حضور و غیاب">${icon('close-circle')}</button></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);
         sum.textContent = fa(`${d.rows.length} نفر   ·   ${p} نفر-روز حضور در این ماه`);
         markA();
@@ -1999,7 +1998,8 @@ ${names}
         await api('set_attendance', { employee_id: r.id, date: x.iso, status: nxt });
         if (nxt) r.marks[x.iso] = nxt; else delete r.marks[x.iso];
         if (!td) return;
-        td.className = `day ${nxt || (x.wd === 6 ? 'fri' : '')}${cur && cur.i === i && cur.j === j ? ' cur' : ''}`; td.textContent = nxt ? MARK[nxt] : '';
+        const s = markOf(r, x.iso);
+        td.className = `day ${s || (x.wd === 6 ? 'fri' : '')}${cur && cur.i === i && cur.j === j ? ' cur' : ''}`; td.textContent = s ? MARK[s] : '';
         td.parentNode.querySelector('.tot').textContent = fa(total(r));
       };
       // «×»: the person leaves this list: made inactive (پرسنل → فعال‌سازی brings them back) and this month's marks are cleared;
@@ -2013,7 +2013,7 @@ ${names}
         await api('employee_active', { id: r.id, active: 'False', reason: 'حذف از حضور و غیاب' });
         cur = null; toast(`${r.name} از لیست حذف شد ✓`); load();
       };
-      const cycle = (i, j) => CYCLE[(CYCLE.indexOf(d.rows[i].marks[d.days[j].iso] || null) + 1) % CYCLE.length];
+      const cycle = (i, j) => d.rows[i].marks[d.days[j].iso] ? null : 'present';  // toggle حاضر ⇄ غایب
       box.addEventListener('click', async e => {
         if (e.target.closest('.plusth .plus')) return addP.onclick();
         const rm = e.target.closest('button.rm');
@@ -2023,7 +2023,7 @@ ${names}
         cur = { i, j }; markA(); box.focus({ preventScroll: true });
         await setMark(i, j, cycle(i, j));
       });
-      const KEYS = { '1': 'present', '۱': 'present', '0': 'absent', '۰': 'absent' };
+      const KEYS = { '1': 'present', '۱': 'present', '0': null, '۰': null };
       box.addEventListener('keydown', async e => {
         if (e.key === '+') { e.preventDefault(); return addP.onclick(); }
         if (!d || !d.rows.length) return;
@@ -2035,7 +2035,7 @@ ${names}
         }
         if (!cur) return;
         const { i, j } = cur;
-        if (e.key in KEYS || e.key === 'Delete' || e.key === 'Backspace') {
+        if (e.key in KEYS || e.key === 'Delete' || e.key === 'Backspace') {  // Delete = ۰ (غایب)
           e.preventDefault();
           if (e.key in KEYS && j < d.days.length - 1) { cur = { i, j: j + 1 }; markA(); }  // move on first, so fast typing fills the next days
           await setMark(i, j, KEYS[e.key] || null);

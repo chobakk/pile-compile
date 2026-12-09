@@ -370,6 +370,7 @@ namespace PileCompile
         public static void Seed(Db db)
         {
             string now = Now;
+            db.Exec("DELETE FROM attendance WHERE status <> 'present'");  // 1.9.5: only حاضر is stored, any other day is غایب
             var have = new HashSet<string>(db.Query("SELECT name FROM contractor").Select(r => (string)r["name"]));
             foreach (var c in new[] { new[] { "محمودیان", "محمودیان", "پیمانکار اصلی تولید شمع بتنی و نظارت تولید" }, new[] { "خوشرو", "سبد باف", "ساخت سبد آرماتور (سبدبافی)" },
                                       new[] { "دورقی", "بتن ریز", "بتن‌ریزی، قالب‌بندی و درآوردن شمع" } })

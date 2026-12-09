@@ -1094,7 +1094,7 @@ namespace PileCompile
                 }
                 foreach (var kv in have)
                     if (!want.Contains(kv.Key) && (string)kv.Value["status"] == "present")
-                        Db.Exec("UPDATE attendance SET status='absent', updated_at=? WHERE id=?", Entry.Now, kv.Value["id"]);  // the sheet now says 0 for that day
+                        Db.Exec("DELETE FROM attendance WHERE id=?", kv.Value["id"]);  // the sheet now says 0 for that day = absent
             }
 
             void Piecework(ImpRow r)

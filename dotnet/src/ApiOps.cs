@@ -112,11 +112,11 @@ namespace PileCompile
             string from = Jalali.ToIso(S(a, "from")), to = Jalali.ToIso(S(a, "to"));
             if (from != null && to != null && string.CompareOrdinal(to, from) < 0) throw new ArgumentException("تاریخ «تا» قبل از «از» است");
             const string Range = " AND (?2 IS NULL OR {0} >= ?2) AND (?3 IS NULL OR {0} <= ?3)";
-            var status = new Dictionary<string, string> { { "present", "حاضر" }, { "absent", "غایب" }, { "leave", "مرخصی" }, { "mission", "مأموریت" } };
+            var status = new Dictionary<string, string> { { "present", "حاضر" } };
             var groups = PriceGroups.ToDictionary(g => g[0], g => g[1]);
             var days = new SortedDictionary<string, Row>(StringComparer.Ordinal);
-            Func<string, Row> day = d => { Row r; if (!days.TryGetValue(d, out r)) days[d] = r = new Row { { "iso", d }, { "status", "" }, { "jobs", new List<string>() }, { "notes", new List<string>() } }; return r; };
-            var counts = status.Keys.ToDictionary(k => k, k => 0L);
+            Func<string, Row> day = d => { Row r; if (!days.TryGetValue(d, out r)) days[d] = r = new Row { { "iso", d }, { "status", "غایب" }, { "jobs", new List<string>() }, { "notes", new List<string>() } }; return r; };
+            var counts = new Dictionary<string, long> { { "present", 0L }, { "absent", 0L } };
             foreach (var r in Db.Query("SELECT work_date, status, notes FROM attendance WHERE employee_id=?1" + string.Format(Range, "work_date"), id, from, to))
             {
                 var st = (string)r["status"]; var d = day((string)r["work_date"]);
@@ -137,6 +137,11 @@ namespace PileCompile
                 Row t; if (!totals.TryGetValue(key, out t)) totals[key] = t = new Row { { "group", grp }, { "item", r["item"] }, { "unit", r["unit"] }, { "quantity", 0.0 }, { "days", new HashSet<string>() } };
                 t["quantity"] = (double)t["quantity"] + q; ((HashSet<string>)t["days"]).Add((string)r["work_date"]);
             }
+            // absent = days in the range (no «from» = the person's first record, «to» capped at today) without a present mark
+            var first = from ?? days.Keys.FirstOrDefault(); var today = DateTime.Today.ToString("yyyy-MM-dd");
+            var last = to == null || string.CompareOrdinal(to, today) > 0 ? today : to;
+            if (first != null && string.CompareOrdinal(first, last) <= 0)
+                counts["absent"] = Math.Max(0L, (long)(DateTime.Parse(last) - DateTime.Parse(first)).TotalDays + 1 - counts["present"]);
             var e = Db.Query("SELECT first_name, last_name, national_id, job_title FROM employee WHERE id=?", id)[0];
             return new Row {
                 { "name", ((string)e["first_name"] + " " + (string)e["last_name"]).Trim() },

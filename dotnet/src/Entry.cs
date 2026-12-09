@@ -183,7 +183,8 @@ namespace PileCompile
 
         public static void SetAttendance(long employeeId, string date, string status)
         {
-            if (status != null && !new[] { "present", "absent", "leave", "mission" }.Contains(status)) throw new ArgumentException("وضعیت حضور نامعتبر است");
+            if (status == "absent") status = null;  // two states only: a day without a «present» row is absent (1.9.5)
+            if (status != null && status != "present") throw new ArgumentException("وضعیت حضور نامعتبر است");
             var a = Db.Query("SELECT id, status FROM attendance WHERE employee_id=? AND work_date=?", employeeId, date).FirstOrDefault();
             var old = a == null ? null : (string)a["status"];
             if (old == status) return;

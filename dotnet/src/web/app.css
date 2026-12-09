@@ -97,8 +97,6 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
 .grid td.fri { background: var(--card2); }
 .grid td.present { color: var(--good); background: color-mix(in srgb, var(--good) 18%, transparent); }
 .grid td.absent { color: var(--bad); background: color-mix(in srgb, var(--bad) 18%, transparent); }
-.grid td.leave { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent); }
-.grid td.mission { color: var(--info); background: color-mix(in srgb, var(--info) 18%, transparent); }
 .grid td.name, .grid th.name { text-align: right; padding: 3px 8px; min-width: 160px; white-space: nowrap; }
 .legend b { margin-inline-start: 10px; }
 .grid button.rm { border: none; background: transparent; padding: 0 4px; color: var(--muted); cursor: pointer; } .grid button.rm:hover { color: var(--bad); }
@@ -107,7 +105,8 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
 .side label { display: block; padding: 4px 0; }
 .paper { background: #fff; color: #000; padding: 18px; overflow: auto; flex: 1; border-radius: 6px; }
 /* paper is always white whatever the theme: reset the theme colours inside print previews and #print */
-.paper, #print { color-scheme: light; --bg:#fff; --panel:#fff; --card:#fff; --card2:#fff; --border:#999; --text:#000; --muted:#555; --sel:#fff; --input:#fff; }
+.paper, #print { color-scheme: light; --bg:#fff; --panel:#fff; --card:#fff; --card2:#fff; --border:#999; --text:#000; --muted:#555; --sel:#fff; --input:#fff;
+  --sidebar:#fff; --accent:#2F5597; --accent-text:#fff; --good:#1E6B1E; --bad:#B00020; --warn:#8A6100; --info:#1F4E79; color: #000; background: #fff; }  /* every variable applyTheme() sets: nothing of the theme reaches paper */
 .paper tr, .paper thead, .paper table, #print tr, #print thead, #print table { background: transparent; }
 .split { display: flex; gap: 12px; flex: 1; min-height: 0; }
 .groups { display: flex; gap: 10px; flex-wrap: wrap; }

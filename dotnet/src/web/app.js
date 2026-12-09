@@ -2535,3 +2535,16 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
   document.addEventListener('keydown', e => { if (menu && e.key === 'Escape') close(); });
   addEventListener('blur', close); document.addEventListener('scroll', close, true);
 })();
+
+// developer menu (1.9.0): Ctrl+Shift+U, admin login, then every PC that reported its use (Usage.cs); the password is checked in the exe
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey && e.shiftKey && e.code === 'KeyU') || document.querySelector('.modal')) return;
+  e.preventDefault();
+  dialog('منوی توسعه‌دهنده', [{ key: 'user', label: 'نام کاربری' }, { key: 'pass', label: 'رمز', type: 'html', html: '<input name="pass" type="password" autocomplete="off">' }], async v => {
+    const rows = await api('dev_usage', v);
+    const td = x => `<td style="padding:4px 8px;border:1px solid var(--border)">${esc(x == null ? '' : String(x))}</td>`;
+    const html = rows.length ? `<div class="scroll" style="max-height:60vh"><table style="border-collapse:collapse;width:100%"><tr>${['رایانه', 'کاربر ویندوز', 'نسخه', 'اولین اجرا', 'آخرین اجرا', 'دفعات اجرا', 'ویندوز'].map(h => `<th style="padding:4px 8px;border:1px solid var(--border)">${h}</th>`).join('')}</tr>
+      ${rows.map(r => `<tr>${[r.pc, r.user, r.version, fa(r.first || ''), fa(r.last || ''), fa(r.starts || 0), r.os].map(td).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">هنوز رایانه‌ای گزارش نداده است.</p>';
+    setTimeout(() => { const d = dialog(`رایانه‌هایی که برنامه را اجرا کرده‌اند (${fa(rows.length)})`, [{ type: 'html', html }], () => { }, { ok: 'بستن', wide: true }); d.querySelector('.cancel').remove(); });
+  }, { ok: 'ورود' });
+});

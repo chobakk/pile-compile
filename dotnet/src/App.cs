@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.8.4";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.0";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -107,6 +107,7 @@ namespace PileCompile
                 // sync only from the real app or a test home (a --db test copy must never reach the shared repository)
                 if ((k < 0 && i < 0) || Environment.GetEnvironmentVariable("PILECOMPILE_HOME") != null)
                     try { Sync.Start(); } catch (Exception e) { Log.Write("sync start failed: " + e); }
+                if (k < 0 && i < 0) Usage.Start();  // real app only, never a test copy
                 UnpackWebView2();
                 Run();
                 return 0;

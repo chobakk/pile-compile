@@ -18,7 +18,7 @@ namespace PileCompile
 
         static readonly Dictionary<string, Route> Routes = new Dictionary<string, Route>
         {
-            { "boot", Boot }, { "set_theme", SetTheme }, { "undo", Undo.UndoRoute }, { "redo", Undo.RedoRoute },
+            { "boot", Boot }, { "dev_usage", a => { if (!Usage.Login(S(a, "user"), S(a, "pass"))) throw new ArgumentException("نام کاربری یا رمز اشتباه است"); return Usage.List(); } }, { "set_theme", SetTheme }, { "undo", Undo.UndoRoute }, { "redo", Undo.RedoRoute },
             { "employees", Employees }, { "contractors", Contractors },
             { "prices", Prices }, { "price_history", PriceHistory }, { "audit", Audit },
             { "payroll", Payroll }, { "set_payroll_input", SetPayrollInput }, { "contractor_pay", ContractorPayRoute },

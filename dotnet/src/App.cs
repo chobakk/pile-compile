@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.4";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.5";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -85,6 +85,8 @@ namespace PileCompile
                 // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)
                 int q = Array.IndexOf(args, "--api");
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
+                int vp = Array.IndexOf(args, "--viewer-publish");  // test-only: --viewer-publish <release tag> <outfile>, one upload of this DB
+                if (vp >= 0) { File.WriteAllText(args[vp + 2], Viewer.Publish(Api.Db.Path, args[vp + 1])); return 0; }
                 int qb = Array.IndexOf(args, "--api-batch");  // test-only: [[route, args], ...] in one process, answers as a JSON list
                 if (qb >= 0)
                 {
@@ -107,7 +109,7 @@ namespace PileCompile
                 // sync only from the real app or a test home (a --db test copy must never reach the shared repository)
                 if ((k < 0 && i < 0) || Environment.GetEnvironmentVariable("PILECOMPILE_HOME") != null)
                     try { Sync.Start(); } catch (Exception e) { Log.Write("sync start failed: " + e); }
-                if (k < 0 && i < 0) Usage.Start();  // real app only, never a test copy
+                if (k < 0 && i < 0) { Usage.Start(); Viewer.Start(); }  // real app only, never a test copy
                 UnpackWebView2();
                 Run();
                 return 0;

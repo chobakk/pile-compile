@@ -15,10 +15,11 @@ namespace PileCompile
 {
     public static class Usage
     {
-        const string Repo = "chobakk/pile-compile-usage";
+        public const string Repo = "chobakk/pile-compile-usage";  // also holds the phone viewer's data release (Viewer.cs)
         // fine-grained token (Contents read/write on Repo only), packed in by build.ps1 from dotnet\usage.key, which stays out of git
         // (GitHub cancels tokens it finds in public code). No usage.key at build time = reporting off.
         static readonly string Token = ReadKey();
+        public static bool On { get { return Token != ""; } }
         static string ReadKey()
         {
             using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("usage.key"))
@@ -84,16 +85,21 @@ namespace PileCompile
             return rows.OrderByDescending(r => r.ContainsKey("last") ? (string)r["last"] : "").ToList();
         }
 
-        static string Http(string method, string url, string body, out int code, string accept = null)
+        public static string Http(string method, string url, string body, out int code, string accept = null)
+        {
+            return Http(method, url, body == null ? null : Encoding.UTF8.GetBytes(body), "application/json", out code, accept);
+        }
+
+        public static string Http(string method, string url, byte[] body, string contentType, out int code, string accept = null)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = method; req.UserAgent = "PileCompile/" + App.Version; req.Accept = accept ?? "application/vnd.github+json";
-            req.Headers["Authorization"] = "Bearer " + Token; req.Timeout = req.ReadWriteTimeout = 30000;
+            req.Headers["Authorization"] = "Bearer " + Token; req.Timeout = req.ReadWriteTimeout = 120000;
             if (body != null)
             {
-                var b = Encoding.UTF8.GetBytes(body); req.ContentType = "application/json";
-                using (var s = req.GetRequestStream()) s.Write(b, 0, b.Length);
+                req.ContentType = contentType;
+                using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
             }
             HttpWebResponse res;
             try { res = (HttpWebResponse)req.GetResponse(); }

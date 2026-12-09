@@ -975,9 +975,9 @@ const PAGES = {
         let ids; try { ids = JSON.parse(localStorage.getItem('quick')); } catch { }
         if (!Array.isArray(ids)) ids = QUICK.map(q => q[2]);
         qbox.innerHTML = '';
-        ids.filter(id => PAGES[id]).forEach((id, i) => { const b = $(`<button class="${i ? '' : 'primary'}">${icon(navIcon[id] || 'file-document-outline')} ${esc(quickName[id] || PAGES[id].title)}</button>`); b.onclick = () => go(id); qbox.append(b); });
+        ids.filter(id => PAGES[id] && finShown(id)).forEach((id, i) => { const b = $(`<button class="${i ? '' : 'primary'}">${icon(navIcon[id] || 'file-document-outline')} ${esc(quickName[id] || PAGES[id].title)}</button>`); b.onclick = () => go(id); qbox.append(b); });
         const ed = $(`<button class="ghost" title="افزودن یا حذف میانبر">${icon('pencil')} ویرایش میانبرها</button>`);
-        ed.onclick = () => dialog('میانبرهای داشبورد', NAV.filter(n => typeof n !== 'string' && n[1] !== 'dashboard').map(n => ({ key: n[1], type: 'check', text: PAGES[n[1]].title, value: ids.includes(n[1]) })),
+        ed.onclick = () => dialog('میانبرهای داشبورد', NAV.filter(n => typeof n !== 'string' && n[1] !== 'dashboard' && finShown(n[1])).map(n => ({ key: n[1], type: 'check', text: PAGES[n[1]].title, value: ids.includes(n[1]) })),
           v => { localStorage.setItem('quick', JSON.stringify([...ids.filter(id => v[id]), ...Object.keys(v).filter(id => v[id] && !ids.includes(id))])); drawQuick(); },
           { note: 'تیک بزنید کدام صفحه‌ها بالای داشبورد دکمه داشته باشند', wide: true });
         qbox.append(ed);
@@ -2217,6 +2217,7 @@ ${names}
 const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
+  if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
   const p = PAGES[id] || { title: id, sub: '', build: pg => pg.append($(`<div class="card fill"><div class="empty">${icon('folder-open')}<b>این صفحه در مرحله‌های بعد ساخته می‌شود</b></div></div>`)) };
   document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x === a));
   document.getElementById('title').textContent = p.title;
@@ -2356,6 +2357,9 @@ function navOrder() {
   });
   return g;
 }
+const FIN = new Set((navDefault().find(x => x[0] === 'مالی') || ['', []])[1]);
+const finOn = () => localStorage.getItem('fin') === '1';
+const finShown = id => finOn() || !FIN.has(id);
 function drawNav() {
   const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
   const icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));
@@ -2363,9 +2367,11 @@ function drawNav() {
   const g = navOrder();
   nav.innerHTML = '';
   g.forEach(([t, ids], gi) => {
+    if (t && !ids.some(finShown)) return;  // a section with only hidden pages: no heading either
     if (t) { const h = $(`<h6 draggable="true" title="برای جابه‌جایی بکشید" style="--cat:${colour[t]}">${esc(t)}</h6>`); h.dataset.g = gi; nav.append(h); }
     else { const d = $(`<div class="navtop"></div>`); d.dataset.g = gi; nav.append(d); }
     ids.forEach((id, i) => {
+      if (!finShown(id)) return;
       const a = $(`<a data-id="${esc(id)}" draggable="true" style="--cat:${colour[t]}">${icon(icons[id])}<span>${esc(PAGES[id] ? PAGES[id].title : id)}</span></a>`);
       a.dataset.g = gi; a.dataset.i = i;
       a.onclick = () => open(id, a);
@@ -2604,15 +2610,23 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
   addEventListener('blur', close); document.addEventListener('scroll', close, true);
 })();
 
-// developer menu (1.9.0): Ctrl+Shift+U, admin login, then every PC that reported its use (Usage.cs); the password is checked in the exe
+// developer menu (1.9.0): Ctrl+Shift+U, admin login (checked in the exe), then: show/hide مالی on this PC (1.9.3) and every PC that reported its use
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey && e.shiftKey && e.code === 'KeyU') || document.querySelector('.modal')) return;
   e.preventDefault();
   dialog('منوی توسعه‌دهنده', [{ key: 'user', label: 'نام کاربری' }, { key: 'pass', label: 'رمز', type: 'html', html: '<input name="pass" type="password" autocomplete="off">' }], async v => {
-    const rows = await api('dev_usage', v);
-    const td = x => `<td style="padding:4px 8px;border:1px solid var(--border)">${esc(x == null ? '' : String(x))}</td>`;
-    const html = rows.length ? `<div class="scroll" style="max-height:60vh"><table style="border-collapse:collapse;width:100%"><tr>${['رایانه', 'کاربر ویندوز', 'نسخه', 'اولین اجرا', 'آخرین اجرا', 'دفعات اجرا', 'ویندوز'].map(h => `<th style="padding:4px 8px;border:1px solid var(--border)">${h}</th>`).join('')}</tr>
-      ${rows.map(r => `<tr>${[r.pc, r.user, r.version, fa(r.first || ''), fa(r.last || ''), fa(r.starts || 0), r.os].map(td).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">هنوز رایانه‌ای گزارش نداده است.</p>';
-    setTimeout(() => { const d = dialog(`رایانه‌هایی که برنامه را اجرا کرده‌اند (${fa(rows.length)})`, [{ type: 'html', html }], () => { }, { ok: 'بستن', wide: true }); d.querySelector('.cancel').remove(); });
+    await api('dev_login', v);
+    setTimeout(() => {
+      const d = dialog('منوی توسعه‌دهنده', [{ key: 'fin', type: 'check', text: 'نمایش منوی «مالی» در این رایانه', value: finOn() },
+        { type: 'html', html: '<div class="devlist muted">فهرست رایانه‌ها در حال خواندن…</div>' }],
+        x => { localStorage.setItem('fin', x.fin ? '1' : '0'); drawNav(); toast(x.fin ? 'منوی مالی نمایش داده شد ✓' : 'منوی مالی پنهان شد ✓');
+          if (!x.fin && FIN.has((document.querySelector('#nav a.on') || {}).dataset?.id || '')) go('dashboard'); }, { ok: 'ذخیره', wide: true });
+      const box = d.querySelector('.devlist');
+      api('dev_usage', v).then(rows => {
+        const td = x => `<td style="padding:4px 8px;border:1px solid var(--border)">${esc(x == null ? '' : String(x))}</td>`;
+        box.outerHTML = rows.length ? `<div class="scroll" style="max-height:50vh"><b>رایانه‌هایی که برنامه را اجرا کرده‌اند (${fa(rows.length)})</b><table style="border-collapse:collapse;width:100%"><tr>${['رایانه', 'کاربر ویندوز', 'نسخه', 'اولین اجرا', 'آخرین اجرا', 'دفعات اجرا', 'ویندوز'].map(h => `<th style="padding:4px 8px;border:1px solid var(--border)">${h}</th>`).join('')}</tr>
+          ${rows.map(r => `<tr>${[r.pc, r.user, r.version, fa(r.first || ''), fa(r.last || ''), fa(r.starts || 0), r.os].map(td).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">هنوز رایانه‌ای گزارش نداده است.</p>';
+      }, err => { box.textContent = 'فهرست رایانه‌ها خوانده نشد: ' + err.message; });
+    });
   }, { ok: 'ورود' });
 });

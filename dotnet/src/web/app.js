@@ -2425,35 +2425,66 @@ function about() {
   document.body.append(bg);
 }
 
-// watch_updates: every minute ask the exe; a downloaded new version installs itself when no dialog is open. GitHub hourly (exe side).
+// watch_updates: every minute ask the exe (GitHub hourly, exe side). 1.9.4: whenever a new version is found, manual or hourly,
+// a panel in the corner shows the download (bar, MB, %, time left, cancel); then a 15 s countdown before the app restarts, or «بعداً».
+let updPanel = null, updLater = false;
+function fmtLeft(s) { return s >= 60 ? `${Math.floor(s / 60)} دقیقه و ${s % 60} ثانیه` : `${s} ثانیه`; }
+async function watchUpdate(manual) {
+  if (updPanel) return;  // already showing
+  const p = updPanel = $(`<div class="updpanel"><b class="ut">${icon('update')} به‌روزرسانی</b><div class="um muted">در حال بررسی نسخه جدید در گیت‌هاب…</div>
+    <div class="ub"><i></i></div><div class="bar"><span class="grow"></span><button class="ucancel">لغو</button></div></div>`);
+  if (!manual) p.style.display = 'none';  // hourly check: stays hidden unless a new version is found
+  document.body.append(p);
+  const msg = p.querySelector('.um'), bar = p.querySelector('.ub'), fill = bar.querySelector('i'), btns = p.querySelector('.bar');
+  let stop = false; const t0 = Date.now();
+  const close = () => { stop = true; p.remove(); updPanel = null; };
+  p.querySelector('.ucancel').onclick = () => { api('update_state', { cancel: 'True' }); close(); toast('دانلود لغو شد'); };
+  bar.classList.add('busy');
+  while (!stop) {
+    let s; try { s = await api('update_state'); } catch { await new Promise(r => setTimeout(r, 1000)); continue; }
+    if (s.found) {
+      p.style.display = '';
+      p.querySelector('.ut').innerHTML = `${icon('download')} ${esc(fa(`دریافت نسخه ${s.found.version}`))} <span class="muted" style="font-weight:400">${esc(fa(`(فعلی ${s.current})`))}</span>`;
+      if (s.total) {
+        const pc = Math.min(100, Math.floor(s.done * 100 / s.total)), sec = Math.max((Date.now() - t0) / 1000, 0.1), left = s.done ? Math.round((s.total - s.done) / (s.done / sec)) : 0;
+        bar.classList.remove('busy'); fill.style.width = pc + '%';
+        msg.textContent = fa(`${(s.done / 1048576).toFixed(1)} از ${(s.total / 1048576).toFixed(1)} مگابایت · ${pc}٪` + (s.done ? ` · حدود ${fmtLeft(left)} مانده` : ''));
+      } else msg.textContent = fa(`در حال دانلود… ${(s.done / 1048576).toFixed(1)} مگابایت`);
+    }
+    if (s.state === 'idle' && !s.found) { close(); if (manual) toast('برنامه به‌روز است ✓'); return; }
+    if (s.state.startsWith('error') || s.state === 'cancel') {
+      close();
+      if (manual || s.found) toast((s.found ? 'دانلود نسخه جدید انجام نشد:\n' : 'اتصال به گیت‌هاب ممکن نشد:\n') + s.state.slice(7), 6000);
+      return;
+    }
+    if (s.state === 'ready') {
+      bar.classList.remove('busy'); fill.style.width = '100%';
+      btns.innerHTML = '<span class="grow"></span><button class="primary unow">الان نصب شود</button><button class="ulater">بعداً</button>';
+      let n = 15;
+      const tick = () => msg.textContent = fa(`دانلود کامل شد. کارهای ذخیره‌نشده را ذخیره کنید؛ برنامه تا ${n} ثانیه دیگر بسته و نسخه جدید باز می‌شود.`);
+      tick();
+      const timer = setInterval(() => {  // the countdown waits while a dialog is open, so nothing typed there is lost
+        if (document.querySelector('.modal')) return msg.textContent = 'دانلود کامل شد. بعد از بستن پنجره باز، نسخه جدید نصب می‌شود.';
+        if (--n <= 0) install(); else tick();
+      }, 1000);
+      const install = () => { clearInterval(timer); msg.textContent = 'در حال نصب… برنامه چند لحظه دیگر دوباره باز می‌شود'; btns.remove(); api('update_install'); };
+      p.querySelector('.unow').onclick = install;
+      p.querySelector('.ulater').onclick = () => { clearInterval(timer); updLater = true; close(); toast('نسخه جدید دفعه بعد که برنامه باز شود نصب می‌شود', 4000); };
+      return;
+    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
 async function manualUpdate() {
   const r = await api('update_check');
   if (r === 'no_repo') return toast('اول آدرس مخزن را در «درباره» وارد کنید');
-  const bg = $(`<div class="modal"><div class="dlg"><h3>به‌روزرسانی</h3><p class="msg">در حال بررسی نسخه جدید در گیت‌هاب…</p><div class="bar"><span class="grow"></span><button class="cancel">لغو</button></div></div></div>`);
-  document.body.append(bg);
-  const msg = bg.querySelector('.msg'); let stop = false, t0 = Date.now();
-  bg.querySelector('.cancel').onclick = () => { stop = true; api('update_state', { cancel: 'True' }); bg.remove(); };
-  while (!stop) {
-    await new Promise(r => setTimeout(r, 400));
-    const s = await api('update_state');
-    if (s.found) {
-      const head = `نسخه ${s.found.version} (نسخه فعلی ${s.current})` + (s.found.notes ? '\n' + s.found.notes.trim().slice(0, 300) : '');
-      const mb = s.done / 1048576, tot = s.total / 1048576, sec = Math.max((Date.now() - t0) / 1000, 0.1), left = s.total && s.done ? Math.round((s.total - s.done) / (s.done / sec)) : 0;
-      msg.textContent = fa(`${head}\n\n` + (s.total ? `دانلود: ${mb.toFixed(1)} از ${tot.toFixed(1)} مگابایت · ${Math.floor(s.done * 100 / s.total)}٪ · حدود ${left >= 60 ? `${Math.floor(left / 60)} دقیقه و ${left % 60} ثانیه` : `${left} ثانیه`} مانده` : `دانلود: ${mb.toFixed(1)} مگابایت`));
-    }
-    if (s.state === 'idle' && !s.found) { bg.remove(); return toast('برنامه به‌روز است ✓'); }
-    if (s.state.startsWith('error')) { bg.remove(); return toast((s.found ? 'دانلود نشد:\n' : 'اتصال به گیت‌هاب ممکن نشد:\n') + s.state.slice(7), 6000); }
-    if (s.state === 'ready') {
-      bg.remove();
-      if (!await confirmBox(fa(`نسخه ${s.found ? s.found.version : 'جدید'} دانلود شد.\nبرنامه بسته و نسخه جدید باز شود؟`))) return toast('نسخه جدید در اولین فرصت خودکار نصب می‌شود');
-      return api('update_install');
-    }
-  }
+  updLater = false; watchUpdate(true);
 }
 setInterval(async () => {
+  if (updPanel || updLater) return;
   try {
     const s = await api('update_state', { auto: 'True' });
-    if (s.state === 'ready' && !document.querySelector('.modal')) api('update_install');
+    if (s.found || s.state === 'checking' || s.state === 'ready') watchUpdate(false);  // the hourly check started: show it, not in the background
   } catch { }
 }, 60000);
 

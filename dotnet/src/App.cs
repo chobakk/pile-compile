@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.3";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.4";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -128,7 +128,13 @@ namespace PileCompile
             Dictionary<string, object> found = null;
             bool ok = false;
             var t = new Timer { Interval = 200 };
-            t.Tick += (s, e) => { if (Update.Total > 0) { bar.Style = ProgressBarStyle.Continuous; bar.Value = (int)Math.Min(100, Update.Done * 100 / Update.Total); } };
+            t.Tick += (s, e) =>
+            {
+                if (Update.Total <= 0) return;
+                var pc = (int)Math.Min(100, Update.Done * 100 / Update.Total);
+                bar.Style = ProgressBarStyle.Continuous; bar.Value = pc;
+                if (found != null) lbl.Text = "دریافت نسخه " + found["version"] + ": " + (Update.Done / 1048576.0).ToString("0.0") + " از " + (Update.Total / 1048576.0).ToString("0.0") + " مگابایت (" + pc + "٪)";
+            };
             f.Shown += (s, e) =>
             {
                 t.Start();

@@ -26,6 +26,10 @@ if (Test-Path "$root\data-src") {
     Remove-Item $zip
     $res += "-resource:$root\data.pcdata,data.pcdata"
 }
+elseif (Test-Path "$root\data.pcdata") {  # no data-src here: re-use the package already built (taken out of the last release), so updates keep carrying the data
+    $res += "-resource:$root\data.pcdata,data.pcdata" }
+else { Write-Warning "no data package: this exe will not bring the company data to a new PC" }
+
 Get-ChildItem "$root\lib\*.dll" | ForEach-Object { $res += "-resource:$($_.FullName),lib/$($_.Name)" }
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 & $csc -nologo -optimize -target:winexe -platform:x64 -out:"$root\dist\PileCompile.exe" -win32icon:"$src\icon.ico" `

@@ -2425,37 +2425,89 @@ function about() {
   document.body.append(bg);
 }
 
-// watch_updates: every minute ask the exe; a downloaded new version installs itself when no dialog is open. GitHub hourly (exe side).
+// watch_updates: every minute ask the exe (GitHub hourly, exe side). A download is never silent: a manual check shows a dialog,
+// an automatic one a progress card in the corner; a downloaded version asks (10 s countdown) before it closes the app to install.
+function updateText(s, t0) {  // "3.2 از 7.0 مگابایت · 45٪ · حدود 12 ثانیه مانده"
+  const mb = s.done / 1048576, tot = s.total / 1048576, sec = Math.max((Date.now() - t0) / 1000, 0.1);
+  if (!s.total) return fa(`${mb.toFixed(1)} مگابایت دریافت شد`);
+  const left = s.done ? Math.round((s.total - s.done) / (s.done / sec)) : 0;
+  return fa(`${mb.toFixed(1)} از ${tot.toFixed(1)} مگابایت · ${Math.floor(s.done * 100 / s.total)}٪` + (s.done ? ` · حدود ${left >= 60 ? `${Math.floor(left / 60)} دقیقه و ${left % 60} ثانیه` : `${left} ثانیه`} مانده` : ''));
+}
+function updateBar(el, s) {  // el: .upbar; no size yet (or unknown): a moving stripe
+  const known = s.total > 0;
+  el.classList.toggle('busy', !known);
+  el.firstElementChild.style.width = known ? `${Math.min(100, s.done * 100 / s.total).toFixed(1)}%` : '';
+}
+let updateUi = false, updateLater = false;  // a dialog/card is watching; the user chose «بعداً» for a downloaded version
+
+// manual (button) = modal dialog; auto = small card in the corner so typing is not interrupted. Both poll the exe every 400 ms.
+async function watchUpdate(manual) {
+  if (updateUi) return; updateUi = true;
+  const bg = manual
+    ? $(`<div class="modal"><div class="dlg"><h3>${icon('update')} به‌روزرسانی</h3><p class="head">در حال بررسی نسخه جدید در گیت‌هاب…</p>
+        <div class="upbar busy"><i></i></div><div class="muted prog"></div><div class="bar"><span class="grow"></span><button class="cancel">لغو</button></div></div></div>`)
+    : $(`<div class="upcard"><b class="head">${icon('download')} در حال دریافت نسخه جدید…</b>
+        <div class="upbar busy"><i></i></div><div class="muted prog"></div><div class="bar"><span class="grow"></span><button class="cancel">لغو</button></div></div>`);
+  document.body.append(bg);
+  const head = bg.querySelector('.head'), prog = bg.querySelector('.prog'), barEl = bg.querySelector('.upbar');
+  let stop = false; const t0 = Date.now();
+  const close = () => { bg.remove(); updateUi = false; };
+  bg.querySelector('.cancel').onclick = () => { stop = true; api('update_state', { cancel: 'True' }); close(); toast('دانلود نسخه جدید لغو شد'); };
+  while (!stop) {
+    let s; try { s = await api('update_state'); } catch { s = null; }
+    if (stop) return;
+    if (s) {
+      if (s.found) {
+        head.textContent = fa(`نسخه جدید ${s.found.version} (نسخه فعلی ${s.current}) در حال دریافت…`);
+        if (manual && s.found.notes && !bg.querySelector('.notes')) head.after($(`<p class="muted notes">${esc(s.found.notes.trim().slice(0, 300))}</p>`));
+        updateBar(barEl, s); prog.textContent = updateText(s, t0);
+      }
+      if (s.state === 'idle' && !s.found) { close(); if (manual) toast('برنامه به‌روز است ✓'); return; }
+      if (s.state.startsWith('error')) { close(); return toast((s.found ? 'دانلود نسخه جدید انجام نشد:\n' : 'اتصال به گیت‌هاب ممکن نشد:\n') + s.state.slice(7), 6000); }
+      if (s.state === 'ready') { close(); updateLater = false; return askInstall(s); }
+    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+
+// a downloaded version: say so, count down 10 s, then close the app and open the new one; «بعداً» = it installs at the next start
+function askInstall(s) {
+  if (updateUi) return; updateUi = true;
+  const bg = $(`<div class="modal"><div class="dlg"><h3>${icon('check-circle')} نسخه جدید آماده نصب است</h3>
+    <p class="msg"></p><div class="upbar"><i style="width:100%"></i></div>
+    <div class="bar"><span class="grow"></span><button class="primary now">نصب الان</button><button class="cancel">بعداً</button></div></div></div>`);
+  document.body.append(bg);
+  const msg = bg.querySelector('.msg'), v = s.found ? s.found.version : 'جدید';
+  let n = 10, done = false;
+  const install = () => {
+    if (done) return; done = true; clearInterval(tick);
+    msg.textContent = fa(`در حال نصب نسخه ${v}…\nبرنامه بسته می‌شود و چند ثانیه بعد نسخه جدید خودش باز می‌شود.`);
+    bg.querySelectorAll('button').forEach(b => b.disabled = true); bg.querySelector('.upbar').classList.add('busy');
+    api('update_install');
+  };
+  const draw = () => msg.textContent = fa(`نسخه ${v} کامل دریافت شد.\nبرنامه ${n} ثانیه دیگر بسته می‌شود و نسخه جدید باز می‌شود (کارهای ذخیره نشده را ذخیره کنید).`);
+  const tick = setInterval(() => { if (--n <= 0) install(); else draw(); }, 1000);
+  draw();
+  bg.querySelector('.now').onclick = install;
+  bg.querySelector('.cancel').onclick = () => { clearInterval(tick); bg.remove(); updateUi = false; updateLater = true; toast('نسخه جدید دفعه بعد که برنامه باز شود نصب می‌شود', 4000); };
+}
+
 async function manualUpdate() {
   const r = await api('update_check');
   if (r === 'no_repo') return toast('اول آدرس مخزن را در «درباره» وارد کنید');
-  const bg = $(`<div class="modal"><div class="dlg"><h3>به‌روزرسانی</h3><p class="msg">در حال بررسی نسخه جدید در گیت‌هاب…</p><div class="bar"><span class="grow"></span><button class="cancel">لغو</button></div></div></div>`);
-  document.body.append(bg);
-  const msg = bg.querySelector('.msg'); let stop = false, t0 = Date.now();
-  bg.querySelector('.cancel').onclick = () => { stop = true; api('update_state', { cancel: 'True' }); bg.remove(); };
-  while (!stop) {
-    await new Promise(r => setTimeout(r, 400));
-    const s = await api('update_state');
-    if (s.found) {
-      const head = `نسخه ${s.found.version} (نسخه فعلی ${s.current})` + (s.found.notes ? '\n' + s.found.notes.trim().slice(0, 300) : '');
-      const mb = s.done / 1048576, tot = s.total / 1048576, sec = Math.max((Date.now() - t0) / 1000, 0.1), left = s.total && s.done ? Math.round((s.total - s.done) / (s.done / sec)) : 0;
-      msg.textContent = fa(`${head}\n\n` + (s.total ? `دانلود: ${mb.toFixed(1)} از ${tot.toFixed(1)} مگابایت · ${Math.floor(s.done * 100 / s.total)}٪ · حدود ${left >= 60 ? `${Math.floor(left / 60)} دقیقه و ${left % 60} ثانیه` : `${left} ثانیه`} مانده` : `دانلود: ${mb.toFixed(1)} مگابایت`));
-    }
-    if (s.state === 'idle' && !s.found) { bg.remove(); return toast('برنامه به‌روز است ✓'); }
-    if (s.state.startsWith('error')) { bg.remove(); return toast((s.found ? 'دانلود نشد:\n' : 'اتصال به گیت‌هاب ممکن نشد:\n') + s.state.slice(7), 6000); }
-    if (s.state === 'ready') {
-      bg.remove();
-      if (!await confirmBox(fa(`نسخه ${s.found ? s.found.version : 'جدید'} دانلود شد.\nبرنامه بسته و نسخه جدید باز شود؟`))) return toast('نسخه جدید در اولین فرصت خودکار نصب می‌شود');
-      return api('update_install');
-    }
-  }
+  updateLater = false;
+  watchUpdate(true);
 }
-setInterval(async () => {
+async function autoUpdate() {
   try {
-    const s = await api('update_state', { auto: 'True' });
-    if (s.state === 'ready' && !document.querySelector('.modal')) api('update_install');
+    let s = await api('update_state', { auto: 'True' });
+    for (let i = 0; i < 40 && s.state === 'checking' && !updateUi; i++) { await new Promise(r => setTimeout(r, 1000)); s = await api('update_state'); }  // GitHub answers within 30 s
+    if (updateUi) return;
+    if (s.state === 'downloading') watchUpdate(false);
+    else if (s.state === 'ready' && !updateLater && !document.querySelector('.modal')) askInstall(s);
   } catch { }
-}, 60000);
+}
+setInterval(autoUpdate, 60000);
 
 
 // ---- Jalali date picker: any <input data-date> opens a month calendar; typing by hand still works

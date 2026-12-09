@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.3";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.4";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -99,7 +99,7 @@ namespace PileCompile
                 {
                     try { Backup.AutoIfDue(); } catch (Exception e) { Log.Write("auto backup failed: " + e); }
                     if (Update.Pending() != null)  // a new version is waiting: install it before opening (it restarts by itself)
-                        try { Update.InstallAndRestart(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
+                        try { Update.InstallAndRestart(); Installing(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
                     try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("startup update failed: " + e); }
                     try { DataPack.ApplyIfNew(null); } catch (Exception e) { Log.Write("data pack failed: " + e); Fail("ورود اطلاعات همراه این نسخه انجام نشد:\n" + e.Message); }
                 }
@@ -128,7 +128,18 @@ namespace PileCompile
             Dictionary<string, object> found = null;
             bool ok = false;
             var t = new Timer { Interval = 200 };
-            t.Tick += (s, e) => { if (Update.Total > 0) { bar.Style = ProgressBarStyle.Continuous; bar.Value = (int)Math.Min(100, Update.Done * 100 / Update.Total); } };
+            t.Tick += (s, e) =>
+            {  // percent and megabytes on the label too, not just the bar
+                if (found == null || Update.Done == 0) return;
+                var mb = Update.Done / 1048576.0;
+                if (Update.Total > 0)
+                {
+                    int pct = (int)Math.Min(100, Update.Done * 100 / Update.Total);
+                    bar.Style = ProgressBarStyle.Continuous; bar.Value = pct;
+                    lbl.Text = Fa("نسخه جدید " + found["version"] + " در حال دریافت… " + pct + "٪ (" + mb.ToString("0.0") + " از " + (Update.Total / 1048576.0).ToString("0.0") + " مگابایت)");
+                }
+                else lbl.Text = Fa("نسخه جدید " + found["version"] + " در حال دریافت… " + mb.ToString("0.0") + " مگابایت");
+            };
             f.Shown += (s, e) =>
             {
                 t.Start();
@@ -152,7 +163,23 @@ namespace PileCompile
             t.Stop();
             if (!ok) return false;
             Update.InstallAndRestart();
+            Installing();
             return true;
+        }
+
+        static string Fa(string s) { return new string(s.Select(c => c >= '0' && c <= '9' ? (char)('۰' + c - '0') : c).ToArray()); }
+
+        /// <summary>A short "installing" window while the swap batch file waits for this process to exit (it starts the new exe itself).</summary>
+        static void Installing()
+        {
+            var f = new Form { Text = "Pile Compile", ClientSize = new Size(420, 90), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+                               RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, ControlBox = false, Font = new Font("Segoe UI", 10) };
+            f.Controls.Add(new Label { Text = "در حال نصب نسخه جدید… برنامه چند ثانیه دیگر دوباره باز می‌شود", Bounds = new Rectangle(16, 14, 388, 26), TextAlign = ContentAlignment.MiddleCenter });
+            f.Controls.Add(new ProgressBar { Bounds = new Rectangle(16, 48, 388, 22), Style = ProgressBarStyle.Marquee });
+            var t = new Timer { Interval = 1500 };
+            t.Tick += (s, e) => { t.Stop(); f.Close(); };
+            f.Shown += (s, e) => t.Start();
+            Application.Run(f);
         }
 
         static int Fail(string msg)

@@ -2672,12 +2672,13 @@ document.addEventListener('keydown', e => {
       const d = dialog('منوی توسعه‌دهنده', [{ key: 'fin', type: 'check', text: 'نمایش منوی «مالی» در این رایانه', value: finOn() },
         { type: 'html', html: '<div class="devlist muted">فهرست رایانه‌ها در حال خواندن…</div>' }],
         x => { localStorage.setItem('fin', x.fin ? '1' : '0'); drawNav(); toast(x.fin ? 'منوی مالی نمایش داده شد ✓' : 'منوی مالی پنهان شد ✓');
-          if (!x.fin && FIN.has((document.querySelector('#nav a.on') || {}).dataset?.id || '')) go('dashboard'); }, { ok: 'ذخیره', wide: true });
+          if (!x.fin && FIN.has((document.querySelector('#nav a.on') || {}).dataset?.id || '')) go('dashboard'); }, { ok: 'ذخیره' });
+      d.querySelector('.dlg').classList.add('dev');
       const box = d.querySelector('.devlist');
       api('dev_usage', v).then(rows => {
-        const td = x => `<td style="padding:4px 8px;border:1px solid var(--border)">${esc(x == null ? '' : String(x))}</td>`;
-        box.outerHTML = rows.length ? `<div class="scroll" style="max-height:50vh"><b>رایانه‌هایی که برنامه را اجرا کرده‌اند (${fa(rows.length)})</b><table style="border-collapse:collapse;width:100%"><tr>${['رایانه', 'کاربر ویندوز', 'نسخه', 'اولین اجرا', 'آخرین اجرا', 'دفعات اجرا', 'ویندوز'].map(h => `<th style="padding:4px 8px;border:1px solid var(--border)">${h}</th>`).join('')}</tr>
-          ${rows.map(r => `<tr>${[r.pc, r.user, r.version, fa(r.first || ''), fa(r.last || ''), fa(r.starts || 0), r.os].map(td).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">هنوز رایانه‌ای گزارش نداده است.</p>';
+        const td = x => `<td>${esc(x == null ? '' : String(x))}</td>`;
+        box.outerHTML = rows.length ? `<div><b>رایانه‌هایی که برنامه را اجرا کرده‌اند (${fa(rows.length)})</b><div class="scroll"><table><thead><tr>${['رایانه', 'کاربر ویندوز', 'نسخه', 'اولین اجرا', 'آخرین اجرا', 'دفعات اجرا', 'ویندوز'].map(h => `<th>${h}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(r => `<tr>${[r.pc, r.user, r.version, fa(r.first || ''), fa(r.last || ''), fa(r.starts || 0), r.os].map(td).join('')}</tr>`).join('')}</tbody></table></div></div>` : '<p class="muted">هنوز رایانه‌ای گزارش نداده است.</p>';
       }, err => { box.textContent = 'فهرست رایانه‌ها خوانده نشد: ' + err.message; });
     });
   }, { ok: 'ورود' });

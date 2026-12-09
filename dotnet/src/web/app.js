@@ -845,7 +845,10 @@ async function priceDialog(id, rows, onDone) {
 
 const SEV = { bad: 'مهم', warn: 'هشدار', info: 'اطلاع' };
 const POUR_LABELS = { pour_p1_12: 'پارت ۱ – ۱۲ متری', pour_p1_15: 'پارت ۱ – ۱۵ متری', pour_p2_12: 'پارت ۲ – ۱۲ متری', pour_p2_15: 'پارت ۲ – ۱۵ متری' };
-const CHART = ['#E8920C', '#2F6FB0', '#2F8A3E', '#A855F7', '#C2413A', '#0EA5A4'];
+// charts: series are steps of one neutral; the accent marks only the newest month or day (the paint mark on the last cast pile)
+const STEP = (base, i) => `color-mix(in srgb, ${base} ${[100, 74, 52, 34][i % 4]}%, var(--panel))`;
+const STEP_INK = (lead, i) => i < 2 ? (lead ? 'var(--accent-text)' : 'var(--panel)') : 'var(--text)';
+const CHART = [0, 1, 2, 3].map(i => STEP('var(--muted)', i));
 
 // رسیدها of one row (expense / income / advance): add files, open, delete. onDone(count) after any change.
 async function receiptsDialog(owner, id, title, onDone) {
@@ -961,11 +964,11 @@ async function inbForm(id, onDone) {
 
 const PAGES = {
   dashboard: {
-    title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
+    title: 'داشبورد', sub: 'تولید شمع و نیروی کارگاه در یک نگاه',
     build(pg, t) {
       const QUICK = [['گزارش روزانه', 'clipboard-edit', 'production'], ['حضور و غیاب', 'calendar-check', 'attendance'], ['مساعده', 'cash-fast', 'advances'],
         ['هزینه و درآمد', 'scale-balance', 'finance'], ['ورود از اکسل', 'database-import', 'importer'], ['پشتیبان‌گیری', 'backup-restore', 'backup']];
-      const hero = $(`<div class="card hero"><div class="grow"><h3>${esc(fa(BOOT.today))}</h3><span class="muted facts"></span></div></div>`);
+      const hero = $(`<div class="card hero"><div class="grow"><h3 class="facts">–</h3></div></div>`);  // the date is already in the top bar
       // shortcuts: the user's own list (localStorage 'quick', page ids), else QUICK; «ویرایش میانبرها» ticks pages on or off
       const navIcon = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));
       const quickName = Object.fromEntries(QUICK.map(([txt, , id]) => [id, txt]));
@@ -974,7 +977,7 @@ const PAGES = {
         let ids; try { ids = JSON.parse(localStorage.getItem('quick')); } catch { }
         if (!Array.isArray(ids)) ids = QUICK.map(q => q[2]);
         qbox.innerHTML = '';
-        ids.filter(id => PAGES[id] && finShown(id)).forEach((id, i) => { const b = $(`<button class="${i ? '' : 'primary'}">${icon(navIcon[id] || 'file-document-outline')} ${esc(quickName[id] || PAGES[id].title)}</button>`); b.onclick = () => go(id); qbox.append(b); });
+        ids.filter(id => PAGES[id] && finShown(id)).forEach((id, i) => { const b = $(`<button class="${i ? 'quiet' : 'primary'}">${icon(navIcon[id] || 'file-document-outline')} ${esc(quickName[id] || PAGES[id].title)}</button>`); b.onclick = () => go(id); qbox.append(b); });
         const ed = $(`<button class="ghost" title="افزودن یا حذف میانبر">${icon('pencil')} ویرایش میانبرها</button>`);
         ed.onclick = () => dialog('میانبرهای داشبورد', NAV.filter(n => typeof n !== 'string' && n[1] !== 'dashboard' && finShown(n[1])).map(n => ({ key: n[1], type: 'check', text: PAGES[n[1]].title, value: ids.includes(n[1]) })),
           v => { localStorage.setItem('quick', JSON.stringify([...ids.filter(id => v[id]), ...Object.keys(v).filter(id => v[id] && !ids.includes(id))])); drawQuick(); },
@@ -986,7 +989,7 @@ const PAGES = {
         <span class="muted rng"></span><span class="grow"></span><button>${icon('refresh')} بروزرسانی</button></div>`);
       const K = [['شمع بتن‌ریزی‌شده', 'عدد – در بازه'], ['متراژ بتن‌ریزی', 'متر طول شمع – در بازه'], ['سبد بافته‌شده', 'عدد – در بازه (جدا از شمع)'], ['پرسنل فعال', 'کل – امروز'],
         ['پارت ۱', 'شمع بتن‌ریزی – در بازه'], ['پارت ۲', 'شمع بتن‌ریزی – در بازه'], ['نفر-روز حضور', 'از حضور و غیاب – در بازه'], ['نفر-روز پیمانکاران', 'از گزارش روزانه – در بازه']].map(([a, b]) => stat(a, b));
-      const ks = $(`<div class="stats four"></div>`); ks.append(...K);
+      const ks = $(`<div class="stats four"></div>`); ks.append(...K); K.slice(4).forEach(k => k.classList.add('compact'));
       const chart = card('بتن‌ریزی ماهانه به تفکیک پارت و طول'), pie = card('نیروی فعال به تفکیک پیمانکار');
       const trend = card('روند حضور – ۳۰ روز آخر بازه'), top = card('پرکارترین‌های تولید پرسنل (روز کار)'), piles = card('شمع و سبد – از ابتدا تا آخرین روز ثبت‌شده');
       const row = (a, b, fa_, fb) => { const r = $(`<div class="split"></div>`); a.style.flex = fa_; b.style.flex = fb; r.append(a, b); return r; };
@@ -1010,23 +1013,23 @@ const PAGES = {
         const yv = cardVals(y); yv[3] = y.present_person_days; K.forEach((k, i) => yday(k, yv[i], i === 3 ? ' نفر حاضر' : ''));
         bar.querySelector('.rng').textContent = fa(d.range);
         const P = d.pours, B = d.baskets, sum = o => Object.values(o).reduce((s, v) => s + (+v || 0), 0), total = sum(P);
-        hero.querySelector('.facts').textContent = fa(`${d.active_employees} پرسنل فعال  ·  امروز ${d.today_present} نفر حاضر  ·  `) + num(total) + ' شمع بتن‌ریزی‌شده در بازه';
+        hero.querySelector('.facts').textContent = fa(`امروز ${d.today_present} نفر حاضر از ${d.active_employees} پرسنل فعال`);
         const vals = [total, Object.entries(P).reduce((s, [c, q]) => s + q * (c.endsWith('_15') ? 15 : 12), 0), sum(B), d.active_employees,
           Object.entries(P).filter(([c]) => c.startsWith('pour_p1')).reduce((s, [, q]) => s + q, 0), Object.entries(P).filter(([c]) => c.startsWith('pour_p2')).reduce((s, [, q]) => s + q, 0),
           d.present_person_days, sum(d.headcount_days)];
         K.forEach((k, i) => k.set(vals[i]));
         // stacked monthly bars
         const months = d.monthly_pours, max = Math.max(1, ...months.map(([, , m]) => sum(m)));
-        body(chart, months.length ? `<div class="bars">${months.map(([y, m, v]) => `<div class="bcol" title="${esc(fa(`${MONTHS[m - 1]} ${y}: ${sum(v)}`))}"><b class="v">${num(sum(v))}</b><div class="stack" style="height:${sum(v) / max * 88}%">${Object.keys(POUR_LABELS).map((c, i) => v[c] ? `<i style="flex:${v[c]};background:${CHART[i]}" title="${esc(POUR_LABELS[c] + ': ' + fa(v[c]))}">${v[c] / max > .07 ? num(v[c]) : ''}</i>` : '').join('')}</div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
+        body(chart, months.length ? `<div class="bars">${months.map(([y, m, v], mi) => `<div class="bcol${mi === months.length - 1 ? ' now' : ''}" title="${esc(fa(`${MONTHS[m - 1]} ${y}: ${sum(v)}`))}"><b class="v">${num(sum(v))}</b><div class="stack" style="height:${sum(v) / max * 88}%">${Object.keys(POUR_LABELS).map((c, i) => v[c] ? `<i style="flex:${v[c]};background:${STEP(mi === months.length - 1 ? 'var(--accent)' : 'var(--muted)', i)};color:${STEP_INK(mi === months.length - 1, i)}" title="${esc(POUR_LABELS[c] + ': ' + fa(v[c]))}">${v[c] / max > .07 ? num(v[c]) : ''}</i>` : '').join('')}</div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
           <div class="legend">${Object.values(POUR_LABELS).map((l, i) => `<span><i style="background:${CHART[i]}"></i>${esc(l)}</span>`).join('')}</div>` : `<div class="empty">${icon('table-off')}<b>در این بازه بتن‌ریزی ثبت نشده</b></div>`);
         const M = d.money, mm = M.months, last = mm[mm.length - 1], mmax = Math.max(1, ...mm.map(x => Math.max(x[2], x[3])));
-        body(money, `<div class="bars">${mm.map(([y, m, e, i]) => `<div class="bcol" title="${esc(fa(`${MONTHS[m - 1]} ${y}`) + ' · هزینه ' + num(e) + ' · درآمد ' + num(i))}"><div class="pair">${[[e, 0], [i, 1]].map(([v, c]) => `<div class="pb"><b class="v">${mil(v)}</b><div class="stack" style="height:${v / mmax * 88}%;background:${CHART[c]}"></div></div>`).join('')}</div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
-          <div class="legend"><span><i style="background:${CHART[0]}"></i>هزینه</span><span><i style="background:${CHART[1]}"></i>درآمد</span><span class="muted">اعداد: میلیون ریال</span></div>`);
+        body(money, `<div class="bars">${mm.map(([y, m, e, i]) => `<div class="bcol" title="${esc(fa(`${MONTHS[m - 1]} ${y}`) + ' · هزینه ' + num(e) + ' · درآمد ' + num(i))}"><div class="pair">${[[e, 0], [i, 1]].map(([v, c]) => `<div class="pb"><b class="v">${mil(v)}</b><div class="stack" style="height:${v / mmax * 88}%;background:${c ? 'var(--accent)' : CHART[2]}"></div></div>`).join('')}</div><small>${esc(MONTHS[m - 1])} ${fa(y % 100)}</small></div>`).join('')}</div>
+          <div class="legend"><span><i style="background:${CHART[2]}"></i>هزینه</span><span><i style="background:var(--accent)"></i>درآمد</span><span class="muted">اعداد: میلیون ریال</span></div>`);
         const wf = Object.entries(d.workforce), wmax = Math.max(1, ...wf.map(([, n]) => n));
-        body(pie, wf.map(([n, v], i) => `<div class="hbar"><span>${esc(n)}</span><b>${fa(v)}</b><div><i style="width:${v / wmax * 100}%;background:${CHART[i % CHART.length]}"></i></div></div>`).join('') || '<span class="muted">—</span>');
+        body(pie, wf.map(([n, v], i) => `<div class="hbar"><span>${esc(n)}</span><b>${fa(v)}</b><div><i style="width:${v / wmax * 100}%"></i></div></div>`).join('') || '<span class="muted">—</span>');
         const pts = d.present_per_day, pmax = Math.max(5, ...pts.map(p => p[1])) * 1.15;  // one bar per day: head count on top, day of month below
         body(trend, pts.length ? `<div class="muted" style="font-size:12px">${esc(fa(`${pts[0][0]}  ←  ${pts[pts.length - 1][0]}   ·   بیشترین: ${Math.max(...pts.map(p => p[1]))} نفر`))}</div>
-          <div class="bars days">${pts.map(([dt, n]) => `<div class="bcol" title="${esc(fa(`${dt}: ${n} نفر`))}"><b class="v">${fa(n)}</b><div class="stack" style="height:${n / pmax * 100}%;background:var(--accent)"></div><small>${fa(String(dt).slice(-2))}</small></div>`).join('')}</div>` : '');
+          <div class="bars days">${pts.map(([dt, n], pi) => `<div class="bcol" title="${esc(fa(`${dt}: ${n} نفر`))}"><b class="v">${fa(n)}</b><div class="stack" style="height:${n / pmax * 100}%;background:${pi === pts.length - 1 ? 'var(--accent)' : CHART[1]}"></div><small>${fa(String(dt).slice(-2))}</small></div>`).join('')}</div>` : '');
         const tmax = Math.max(1, ...d.top_piecework.map(r => r.n));
         body(top, d.top_piecework.map(r => `<div class="hbar"><span>${esc(r.name)} <small class="muted">${esc(r.job || '')}</small></span><b>${fa(r.n)} روز</b><div><i style="width:${r.n / tmax * 100}%"></i></div></div>`).join('') || '<span class="muted">در این بازه تولید پرسنل ثبت نشده</span>');
         const L = Object.entries(POUR_LABELS);
@@ -1966,7 +1969,7 @@ ${names}
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), cs = $(`<select>${select(BOOT.contractors.map(x => [x.name, x.id]), 'همه')}</select>`);
       const pdf = $(`<button>${icon('file-pdf-box')} PDF</button>`), xl = $(`<button>${icon('microsoft-excel')} خروجی اکسل</button>`);
-      bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">■</b> حاضر <b style="color:var(--bad)">■</b> غایب</span>`),
+      bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">۱</b> حاضر <b>۰</b> غایب</span>`),
         $(`<span class="grow"></span>`), pdf, xl);
       const addP = $(`<button class="primary">${icon('account-plus')} افزودن نفر</button>`); pdf.before(addP);
       const prtA = $(`<button>${icon('printer')} چاپ</button>`); pdf.after(prtA); prtA.onclick = () => toPrinter(pdf);
@@ -1977,7 +1980,7 @@ ${names}
       const title = () => { const [y, m] = mp.value().split('/'); return `آمار روزانه کلی ${cs.value ? cs.selectedOptions[0].text : 'همه'} ${MONTHS[m - 1]} ${y}`; };
       const total = r => Object.values(r.marks).filter(v => v === 'present').length;
       const draw = () => {
-        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
+        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th${x.iso === new Date().toLocaleDateString('sv') ? ' class="today"' : ''}>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
           <tbody>${d.rows.map((r, i) => `<tr data-i="${i}"><td class="name">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map((x, j) => {
             const s = markOf(r, x.iso); return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td><button type="button" class="rm" title="حذف از حضور و غیاب">${icon('close-circle')}</button></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);

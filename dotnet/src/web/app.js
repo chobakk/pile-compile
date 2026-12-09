@@ -338,7 +338,7 @@ const shortTitle = w => {
   return { tip: 'نوک', mid: 'میانی', hammer: 'چکش‌خور' }[p[p.length - 1]] || w.title.replace('برش ', '').replace('مونتاژ باکس ', '').replace('فول جوش باکس ', '');
 };
 const WD = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
-const CYCLE = [null, 'present', 'absent', 'leave', 'mission'];
+const CYCLE = [null, 'present', 'absent'];  // only ۱ / ۰ (old leave/mission marks still show via MARK)
 const MARK = { present: '۱', absent: '۰', leave: 'م', mission: 'ع' };
 const GROUP_TITLES = { basket: 'سبدبافی (عدد)', concrete: 'بتن‌ریزی (عدد شمع)', concrete_op: 'عملیات', consumption: 'مصرف مصالح', rebar_cut: 'برش میلگرد (بندل)', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 
@@ -1894,12 +1894,12 @@ ${names}
       load();
     } },
   attendance: {
-    title: 'حضور و غیاب', sub: 'کلیک: حاضر ← غایب ← مرخصی ← مأموریت ← خالی · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، ۲ یا م مرخصی، ۳ یا ع مأموریت، Delete خالی، + نفر جدید',
+    title: 'حضور و غیاب', sub: 'کلیک: حاضر ← غایب ← خالی · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، Delete خالی، + نفر جدید · × کنار نام: حذف از لیست',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), cs = $(`<select>${select(BOOT.contractors.map(x => [x.name, x.id]), 'همه')}</select>`);
       const pdf = $(`<button>${icon('file-pdf-box')} PDF</button>`), xl = $(`<button>${icon('microsoft-excel')} خروجی اکسل</button>`);
-      bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">■</b> حاضر <b style="color:var(--bad)">■</b> غایب <b style="color:var(--warn)">■</b> مرخصی <b style="color:var(--info)">■</b> مأموریت</span>`),
+      bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">■</b> حاضر <b style="color:var(--bad)">■</b> غایب</span>`),
         $(`<span class="grow"></span>`), pdf, xl);
       const addP = $(`<button class="primary">${icon('account-plus')} افزودن نفر</button>`); pdf.before(addP);
       const prtA = $(`<button>${icon('printer')} چاپ</button>`); pdf.after(prtA); prtA.onclick = () => toPrinter(pdf);
@@ -1912,7 +1912,7 @@ ${names}
       const draw = () => {
         box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
           <tbody>${d.rows.map((r, i) => `<tr data-i="${i}"><td class="name">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map((x, j) => {
-            const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td></td></tr>`).join('')}</tbody></table>`;
+            const s = r.marks[x.iso]; return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td><button type="button" class="rm" title="حذف از حضور و غیاب">${icon('close-circle')}</button></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);
         sum.textContent = fa(`${d.rows.length} نفر   ·   ${p} نفر-روز حضور در این ماه`);
         markA();
@@ -1934,15 +1934,28 @@ ${names}
         td.className = `day ${nxt || (x.wd === 6 ? 'fri' : '')}${cur && cur.i === i && cur.j === j ? ' cur' : ''}`; td.textContent = nxt ? MARK[nxt] : '';
         td.parentNode.querySelector('.tot').textContent = fa(total(r));
       };
+      // «×»: the person leaves this list: made inactive (پرسنل → فعال‌سازی brings them back) and this month's marks are cleared;
+      // pay, production and other months are kept
+      const removeRow = async i => {
+        const r = d.rows[i], days = d.days.filter(x => r.marks[x.iso]);
+        if (!await confirmBox(fa(`«${r.name}» از لیست حضور و غیاب حذف شود؟
+
+غیرفعال می‌شود${days.length ? ` و ${days.length} روز ثبت‌شده‌ی همین ماه پاک می‌شود` : ''} (کارکرد همین ماه او هم کم می‌شود). تولید و ماه‌های دیگر دست نمی‌خورد. برای برگرداندن: پرسنل ← فعال‌سازی`))) return;
+        for (const x of days) await api('set_attendance', { employee_id: r.id, date: x.iso, status: null });
+        await api('employee_active', { id: r.id, active: 'False', reason: 'حذف از حضور و غیاب' });
+        cur = null; toast(`${r.name} از لیست حذف شد ✓`); load();
+      };
       const cycle = (i, j) => CYCLE[(CYCLE.indexOf(d.rows[i].marks[d.days[j].iso] || null) + 1) % CYCLE.length];
       box.addEventListener('click', async e => {
         if (e.target.closest('.plusth .plus')) return addP.onclick();
+        const rm = e.target.closest('button.rm');
+        if (rm) return removeRow(+rm.closest('tr').dataset.i);
         const td = e.target.closest('td.day'); if (!td) return;
         const i = +td.parentNode.dataset.i, j = +td.dataset.j;
         cur = { i, j }; markA(); box.focus({ preventScroll: true });
         await setMark(i, j, cycle(i, j));
       });
-      const KEYS = { '1': 'present', '۱': 'present', '0': 'absent', '۰': 'absent', '2': 'leave', '۲': 'leave', 'م': 'leave', '3': 'mission', '۳': 'mission', 'ع': 'mission' };
+      const KEYS = { '1': 'present', '۱': 'present', '0': 'absent', '۰': 'absent' };
       box.addEventListener('keydown', async e => {
         if (e.key === '+') { e.preventDefault(); return addP.onclick(); }
         if (!d || !d.rows.length) return;
@@ -2032,7 +2045,7 @@ ${names}
       };
       bar.querySelector('.pd').onclick = () => pdfOut(false); bar.querySelector('.pm').onclick = () => pdfOut(true);
       bar.querySelector('.ppd').onclick = () => toPrinter(bar.querySelector('.pd')); bar.querySelector('.ppm').onclick = () => toPrinter(bar.querySelector('.pm'));
-      load();
+      step(-1);  // opens on yesterday: the day's report is usually printed the next morning
     } },
   importer: {
     title: 'ورود اطلاعات از اکسل', sub: 'فایل‌های اکسل قدیمی را بخوانید، پیش‌نمایش را ببینید، بعد ثبت کنید',

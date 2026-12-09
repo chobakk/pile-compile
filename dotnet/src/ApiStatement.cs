@@ -126,6 +126,17 @@ namespace PileCompile
         }
 
         /// <summary>Insert or update a statement; rows with an id are updated, new ones added; nothing is deleted (an emptied row is left out of the Excel).</summary>
+        static object StDelete(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value;
+            var s = Db.Query("SELECT number, period FROM statement WHERE id=?", id).FirstOrDefault();
+            if (s == null) return false;
+            Db.Exec("DELETE FROM statement_line WHERE statement_id = ?", id);
+            Db.Exec("DELETE FROM statement WHERE id = ?", id);
+            AddAudit("delete", "statements", "Statement", id, null, null, null, "حذف صورت وضعیت " + s["number"] + " " + s["period"]);
+            return true;
+        }
+
         static object StSave(Dictionary<string, object> a)
         {
             var id = N(a, "id");

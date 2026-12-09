@@ -431,6 +431,7 @@ namespace PileCompile
                 var row = new Row { { "employee_id", eid }, { "name", (p["first_name"] + " " + p["last_name"]).Trim() }, { "national_id", p["national_id"] }, { "job", p["job_title"] } };
                 foreach (var c in PayCols) row[c] = p[c];
                 row["source"] = p["source"];
+                row["wage_days"] = p["attendance_days"] == null ? null : (object)(Convert.ToDouble(p["attendance_days"]) - (p["contract_days"] == null ? 0 : Convert.ToDouble(p["contract_days"])));
                 row["advance"] = a; row["debt"] = d; row["net_pay"] = net;
                 row["_color"] = net < 0 ? "bad" : null;
                 if ((string)p["source"] == "app" && p["final_pay"] == null) { row["_color"] = "warn"; row["_tip"] = "مزد روزانه این نفر ثبت نشده؛ حقوق حساب نشد (از صفحه مزد وارد کنید)"; }

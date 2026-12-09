@@ -246,7 +246,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, shown);
   el.set = r => { rows = r || []; sel = null; draw(); };
   el.current = () => sel;
-  el.rows = () => shown;
+  el.rows = () => shown; el.cols = cols;
   return el;
 }
 
@@ -449,6 +449,55 @@ function attendanceHtml(title, d, total) {
 }
 
 // «آمار روزانه پیمانکاری»: page 1 محمودیان, page 2 the other contractors; ردیف continues across pages
+// a plain A4 table for print/PDF: blue header, totals row for columns with total
+function gridHtml(title, cols, rows) {
+  const v = (c, x) => x == null || x === '' ? '' : c.kind === 'money' ? num(x) : ['num', 'nid', 'date'].includes(c.kind) ? fa(x) : esc(String(x));
+  const B = 'border:1px solid #555;padding:3px 5px;text-align:center;vertical-align:middle';
+  const foot = cols.some(c => c.total) ? `<tr>${cols.map((c, i) => `<td style="${B};font-weight:bold;background:#F2F2F2">${c.total ? v(c, rows.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}</tr>` : '';
+  return `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:8.5pt;color:#000"><div style="font-size:14pt;font-weight:bold;color:#2F5597;margin-bottom:6px">${esc(title)}</div>
+    <table style="border-collapse:collapse;width:100%"><tr>${cols.map(c => `<th style="${B};background:#D9E1F2">${esc(c.title)}</th>`).join('')}</tr>
+    ${rows.map(r => `<tr>${cols.map(c => `<td style="${B}">${v(c, r[c.key])}</td>`).join('')}</tr>`).join('')}${foot}</table></div>`;
+}
+
+// صورت وضعیت as its two Excel sheets: WPA (صورت مجلس احجام کار) and the monthly site sheet
+function statementHtml(s) {
+  const lines = s.lines.filter(l => l.description), B = 'border:1px solid #000;padding:5px;text-align:center;vertical-align:middle';
+  const n = x => x == null || x === '' ? '' : num(x), w = l => l.weight == null || l.weight === '' ? 1 : +l.weight;
+  const tot = l => (+l.quantity || 0) * w(l) * (+l.unit_price || 0), m = (s.month || '').split(/[-/]/);
+  const monthTxt = m.length === 2 ? `${MONTHS[+m[1] - 1]} ماه ${fa(m[0])}` : esc(s.period || '');
+  const info = [['شماره قرارداد :', s.contract_no], ['موضوع قرارداد :', s.subject], ['شرکت / پیمانکاری :', s.contractor], ['شماره صورت وضعیت :', fa(s.number ?? '')], ['دوره :', s.period]];
+  const wpa = `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:10pt;color:#000">
+    <div style="text-align:center;font-weight:bold;font-size:13pt">پروژه شمع کوبی و سویل مخازن ناحیه شمال شرقی پالایشگاه آبادان</div>
+    <div style="text-align:center;font-weight:bold;font-size:12pt;margin:4px 0 10px">صورت مجلس احجام کار (قرار داد عملیات اجرائی ساخت شمع) ${esc(s.contractor || '')}</div>
+    <table style="border-collapse:collapse;width:100%;margin-bottom:10px">${info.map(([k, x], i) => `<tr><td style="padding:3px 6px;width:24%;font-weight:bold">${k}</td><td style="padding:3px 6px">${esc(x == null ? '' : String(x))}</td>${i === 4 ? '<td style="padding:3px 6px">موقت : □ &nbsp;&nbsp; قطعی : □</td>' : '<td></td>'}</tr>`).join('')}</table>
+    <table style="border-collapse:collapse;width:100%"><tr>${['ردیف', 'شرح', 'واحد', 'مقدار', 'ضریب وزنی', 'بهای واحد (ریال)', 'بهای کل (ریال)', 'توضیحات'].map(h => `<th style="${B};background:#D9E1F2">${h}</th>`).join('')}</tr>
+    ${lines.map((l, i) => `<tr><td style="${B}">${fa(i + 1)}</td><td style="${B};text-align:right">${esc(l.description)}</td><td style="${B}">${esc(l.unit || '')}</td><td style="${B}">${n(l.quantity)}</td><td style="${B}">${fa(w(l))}</td><td style="${B}">${n(l.unit_price)}</td><td style="${B}">${n(tot(l))}</td><td style="${B}">${esc(l.notes || '')}</td></tr>`).join('')}
+    <tr><td colspan="6" style="${B};font-weight:bold;text-align:right">جمع کل :</td><td style="${B};font-weight:bold">${n(lines.reduce((a, l) => a + tot(l), 0))}</td><td style="${B}"></td></tr></table>
+    <div style="margin:40px 0 0 0;text-align:left;line-height:2.4">پیمانکار:<br>مهر، امضا و تاریخ:</div></div>`;
+  const rows = []; for (let i = 0; i < 10; i++) rows.push(lines[i] || {});
+  const mon = `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:10pt;color:#000">
+    <table style="border-collapse:collapse;width:100%;margin-bottom:8px"><tr><td style="font-weight:bold;font-size:14pt">صورت وضعیت کارگاهی پیمانکاران</td><td style="text-align:left">تاریخ: <b>${fa(s.sheet_date || '')}</b></td></tr>
+      <tr><td>نام پیمانکاری: آقای ${esc(s.contractor || '')}</td><td style="text-align:left">کارکرد : <b>${monthTxt}</b></td></tr></table>
+    <table style="border-collapse:collapse;width:100%"><tr>${['ردیف', 'شرح عملیات', 'واحد', 'مقدار انجام شده', 'مقدار تایید شده', 'توضیحات'].map(h => `<th style="${B};background:#D9E1F2">${h}</th>`).join('')}</tr>
+    ${rows.map((l, i) => `<tr style="height:26px"><td style="${B}">${fa(i + 1)}</td><td style="${B};text-align:right">${esc(l.description || '')}</td><td style="${B}">${esc(l.unit || '')}</td><td style="${B}">${n(l.quantity)}</td><td style="${B}">${n(l.approved)}</td><td style="${B}">${esc(l.notes || '')}</td></tr>`).join('')}</table>
+    <table style="border-collapse:collapse;width:100%;margin-top:14px"><tr>${['نماینده پیمانکاری', 'سرپرست اجرا', 'سرپرست کنترل کیفیت', 'سرپرست دفتر فنی', 'سرپرست کارگاه'].map(h => `<td style="${B};height:90px;vertical-align:top;font-weight:bold">${h}</td>`).join('')}</tr></table></div>`;
+  return wpa + mon;
+}
+
+// a letter on A4: number/date/attachment top left, then recipient, subject, body, and the signer on the left
+function letterHtml(f) {
+  const sign = f.signer === 'mahmoudian' ? ['سرپرست کارگاه شمع سازی', 'عنایت اله محمودیان مهر'] : ['احمدرضا کاروان'];
+  const body = (f.body || '').split('\n').filter(x => x.trim()).map(p => `<p style="margin:0 0 8px;text-indent:2em;text-align:justify">${esc(p)}</p>`).join('');
+  return `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:12pt;color:#000;line-height:2">
+    <table style="width:100%;border-collapse:collapse"><tr><td style="border:none;text-align:right"><img src="logo.jpg" style="height:70px"></td>
+      <td style="border:none;text-align:left;font-size:11pt;line-height:1.9">شماره: ${esc(fa(f.no || ''))}<br>تاریخ: ${esc(fa(f.date || ''))}<br>پیوست: ${f.attachment ? 'دارد' : 'ندارد'}</td></tr></table>
+    <div style="margin-top:24px;font-weight:bold">${esc(f.recipient_title || '')}<br>${esc(f.recipient_name || '')}</div>
+    <div style="margin:12px 0"><b>موضوع:</b> ${esc(f.subject || '')}</div>
+    <div style="margin-bottom:8px">${esc(f.greeting || '')}</div>${body}
+    <div style="margin-top:16px">${esc(f.closing || '')}</div>
+    <div style="margin-top:30px;text-align:center;width:40%;margin-right:auto;font-weight:bold">${sign.map(esc).join('<br>')}</div></div>`;
+}
+
 function dailyFormHtml(d) {
   const day = d.date, has = r => r.marks[day] === 'present' && (!d.opt_in.includes(r.contractor_id) || r.lunch.includes(day));
   const here = d.rows.filter(r => r.marks[day]);
@@ -700,10 +749,8 @@ function gpListPage(pg, t, kind) {
     : Object.fromEntries([...GP_PERSON.map(([key]) => [key, { type: 'text' }]), ['unit', { type: 'text', value: 'احداث-پ محمودیان', keep: 1 }], ['role', { type: 'text' }],
         ['start_date', { type: 'date', value: BOOT.todayJ, keep: 1 }], ['days', { type: 'num', value: '10', keep: 1 }], ['face_place', { type: 'text', value: 'گیت C - 18', keep: 1 }]]);
   // لیست اصلی is for watching days left: five read-only columns, soonest first; new people and renewals go through «سفارش گیت پاس»
-  const tb = kind === 'staff' ? table([{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, { key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
-      { key: 'left', title: 'روز مانده', kind: 'num' }, { key: 'expiry', title: 'آخرین روز گیت پاس' }, { key: 'print_on', title: 'چاپ گیت پاس جدید' }],
-      { title: 'لیست اصلی گیت پاس', empty: ['card-account-details', 'نفری ثبت نشده', 'با «سفارش گیت پاس» یا ورود از اکسل اضافه کنید'], onEdit: (r, k, v) => ({ pick: !!v }) })
-    : table([{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, ...gpCols(true)], { title: 'مهمان',
+  // both lists: every column editable (user 2026-12-09: لیست اصلی too), soonest expiry first on لیست اصلی
+  const tb = table([{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, ...gpCols(true)], { title: kind === 'staff' ? 'لیست اصلی گیت پاس' : 'مهمان',
     empty: ['card-account-details', 'نفری ثبت نشده', kind === 'guest' ? 'در ردیف آخر بنویسید یا از اکسل وارد کنید' : 'در ردیف آخر نام را بنویسید یا از اکسل وارد کنید'],
     onEdit: (r, key, v) => key === 'pick' ? { pick: !!v } : api('gp_save', { id: r.id, key, text: v }).then(gpColor),
     add: { fields, save: async v => {
@@ -1232,7 +1279,8 @@ ${names}
       const bar = $(`<div class="bar"><span class="grow"></span></div>`);
       const imp = $(`<button>${icon('database-import')} ورود نامه‌ها و اسکن‌ها</button>`), files = $(`<button>${icon('paperclip')} فایل‌ها و اسکن</button>`),
         word = $(`<button>${icon('microsoft-word')} ورد (چاپ)</button>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} نامه جدید</button>`);
-      bar.append(imp, files, word, edit, add);
+      const pdfL = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtL = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(imp, files, pdfL, prtL, word, edit, add);
       const k = { all: stat('نامه‌ها', 'نامه'), att: stat('با پیوست', 'نامه'), scan: stat('با فایل', 'نامه') };
       const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
       const tb = table([{ key: 'no', title: 'شماره' }, { key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'recipient_name', title: 'گیرنده' }, { key: 'subject', title: 'موضوع' },
@@ -1250,6 +1298,8 @@ ${names}
       add.onclick = () => letterForm(null, load);
       edit.onclick = () => { const r = pick(); r && letterForm(r.id, load); };
       word.onclick = () => { const r = pick(); r && api('letter_docx', { id: r.id }); };
+      pdfL.onclick = async () => { const r = pick(); if (!r) return; const f = await api('letter_get', { id: r.id }); await printPdf(`نامه ${en(f.no || '').replace(/\//g, '-')} ${f.subject || ''}`.trim(), false, letterHtml(f)); };
+      prtL.onclick = () => toPrinter(pdfL);
       files.onclick = () => { const r = pick(); r && receiptsDialog('letter', r.id, `نامه ${fa(r.no || '')} – ${r.subject || ''}`, load); };
       imp.onclick = async () => {
         const x = await api('letter_import', {}); if (!x) return;
@@ -1477,7 +1527,8 @@ ${names}
       const bar = $(`<div class="bar"><span class="grow"></span></div>`);
       const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), xls = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
         edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} صورت وضعیت جدید</button>`);
-      bar.append(imp, xls, edit, add);
+      const delS = $(`<button class="danger">${icon('delete')} حذف</button>`), pdfS = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtS = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(delS, imp, pdfS, prtS, xls, edit, add);
       const tb = table([{ key: 'number', title: 'شماره', kind: 'num' }, { key: 'period', title: 'دوره' }, { key: 'sheet_date', title: 'تاریخ' }, { key: 'contractor', title: 'پیمانکار' },
         { key: 'items', title: 'ردیف‌ها' }, { key: 'total', title: 'جمع کل (ریال)', kind: 'money' }, { key: 'notes', title: 'توضیحات' }],
         { title: 'صورت وضعیت', empty: ['file-document-outline', 'صورت وضعیتی نیست', '«صورت وضعیت جدید» بزنید یا فایل‌های قبلی را از اکسل وارد کنید'],
@@ -1488,6 +1539,9 @@ ${names}
       add.onclick = () => statementForm(null, load);
       edit.onclick = () => { const r = pick(); r && statementForm(r.id, load); };
       xls.onclick = async () => { const r = pick(); if (r && await api('st_xlsx', { id: r.id })) toast('فایل اکسل ذخیره شد ✓'); };
+      pdfS.onclick = async () => { const r = pick(); if (!r) return; const s = await api('st_get', { id: r.id }); await printPdf(`صورت وضعیت ${s.number} ${s.period || ''}`, false, statementHtml(s)); };
+      prtS.onclick = () => toPrinter(pdfS);
+      delS.onclick = async () => { const r = pick(); if (r && await confirmBox(`صورت وضعیت شماره ${fa(r.number)} (${r.period || ''}) و همه ردیف‌هایش حذف شود؟`)) { await api('st_delete', { id: r.id }); toast('حذف شد'); load(); } };
       imp.onclick = async () => {
         const x = await api('st_import', {}); if (!x) return;
         toast(fa(`${x.added.length} صورت وضعیت وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
@@ -1606,13 +1660,14 @@ ${names}
       const d0 = await api('payroll');
       if (!live(t)) return;
       const mp = monthPicker(d0.month, () => load());
-      const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp);
+      const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp, $(`<span class="grow"></span>`));
+      const pdfP = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtP = $(`<button>${icon('printer')} چاپ</button>`); bar.append(pdfP, prtP);
       const note = $(`<p class="muted note">فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی ·
         خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود · ماه‌های بعد از آخرین فایل «کارکرد» را برنامه حساب می‌کند؛
         روز کنتراتی، کسورات و اضافه‌کار را با دوبار کلیک در جدول تایپ کنید</p>`);
       const staff = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
         { key: 'daily_wage', title: 'مزد روزانه', kind: 'money' }, { key: 'attendance_days', title: 'روز حضور', kind: 'num', total: 1 },
-        { key: 'contract_days', title: 'روز کنتراتی', kind: 'num', total: 1, edit: 1 },
+        { key: 'contract_days', title: 'روز کنتراتی', kind: 'num', total: 1, edit: 1 }, { key: 'wage_days', title: 'روز مزد', kind: 'num', total: 1 },
         { key: 'hourly_deduction_h', title: 'کسر ساعتی', kind: 'num', edit: 1 }, { key: 'incentive_ot_h', title: 'اضافه‌کار تشویقی', kind: 'num', edit: 1 },
         { key: 'hourly_ot_h', title: 'اضافه‌کار ساعتی', kind: 'num', edit: 1 }, { key: 'final_hours', title: 'ساعت نهایی', kind: 'num', total: 1 },
         { key: 'piecework_amount', title: 'کنتراتی', kind: 'money', total: 1 }, { key: 'final_pay', title: 'حقوق نهایی', kind: 'money', total: 1 },
@@ -1652,6 +1707,8 @@ ${names}
         piece.set(d.piece);
       };
       const load = async () => { const d = await api('payroll', { month: mp.value() }); if (live(t)) show(d); };
+      pdfP.onclick = () => printPdf(`کارکرد و حقوق ${monthName(mp.value())}`, true, gridHtml(`کارکرد و حقوق پرسنل – ${monthName(mp.value())}`, staff.cols, staff.rows()));
+      prtP.onclick = () => toPrinter(pdfP);
       show(d0);
     } },
   payday: {
@@ -1663,6 +1720,10 @@ ${names}
       const bar = $(`<div class="bar"><span>از ماه:</span></div>`); bar.append(a, $(`<span>تا ماه:</span>`), b);
       const k1 = stat('جمع پرداختی', 'ریال – به پرسنل'), k2 = stat('جمع بدهی به ما', 'ریال – پرداختی منفی'), k3 = stat('تعداد نفرات', 'نفر');
       const ks = $(`<div class="stats"></div>`); ks.append(k1, k2, k3);
+      const pdfD = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append($(`<span class="grow"></span>`), pdfD, prtD);
+      let last = null;
+      pdfD.onclick = () => last && printPdf(last.title, true, gridHtml(last.title, last.cols, last.rows));
+      prtD.onclick = () => toPrinter(pdfD);
       const c = card(); pg.append(bar, ks, c);
       const load = async () => {
         const d = await api('pay_day', { from: a.value(), to: b.value() });
@@ -1676,7 +1737,7 @@ ${names}
         const [f, to] = [d.from, d.to];
         const span = MONTHS[f.split('/')[1] - 1] + (f === to ? '' : ' تا ' + MONTHS[to.split('/')[1] - 1]);
         const tb = table(cols, { empty: ['cash-remove', 'حقوقی برای این ماه‌ها ثبت نشده', 'فایل «کارکرد» ماه را وارد کنید'], title: `پرداخت حقوق ${span} ${to.split('/')[0]}` });
-        tb.set(r.rows);
+        tb.set(r.rows); last = { title: `پرداخت حقوق ${span} ${fa(to.split('/')[0])}`, cols, rows: r.rows };
         c.innerHTML = ''; c.append(tb);
         k1.set(r.rows.reduce((s, x) => s + x.pay, 0)); k2.set(r.rows.reduce((s, x) => s + x.owed, 0)); k3.set(r.rows.length);
       };
@@ -1689,7 +1750,7 @@ ${names}
       if (!live(t)) return;
       const mp = monthPicker(d.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp, $(`<span class="grow"></span>`));
-      const add = $(`<button class="primary">ثبت مساعده</button>`); bar.append(add);
+      const add = $(`<button class="primary">ثبت مساعده</button>`), refresh = $(`<button>${icon('refresh')} بروزرسانی</button>`); bar.append(refresh, add);
       const k = [stat('جمع مساعده ماه', 'ریال'), stat('تعداد نفرات', 'نفر که مساعده گرفته‌اند'), stat('تعداد پرداخت', 'پرداخت در این ماه'), stat('بدهی همه به ما', 'مساعده کسرنشده + بدهی منتقل‌شده')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
       const month = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
@@ -1707,7 +1768,8 @@ ${names}
       const rcpt = $(`<button>${icon('paperclip')} رسیدها</button>`);
       rcpt.onclick = () => { const r = month.current(); if (!r) return toast('یک مساعده را انتخاب کنید'); receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load); };
       const mb = $(`<div class="bar"><span class="muted grow">«کسر از حقوق»: با حقوق همان ماه در برنامه کم می‌شود · «کسر شد ✓»: جای دیگر تسویه شده و دیگر هیچ‌جا کم نمی‌شود</span></div>`);
-      mb.append(rcpt, untick, tick);
+      const delA = $(`<button class="danger">${icon('delete')} حذف</button>`);
+      mb.append(delA, rcpt, untick, tick);
       const mt = $(`<div class="col"></div>`); mt.append(mb, month);
       const owe = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
         { key: 'owed', title: 'بدهی به ما (ریال)', kind: 'money', total: 1 }, { key: 'open_count', title: 'تعداد مساعده باز', kind: 'num', total: 1 },
@@ -1725,6 +1787,12 @@ ${names}
       const load = async () => { const x = await api('advances', { month: mp.value() }); if (live(t)) { d = x; show(); } };
       const mark = async (on) => { const r = month.current(); if (!r) return toast('یک مساعده را انتخاب کنید'); await api('set_deducted', { ids: [r.id], deducted: on ? 'True' : 'False' }); toast('ثبت شد ✓'); load(); };
       tick.onclick = () => mark(true); untick.onclick = () => mark(false);
+      refresh.onclick = async () => { await load(); toast('بروز شد ✓'); };
+      delA.onclick = async () => {
+        const r = month.current(); if (!r) return toast('یک مساعده را انتخاب کنید');
+        if (!await confirmBox(`مساعده ${num(r.amount)} ریال ${r.name} (${fa(r.date)}) و رسیدهایش حذف شود؟`)) return;
+        await api('adv_delete', { id: r.id }); toast('حذف شد'); load();
+      };
       settle.onclick = async () => {
         const r = owe.current();
         if (!r) return toast('یک نفر را انتخاب کنید');

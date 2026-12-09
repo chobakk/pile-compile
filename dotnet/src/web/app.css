@@ -120,7 +120,7 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
   html, body { display: block; height: auto; overflow: visible; background: #fff; }  /* the screen layout (flex, overflow hidden) clipped wide forms */
   #print { width: 100%; }
   #print { display: block; color: #000; background: #fff; font-family: Vazirmatn; }
-  html, body { background: #fff !important; color: #000 !important; color-scheme: light; }  /* never the theme's colours on paper */
+  html, body, html.darkui { background: #fff !important; color: #000 !important; color-scheme: light !important; }  /* html.darkui kept the dark page edges in PDFs */  /* never the theme's colours on paper */
   #print .pg ~ .pg { break-before: page; }
 }
 #print table, .paper table { border-collapse: collapse; width: 100%; }

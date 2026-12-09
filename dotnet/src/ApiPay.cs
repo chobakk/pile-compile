@@ -105,6 +105,17 @@ namespace PileCompile
             return r;
         }
 
+        static object AdvDelete(Dictionary<string, object> a)
+        {
+            var id = N(a, "id").Value;
+            var p = Db.Query("SELECT e.first_name, e.last_name, a.amount, a.paid_on FROM advance a JOIN employee e ON e.id = a.employee_id WHERE a.id=?", id).FirstOrDefault();
+            if (p == null) return false;
+            Db.Exec("DELETE FROM receipt WHERE owner = 'advance' AND owner_id = ?", id);
+            Db.Exec("DELETE FROM advance WHERE id = ?", id);
+            AddAudit("delete", "advances", "Advance", id, null, null, null, "حذف مساعده " + Convert.ToInt64(p["amount"]).ToString("#,0") + " ریال " + (p["first_name"] + " " + p["last_name"]).Trim() + " (" + Jalali.FromIso(p["paid_on"]) + ")");
+            return true;
+        }
+
         static object PayDelete(Dictionary<string, object> a)
         {
             var id = N(a, "id").Value;

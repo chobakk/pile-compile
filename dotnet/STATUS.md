@@ -154,3 +154,6 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 - New menu group گزارشات; first report «نفر روز و تولید کلی» (route rep_mandays, src\ApiReport.cs): pours per part/length + present person-days per contractor per Shamsi month.
   اردیبهشت–مهر 1405 = the user's گزارش.xlsx figures (hard-coded); آبان 1405 → month of the latest attendance/daily report = DB. The DB has no محمودیان حوضچه / در اختیار شرکت split: DB months put every محمودیان day under تولید شمع. Excel via the table's own button.
 - New reports = one route in ApiReport.cs + one page + one NAV entry under 'گزارشات'.
+
+## Release 1.9.4 (2026-12-09)
+- Update download/install progress on screen (PR #1). Built on this PC like 1.9.3: no data package (data-src/data.pcdata set aside during build), usage.key taken from the 1.9.3 exe. https://github.com/chobakk/pile-compile/releases/tag/v1.9.4

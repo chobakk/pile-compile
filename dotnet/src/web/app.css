@@ -249,12 +249,11 @@ html.darkui { color-scheme: dark; }
 /* printed tables ignore the on-screen table look (theme header colour, sticky header, striped rows); inline colours still apply */
 #print th, #print td, .paper th, .paper td { background: transparent; color: #000; position: static; white-space: normal; max-width: none; overflow: visible; }
 #print .pg { overflow: hidden; }
-
-/* 1.9.4 update panel: bottom corner, above pages, below dialogs' toasts */
-.updpanel { position: fixed; bottom: 20px; left: 20px; width: 360px; z-index: 20; background: var(--card2); border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-.updpanel .um { line-height: 1.8; white-space: pre-line; }
-.updpanel .ub { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; position: relative; }
-.updpanel .ub i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-.updpanel .ub.busy i { width: 30%; position: absolute; animation: updbusy 1.2s linear infinite; }
-@keyframes updbusy { from { left: -30%; } to { left: 100%; } }
+/* update download progress (app.js watchUpdate): a bar with percent, in a dialog (manual) or a corner card (automatic) */
+.upbar { height: 10px; border-radius: 5px; background: var(--card2); border: 1px solid var(--border); overflow: hidden; position: relative; }
+.upbar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.upbar.busy > i { width: 30%; position: absolute; animation: upbusy 1.2s ease-in-out infinite; }
+@keyframes upbusy { from { right: -30%; } to { right: 100%; } }
+.upcard { position: fixed; left: 20px; bottom: 20px; z-index: 9; width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.upcard .bar { margin: 0; } .upcard button { padding: 4px 12px; }

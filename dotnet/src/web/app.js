@@ -54,7 +54,7 @@ function dayStep(text, d) {
 // ---- table: search + sort + count + totals + edit + empty state (kinds as the Python Col: text | date | datetime | num | money | nid | bool)
 // col: {key, title, kind, total, edit}; row: _color (bad|warn|accent|muted), _tip; onEdit(row, key, text) -> new row (or throws)
 // add: { fields: { colKey: { type: 'date'|'select'|'num'|'money'|'text', options: () => [[text, value]], value, keep } }, save: async vals => {} }
-//   = a ready entry row under the data with a «+» at its end (Enter also saves); kept fields stay filled for the next row
+//   = a ready entry row under the data with a «+» at its end (Enter moves to the next field and saves from the last one); kept fields stay filled for the next row
 // plus: «+» at the end of the header row = the page's own «new …» action (with add, it jumps to the entry row)
 function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], search = true, onPick, onOpen, onEdit, title, add, plus } = {}) {
   const el = $(`<div class="tbl">
@@ -91,7 +91,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       if (f.list) return `<input data-add="${k}" value="${esc(fa(v))}" list="dl-${k}"><datalist id="dl-${k}">${f.list().map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
       return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
     };
-    const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (Enter)">${icon('plus')}</button></td></tr>` : '';
+    const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (+، یا Enter در خانه آخر)">${icon('plus')}</button></td></tr>` : '';
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
     box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
       <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
@@ -124,7 +124,9 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     if (!td) return onOpen && onOpen(shown[tr.dataset.i]);
     edit(td, null);
   });
-  // ---- keyboard on the cells: one current cell (cur); RTL so ← = next column. Typing starts editing, Enter / arrows save and move.
+  // ---- keyboard on the cells: one current cell (cur); RTL so ← = next column. Typing starts editing, arrows / Tab save and move.
+  //      Enter saves and keeps editing in the next cell of the row (Shift+Enter: the one before); after the row's last cell, the next row's first,
+  //      after the table's last cell, the entry row if there is one
   const edKeys = cols.filter(c => c.edit && onEdit).map(c => c.key);
   let cur = null;  // {i: row index in shown, k: column key}
   box.tabIndex = 0;
@@ -169,7 +171,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     inp.addEventListener('keydown', ev => {
       ev.stopPropagation();
       const m = arrowStep(ev, inp);
-      if (ev.key === 'Enter') { ev.preventDefault(); finish(true, 1, 0); }
+      if (ev.key === 'Enter') { ev.preventDefault(); const at = cur, dk = ev.shiftKey ? -1 : 1; finish(true, 0, dk, () => editOn(at, dk)); }
       else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
       else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, 0, ev.shiftKey ? -1 : 1); }
       else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); finish(true, ev.key === 'ArrowDown' ? 1 : -1, 0); }
@@ -178,6 +180,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     });
     inp.addEventListener('blur', () => finish(true));
   }
+  const editOn = (at, dk) => {  // after Enter: open the cell step() moved to; at the very end, the entry row
+    if (cur === at) { const f = dk > 0 && box.querySelector('tr.addrow [data-add]'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); f.select && f.select(); } return; }
+    const td = box.querySelector(`tr[data-i="${cur.i}"] td[data-k="${cur.k}"]`);
+    if (td && (cols.find(c => c.key === cur.k) || {}).kind !== 'tick') edit(td, null);  // a tick stays selected: Space / Enter flips it
+  };
   box.addEventListener('keydown', e => {
     if (e.target !== box) return;
     const k = e.key, td = () => cur && box.querySelector(`tr[data-i="${cur.i}"] td[data-k="${cur.k}"]`);
@@ -236,7 +243,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
         if (k === 'Escape') { e.preventDefault(); return closePop(); }
       }
       const m = arrowStep(e, i);
-      if (k === 'Enter' || (k === '+' && i.dataset.add !== 'notes')) { e.preventDefault(); keep(e); save(); }  // «+» saves from any cell but notes
+      if (k === 'Enter') { e.preventDefault(); keep(e); if (!go(i, e.shiftKey ? -1 : 1) && !e.shiftKey) save(); }  // Enter: next field; on the last one, save
+      else if (k === '+' && i.dataset.add !== 'notes') { e.preventDefault(); keep(e); save(); }  // «+» saves from any cell but notes
       else if (f.type === 'date' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); i.value = fa(dayStep(i.value, k === 'ArrowUp' ? 1 : -1)); keep(e); }
       else if (m && go(i, m)) e.preventDefault();
     });
@@ -1868,7 +1876,7 @@ ${names}
       show();
     } },
   production: {
-    title: 'تولید پیمانکاری', sub: 'روی خانه کلیک کنید و عدد را بنویسید؛ Enter یا جهت‌ها ذخیره و جابه‌جا می‌کنند · + گزارش جدید · مبلغ در «کارکرد و حقوق»',
+    title: 'تولید پیمانکاری', sub: 'روی خانه کلیک کنید و عدد را بنویسید؛ Enter ذخیره می‌کند و به خانه بعدی همان ردیف می‌رود، جهت‌ها ذخیره و جابه‌جا می‌کنند · + گزارش جدید · مبلغ در «کارکرد و حقوق»',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} گزارش جدید</button>`);
@@ -1896,7 +1904,7 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، ← و عددها، + یا Enter ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · برش «تکی» = آن روز تنها بریده و پولش فقط مال خودش است',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · برش «تکی» = آن روز تنها بریده و پولش فقط مال خودش است',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);

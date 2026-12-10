@@ -83,6 +83,9 @@ td.yes { color: var(--good); } td.no { color: var(--bad); }
 tfoot td { position: sticky; bottom: 0; background: var(--panel); font-weight: 700; border-top: 1px solid var(--border); }
 tr.bad td { color: var(--bad); } tr.warn td { color: var(--warn); } tr.muted td { color: var(--muted); } tr.accent td { color: var(--accent); font-weight: 700; }
 td.ed { cursor: text; text-decoration: underline dotted var(--muted); }
+td.ed.tick, input[type=checkbox], label:has(> input[type=checkbox]) { cursor: pointer; }  /* hand cursor wherever something can be ticked */
+td.ed.tick { text-decoration: none; }
+input[type=checkbox]:disabled, label:has(> input[type=checkbox]:disabled) { cursor: not-allowed; }
 input.cell { width: 80px; padding: 2px 6px; }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .dlg { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; min-width: 460px; max-width: 720px; max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }

@@ -96,6 +96,7 @@ namespace PileCompile
         {
             var env = Environment.GetEnvironmentVariable("PILECOMPILE_DATA_PASS");  // tests
             if (env != null) return env;
+            Splash.Close();
             var f = new Form { Text = "Pile Compile", ClientSize = new Size(420, 130), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
                                RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, MinimizeBox = false, MaximizeBox = false, Font = new Font("Segoe UI", 10) };
             var lbl = new Label { Text = "این نسخه اطلاعات همراه دارد (گیت پاس، مالی، نامه‌ها).\nرمز بسته اطلاعات:", Bounds = new Rectangle(16, 10, 388, 42) };
@@ -110,6 +111,7 @@ namespace PileCompile
         static void Say(string text, MessageBoxIcon icon)
         {
             if (Environment.GetEnvironmentVariable("PILECOMPILE_DATA_PASS") != null) { Log.Write("data pack: " + text); return; }
+            Splash.Close();
             MessageBox.Show(text, "Pile Compile", MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
         }
     }

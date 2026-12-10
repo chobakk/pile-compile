@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -168,6 +169,57 @@ namespace PileCompile
             Ops.SetPrice(ids, string.IsNullOrWhiteSpace(p) ? (long?)null : (long)Math.Round(double.Parse(Jalali.En(p).Replace(",", "").Replace("٬", "")), MidpointRounding.ToEven),
                          Jiso("از تاریخ", S(a, "start")), Jiso("تا تاریخ", S(a, "end")), string.IsNullOrWhiteSpace(S(a, "notes")) ? null : S(a, "notes").Trim());
             return true;
+        }
+
+        // ---------------------------------------------------------------- base pay (حقوق پایه) of محمودیان personnel
+        // One wage_rate per period, as the import writes it; payroll reads «مزد روزانه» from it. Hourly = daily ÷ 10 (a pay day is 10 hours).
+        static object Wages(Dictionary<string, object> a)
+        {
+            var on = DateTime.Today.ToString("yyyy-MM-dd");
+            var rows = Db.Query(@"SELECT e.id, e.national_id, e.first_name || ' ' || e.last_name AS name, e.job_title AS job, w.daily_wage AS daily, w.effective_from AS since
+                FROM employee e JOIN contractor c ON c.id = e.contractor_id AND c.workshop_label = 'محمودیان'
+                LEFT JOIN wage_rate w ON w.id = (SELECT id FROM wage_rate q WHERE q.employee_id = e.id AND q.effective_from <= ?1
+                    AND (q.effective_to IS NULL OR q.effective_to >= ?1) ORDER BY q.effective_from DESC, q.id DESC LIMIT 1)
+                WHERE e.active = 1 ORDER BY e.last_name, e.first_name", on);
+            foreach (var r in rows) WageRow(r);
+            return rows;
+        }
+
+        static Row WageRow(Row r)
+        {
+            r["name"] = ((string)r["name"]).Trim();
+            r["hourly"] = r["daily"] == null ? null : (object)Money.Round(Money.L(r["daily"]) / 10.0);
+            r["since"] = Jalali.FromIso(r["since"]);
+            return r;
+        }
+
+        /// <summary>employee_id, key daily|hourly, value, start (Shamsi): the new wage applies from start until the next later wage.</summary>
+        static object WageSet(Dictionary<string, object> a)
+        {
+            var eid = N(a, "employee_id").Value;
+            var start = Jiso("از تاریخ", S(a, "start"));
+            if (start == null) throw new ArgumentException("تاریخ شروع مزد جدید را بنویسید");
+            var v = Jalali.En(S(a, "value") ?? "").Replace(",", "").Replace("٬", "").Trim();
+            double x;
+            if (!double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out x) || x <= 0) throw new ArgumentException("مبلغ را به ریال و بزرگ‌تر از صفر بنویسید");
+            long daily = S(a, "key") == "hourly" ? Money.Round(x * 10) : Money.Round(x);
+            var rows = Db.Query("SELECT id, daily_wage, effective_from, effective_to FROM wage_rate WHERE employee_id=? AND (effective_to IS NULL OR effective_to >= effective_from) ORDER BY effective_from, id", eid);
+            var same = rows.LastOrDefault(r => (string)r["effective_from"] == start);
+            if (same != null) Db.Exec("UPDATE wage_rate SET daily_wage=? WHERE id=?", daily, same["id"]);
+            else
+            {
+                var next = rows.FirstOrDefault(r => string.CompareOrdinal((string)r["effective_from"], start) > 0);
+                string dayBefore = DateTime.Parse(start, CultureInfo.InvariantCulture).AddDays(-1).ToString("yyyy-MM-dd");
+                foreach (var r in rows.Where(r => string.CompareOrdinal((string)r["effective_from"], start) < 0 && (r["effective_to"] == null || string.CompareOrdinal((string)r["effective_to"], start) >= 0)))
+                    Db.Exec("UPDATE wage_rate SET effective_to=? WHERE id=?", dayBefore, r["id"]);
+                Db.Exec("INSERT INTO wage_rate(employee_id, daily_wage, effective_from, effective_to, notes, created_at) VALUES(?,?,?,?,?,?)", eid, daily, start,
+                        next == null ? null : DateTime.Parse((string)next["effective_from"], CultureInfo.InvariantCulture).AddDays(-1).ToString("yyyy-MM-dd"), "حقوق پایه (قیمت‌ها)", Entry.Now);
+            }
+            var nm = Db.Query("SELECT first_name || ' ' || last_name AS n FROM employee WHERE id=?", eid)[0]["n"];
+            AddAudit("update", "prices", "WageRate", eid, null, null, null, "حقوق پایه " + nm + ": روزانه " + Py.Comma(daily) + " ریال از " + start);
+            return WageRow(Db.Query(@"SELECT e.id, e.national_id, e.first_name || ' ' || e.last_name AS name, e.job_title AS job, w.daily_wage AS daily, w.effective_from AS since
+                FROM employee e LEFT JOIN wage_rate w ON w.id = (SELECT id FROM wage_rate q WHERE q.employee_id = e.id AND q.effective_from <= ?2
+                    AND (q.effective_to IS NULL OR q.effective_to >= ?2) ORDER BY q.effective_from DESC, q.id DESC LIMIT 1) WHERE e.id = ?1", eid, DateTime.Today.ToString("yyyy-MM-dd"))[0]);
         }
 
         // ---------------------------------------------------------------- checks

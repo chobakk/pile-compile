@@ -57,4 +57,34 @@ public class Fetch {
         }
         return name;
     }
+
+    public static final String APP_TAG = "viewer-app", CHECKER = "1.0";  // CHECKER: shown in About; bump when this updater changes
+
+    /** Phone app update: build.ps1 -Publish puts PileViewer-<code>-<version>.apk on release «viewer-app» of the private repo.
+     *  Downloads it to `to` when its code is above `haveCode` and returns its version name; null = this phone is up to date. */
+    public static String appUpdate(String token, int haveCode, File to) throws Exception {
+        HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/tags/" + APP_TAG, token, "application/vnd.github+json");
+        int code = c.getResponseCode();
+        if (code == 404) return null;  // nothing published yet
+        if (code >= 300) throw new Exception("GitHub: HTTP " + code);
+        String json = new String(readAll(c.getInputStream()), "UTF-8");
+        Matcher m = Pattern.compile("\"url\"\\s*:\\s*\"(https://api\\.github\\.com/repos/[^\"]+/releases/assets/\\d+)\"[^{}]*?\"name\"\\s*:\\s*\"PileViewer-(\\d+)-([0-9.]+)\\.apk\"").matcher(json);
+        String url = null, ver = null; int best = haveCode;
+        while (m.find()) { int n = Integer.parseInt(m.group(2)); if (n > best) { best = n; url = m.group(1); ver = m.group(3); } }
+        if (url == null) return null;
+
+        c = open(url, token, "application/octet-stream");
+        code = c.getResponseCode();
+        if (code == 301 || code == 302 || code == 307) { String loc = c.getHeaderField("Location"); c = open(loc, null, null); code = c.getResponseCode(); }
+        if (code >= 300) throw new Exception("download: HTTP " + code);
+        File part = new File(to.getPath() + ".part");
+        try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(part)) {
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+        }
+        if (part.length() < 10000) { part.delete(); throw new Exception("فایل دریافت‌شده ناقص است"); }
+        to.delete();
+        if (!part.renameTo(to)) throw new Exception("rename failed");
+        return ver;
+    }
 }

@@ -59,6 +59,26 @@ public class Main extends Activity {
     class Bridge {
         @JavascriptInterface public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; } }
 
+        @JavascriptInterface public String checker() { return Fetch.CHECKER; }
+
+        /** async «check for update» of this app: window.onApp(status, text): same / ready (new version, downloaded) / err */
+        @JavascriptInterface public void checkApp() {
+            new Thread(() -> {
+                try {
+                    int have = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                    String v = Fetch.appUpdate(token(), have, Apk.file(Main.this));
+                    js("onApp", v == null ? "same" : "ready", v == null ? version() : v);
+                } catch (Exception e) { js("onApp", "err", String.valueOf(e.getMessage())); }
+            }).start();
+        }
+
+        /** opens Android's installer on the downloaded copy; the phone asks once to allow installs from this app */
+        @JavascriptInterface public void installApp() {
+            runOnUiThread(() -> startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(Apk.URI, "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK)));
+        }
+
         /** name of the copy on the phone (pile-yyyyMMdd-HHmmss.db.gz, UTC), or "" when there is none yet */
         @JavascriptInterface public String have() { return getSharedPreferences("v", 0).getString("name", ""); }
 

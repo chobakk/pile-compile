@@ -2444,9 +2444,10 @@ function drawNav() {
 
 function about() {
   const bg = $(`<div class="modal"><div class="dlg"><h3>درباره PILE COMPILE</h3>
-    <div class="muted" style="line-height:2;user-select:text">نسخه: ${esc(fa(BOOT.version))}<br>توسعه‌دهنده: مصطفی داودی<br>
+    <div class="muted" style="line-height:2;user-select:text">نسخه برنامه: ${esc(fa(BOOT.version))} · نسخه به‌روزرسان: ${esc(fa(BOOT.updater))}<br>توسعه‌دهنده: مصطفی داودی<br>
+    <span dir="ltr">ODCC - Oil Design and Construction Co. | Planning &amp; Project Control</span><br>
     تلفن: <span dir="ltr">+989035585175</span><br>ایمیل: <span dir="ltr">chobakk72@gmail.com</span></div>
-    <div class="bar"><span class="grow"></span><button class="upd">بررسی به‌روزرسانی</button><button class="cancel">بستن</button></div></div></div>`);
+    <div class="bar"><span class="grow"></span><button class="upd primary">${icon('update')} بررسی به‌روزرسانی</button><button class="cancel">بستن</button></div></div></div>`);
   bg.querySelector('.cancel').onclick = () => bg.remove();
   bg.querySelector('.upd').onclick = () => { bg.remove(); manualUpdate(); };
   bg.onclick = e => { if (e.target === bg) bg.remove(); };

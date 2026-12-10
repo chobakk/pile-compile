@@ -14,6 +14,7 @@ namespace PileCompile
     public static class Update
     {
         public const string DefaultRepo = "chobakk/pile-compile";
+        public const string CheckerVersion = "1.1";  // shown in About; bump when this updater changes
         public static long Done, Total;  // download progress, read by the page
         public static string State = "idle";  // idle | checking | downloading | ready | error: <text>
         public static Dictionary<string, object> Found;

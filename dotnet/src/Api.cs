@@ -204,6 +204,7 @@ namespace PileCompile
             return new
             {
                 version = App.Version,
+                updater = Update.CheckerVersion,
                 today = Jalali.TodayLong(),
                 todayJ = Jalali.FromIso(DateTime.Today.ToString("yyyy-MM-dd")),
                 month = Ymd(Money.LatestMonth() ?? Money.TodayYM()),

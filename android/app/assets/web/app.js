@@ -132,7 +132,7 @@ function draw() {
 }
 
 document.querySelectorAll('#nav a').forEach(a => a.onclick = () => { if (a.dataset.p !== page) { back.push(page); page = a.dataset.p; draw(); scrollTo(0, 0); } });
-window.goBack = () => { if (!back.length) return false; page = back.pop(); draw(); return true; };
+window.goBack = () => { const m = document.querySelector('.modal'); if (m) { m.remove(); return true; } if (!back.length) return false; page = back.pop(); draw(); return true; };
 
 const btn = $('#sync');
 function sync() { btn.disabled = true; btn.textContent = 'در حال دریافت…'; A.sync(); }
@@ -143,5 +143,36 @@ window.onSync = (st, text) => {
   else $('#stamp').textContent = 'دریافت نشد: ' + text;
 };
 btn.onclick = sync;
+
+// About + «check for update» of the app itself (not the data): Main.checkApp asks the private repo, then Android's installer takes over
+const CHANGES = [['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
+function about() {
+  const bg = document.createElement('div'); bg.className = 'modal';
+  bg.innerHTML = `<div class="card"><h3>درباره Pile Compile (نسخه موبایل)</h3>
+    <div class="m">نسخه برنامه: ${esc(fa(A.version()))} · نسخه به‌روزرسان: ${esc(fa(A.checker ? A.checker() : '?'))}<br>
+    توسعه‌دهنده: مصطفی داودی<br><span dir="ltr">ODCC - Oil Design and Construction Co. | Planning &amp; Project Control</span><br>
+    ایمیل: <span dir="ltr">chobakk72@gmail.com</span><br>تلفن: <span dir="ltr">+989035585175</span><br>
+    نمایش فقط‌خواندنی اطلاعات رایانه اصلی روی گوشی.</div>
+    <p class="msg" id="upmsg"></p>
+    <div style="display:flex;gap:8px"><button class="primary" id="upchk">بررسی به‌روزرسانی</button><span style="flex:1"></span><button id="upclose">بستن</button></div>
+    <h2 style="margin-top:12px">آخرین تغییرات</h2>${CHANGES.slice(0, 10).map(([v, t]) => `<div class="row"><span>${esc(t)}</span><span class="m">${v}</span></div>`).join('')}</div>`;
+  document.body.append(bg);
+  const close = () => { bg.remove(); window.onApp = null; };
+  bg.onclick = e => { if (e.target === bg) close(); };
+  $('#upclose').onclick = close;
+  const b = $('#upchk'), msg = $('#upmsg');
+  b.onclick = () => {
+    if (b.dataset.v) return A.installApp();
+    b.disabled = true; msg.className = 'msg'; msg.textContent = 'در حال بررسی نسخه جدید…';
+    window.onApp = (st, text) => {
+      b.disabled = false;
+      if (st === 'same') msg.textContent = `برنامه به‌روز است ✓ (نسخه ${fa(text)})`;
+      else if (st === 'ready') { msg.textContent = `نسخه ${fa(text)} دریافت شد. «نصب» را بزنید و در صفحه اندروید تأیید کنید.`; b.textContent = 'نصب'; b.dataset.v = text; A.installApp(); }
+      else { msg.className = 'msg bad'; msg.textContent = 'بررسی انجام نشد (اینترنت را بررسی کنید): ' + text; }
+    };
+    A.checkApp();
+  };
+}
+$('#about').onclick = about;
 draw();
 sync();  // every start asks for the newest copy; offline, the last copy stays

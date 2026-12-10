@@ -230,7 +230,7 @@ namespace PileCompile
                         if (found != null)
                         {
                             f.BeginInvoke((Action)(() => lbl.Text = "نسخه جدید " + found["version"] + " در حال دریافت…"));
-                            Update.Download((string)found["url"]);
+                            Update.Download((string)found["url"], found["sha256"] as string);
                             ok = true;
                         }
                     }
@@ -361,6 +361,8 @@ namespace PileCompile
                 c.AddWebResourceRequestedFilter(Host + "*", CoreWebView2WebResourceContext.All);
                 c.WebResourceRequested += Serve;
                 c.NewWindowRequested += (s2, e2) => e2.Handled = true;  // no stray browser windows
+                // only our own page: an outside page in this view could call https://app.local/api/* (WebResourceRequested answers any origin)
+                c.NavigationStarting += (s2, e2) => { if (!e2.Uri.StartsWith(Host, StringComparison.OrdinalIgnoreCase)) e2.Cancel = true; };
                 if (ShotDir != null) c.NavigationCompleted += async (s3, e3) =>
                 {
                     WindowState = FormWindowState.Normal; Size = new Size(1440, 900);
@@ -378,6 +380,9 @@ namespace PileCompile
                 c.Navigate(Host + "index.html");
             };
         }
+
+        // no script but app.js: a name or note from Excel/sync that reaches innerHTML cannot run code (inline styles and data: logos stay allowed)
+        const string Csp = "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'";
 
         static readonly Dictionary<string, string> Types = new Dictionary<string, string> {
             { ".html", "text/html; charset=utf-8" }, { ".css", "text/css; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" },
@@ -430,7 +435,7 @@ namespace PileCompile
             if (res == null) { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
             string type;
             Types.TryGetValue(Path.GetExtension(path), out type);
-            e.Response = env.CreateWebResourceResponse(res, 200, "OK", "Content-Type: " + (type ?? "application/octet-stream"));
+            e.Response = env.CreateWebResourceResponse(res, 200, "OK", "Content-Type: " + (type ?? "application/octet-stream") + (path.EndsWith(".html") ? "\n" + Csp : ""));
         }
     }
 }

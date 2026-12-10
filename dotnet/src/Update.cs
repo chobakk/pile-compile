@@ -14,7 +14,7 @@ namespace PileCompile
     public static class Update
     {
         public const string DefaultRepo = "chobakk/pile-compile";
-        public const string CheckerVersion = "1.1";  // shown in About; bump when this updater changes
+        public const string CheckerVersion = "1.2";  // shown in About; bump when this updater changes
         public static long Done, Total;  // download progress, read by the page
         public static string State = "idle";  // idle | checking | downloading | ready | error: <text>
         public static Dictionary<string, object> Found;
@@ -29,7 +29,8 @@ namespace PileCompile
             return a.Length.CompareTo(b.Length);
         }
 
-        public static string Repo { get { return ((Api.Setting("update_repo") as string) ?? (Api.Db.Scalar("SELECT 1 FROM app_setting WHERE key='update_repo'") == null ? DefaultRepo : "")).Trim(); } }
+        // update_repo is a synced setting: it may only switch updates off (""), never point them at another repo (that repo's exe would run here)
+        public static string Repo { get { return ((Api.Setting("update_repo") as string) ?? (Api.Db.Scalar("SELECT 1 FROM app_setting WHERE key='update_repo'") == null ? DefaultRepo : "")).Trim() == "" ? "" : DefaultRepo; } }
 
         /// <summary>{version, url, notes} of a newer release, else null. Throws on network errors (caller decides).</summary>
         public static Dictionary<string, object> Check(int timeoutMs, string repo)
@@ -46,7 +47,9 @@ namespace PileCompile
             var exe = ((assets as System.Collections.IEnumerable) ?? new object[0]).Cast<Dictionary<string, object>>().FirstOrDefault(x => ((string)x["name"]).ToLowerInvariant().EndsWith(".exe"));
             if (exe == null) return null;
             object body; rel.TryGetValue("body", out body);
-            return new Dictionary<string, object> { { "version", ((string)tag).TrimStart('v', 'V') }, { "url", exe["browser_download_url"] }, { "notes", (body as string) ?? "" } };
+            object digest; exe.TryGetValue("digest", out digest);  // "sha256:<hex>", set by GitHub for every uploaded asset
+            return new Dictionary<string, object> { { "version", ((string)tag).TrimStart('v', 'V') }, { "url", exe["browser_download_url"] }, { "notes", (body as string) ?? "" },
+                                                    { "sha256", ((digest as string) ?? "").StartsWith("sha256:") ? ((string)digest).Substring(7).ToLowerInvariant() : null } };
         }
 
         public static string Pending()
@@ -55,9 +58,11 @@ namespace PileCompile
             return File.Exists(n) && new FileInfo(n).Length >= 1000000 ? n : null;
         }
 
-        /// <summary>Download to a temp name, then rename: a half-finished or HTML file is never installed.</summary>
-        public static void Download(string url)
+        /// <summary>Download to a temp name, then rename: a half-finished, HTML or altered file is never installed.</summary>
+        public static void Download(string url, string sha256)
         {
+            if (!url.StartsWith("https://github.com/" + DefaultRepo + "/releases/download/", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("آدرس دانلود به‌روزرسانی نامعتبر است");
+            if (string.IsNullOrEmpty(sha256)) throw new InvalidDataException("به‌روزرسانی بدون اثر انگشت (sha256) است؛ نصب نشد");
             var part = Staged(".download");
             Done = 0; Total = 0;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -75,6 +80,13 @@ namespace PileCompile
             {
                 File.Copy(part, Staged(".bad-download"), true); File.Delete(part);
                 throw new InvalidDataException("فایل دانلود شده ناقص است");
+            }
+            string got;
+            using (var fs = File.OpenRead(part)) using (var h = System.Security.Cryptography.SHA256.Create()) got = string.Concat(h.ComputeHash(fs).Select(b => b.ToString("x2")));
+            if (got != sha256)
+            {
+                File.Copy(part, Staged(".bad-download"), true); File.Delete(part);
+                throw new InvalidDataException("فایل دانلود شده با اثر انگشت نسخه منتشرشده یکی نیست؛ نصب نشد");
             }
             if (File.Exists(Staged(".new.exe"))) File.Delete(Staged(".new.exe"));
             File.Move(part, Staged(".new.exe"));
@@ -106,7 +118,7 @@ namespace PileCompile
                     Found = Check(30000, repo);
                     if (Found == null) { State = "idle"; return; }
                     State = "downloading";
-                    Download((string)Found["url"]);
+                    Download((string)Found["url"], Found["sha256"] as string);
                     State = "ready";
                 }
                 catch (Exception e) { Log.Write("update: " + e.Message); State = "error: " + e.Message; }

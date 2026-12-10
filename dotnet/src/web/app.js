@@ -866,6 +866,28 @@ async function exitPdf(id) {
   await printPdf(`خروج موقت ${f.date} ${f.items.map(i => i.description).filter(Boolean).slice(0, 2).join(' و ')}`.replace(/\//g, '-'), false, html);
 }
 
+// قیمت‌ها › حقوق پایه: daily and hourly base pay of each active محمودیان person; typing either one saves a new wage from the chosen date
+function basePay(t) {
+  const w = $(`<div class="col"></div>`);
+  const first = BOOT.todayJ.replace(/\/\d+$/, '/01');
+  const bar = $(`<div class="bar"><span>مزد جدید از تاریخ:</span><input size="11" data-date></div>`), on = bar.querySelector('input');
+  on.value = fa(first);
+  const note = $(`<p class="muted note">فقط پرسنل فعال محمودیان · برای تغییر، روی مزد روزانه یا ساعتی دوبار کلیک کنید و عدد را به ریال بنویسید ·
+    مزد ساعتی = مزد روزانه ÷ ۱۰ (هر روز کاری ۱۰ ساعت)، پس با تغییر یکی، دیگری خودش حساب می‌شود · مزد جدید از تاریخ بالا به بعد حساب می‌شود و همان مزدی است که «کارکرد و حقوق» با آن حقوق را حساب می‌کند</p>`);
+  const tb = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
+    { key: 'daily', title: 'مزد روزانه (ریال)', kind: 'money', edit: 1 }, { key: 'hourly', title: 'مزد ساعتی (ریال)', kind: 'money', edit: 1 },
+    { key: 'since', title: 'از تاریخ', kind: 'date' }],
+    { empty: ['account-hard-hat', 'پرسنل فعالی برای محمودیان نیست', ''], title: 'حقوق پایه محمودیان',
+      onEdit: async (r, k, v) => {
+        if (!v) { toast('مبلغ را بنویسید'); throw new Error(); }
+        const x = await api('wage_set', { employee_id: r.id, key: k, value: v, start: en(on.value) });
+        toast('مزد ' + r.name + ' ذخیره شد ✓'); return x;
+      } });
+  const c = card(); c.append(tb); w.append(bar, note, c);
+  api('wages').then(rows => { if (live(t)) tb.set(rows); });
+  return w;
+}
+
 // PriceDialog: a price for a period, past or future
 async function priceDialog(id, rows, onDone) {
   const now = r => r && r.price != null ? `${num(r.price)} ریال ${r.basis}` : 'ثبت نشده';
@@ -1684,7 +1706,8 @@ ${names}
       sp.oninput = () => { const v = en(sp.value).replace(/\D/g, ''); sp.value = v ? num(v) : ''; };
       spSave.onclick = async () => { await api('settings_save', { service_price: en(sp.value).replace(/\D/g, '') }); toast('ذخیره شد ✓'); };
       api('settings').then(d => { if (live(t)) sp.value = num(d.service_price); });
-      pg.append(bar, c1, c2, sc);
+      const w1 = $(`<div class="col"></div>`); w1.append(bar, c1, c2, sc);
+      pg.append(tabs([['قیمت کارها', w1], ['حقوق پایه محمودیان', basePay(t)]]));
       hist.set([]);
       const load = async () => {
         on.classList.remove('bad');

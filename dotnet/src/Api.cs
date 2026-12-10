@@ -20,7 +20,7 @@ namespace PileCompile
         {
             { "boot", Boot }, { "dev_login", a => { if (!Usage.Login(S(a, "user"), S(a, "pass"))) throw new ArgumentException("نام کاربری یا رمز اشتباه است"); return true; } }, { "dev_usage", a => { if (!Usage.Login(S(a, "user"), S(a, "pass"))) throw new ArgumentException("نام کاربری یا رمز اشتباه است"); return Usage.List(); } }, { "set_theme", SetTheme }, { "undo", Undo.UndoRoute }, { "redo", Undo.RedoRoute },
             { "employees", Employees }, { "contractors", Contractors },
-            { "prices", Prices }, { "price_history", PriceHistory }, { "audit", Audit },
+            { "prices", Prices }, { "price_history", PriceHistory }, { "wages", Wages }, { "wage_set", WageSet }, { "audit", Audit },
             { "payroll", Payroll }, { "set_payroll_input", SetPayrollInput }, { "contractor_pay", ContractorPayRoute },
             { "pay_day", PayDayRoute }, { "advances", Advances }, { "set_deducted", SetDeducted }, { "save_advance", SaveAdvance },
             { "money_dump", MoneyDump }, { "export_xlsx", ExportXlsx },

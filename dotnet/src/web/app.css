@@ -125,6 +125,11 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
   html, body, html.darkui { background: #fff !important; color: #000 !important; color-scheme: light !important; }  /* html.darkui kept the dark page edges in PDFs */  /* never the theme's colours on paper */
   #print .pg ~ .pg { break-before: page; }
 }
+/* نمایش: #print on screen over the app, one white A4 sheet per page (--w/--h = the printable area, padding = the page margins) */
+#print.view { display: block; position: fixed; inset: 0; z-index: 1000; overflow: auto; background: #6b6b6b; padding-bottom: 24px; font-family: Vazirmatn; }
+#print.view .vbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #2b2b2b; color: #fff; }
+#print.view .vbar b { flex: 1; }
+#print.view .sheet { box-sizing: content-box; width: var(--w); min-height: var(--h); padding: 15.6mm; margin: 16px auto 0; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
 #print table, .paper table { border-collapse: collapse; width: 100%; }
 #print td, #print th { border: 1px solid #000; padding: 5px; text-align: center; }
 .problems { white-space: pre-line; font-size: 13px; }

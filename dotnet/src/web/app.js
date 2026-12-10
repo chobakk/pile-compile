@@ -351,9 +351,24 @@ const MARK = { present: '۱', absent: '۰' };
 const markOf = (r, iso) => r.marks[iso] || (iso <= new Date().toLocaleDateString('sv') ? 'absent' : '');
 const GROUP_TITLES = { basket: 'سبدبافی (عدد)', concrete: 'بتن‌ریزی (عدد شمع)', concrete_op: 'عملیات', consumption: 'مصرف مصالح', rebar_cut: 'برش میلگرد (بندل)', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 
-// the exe asks where to save, then prints #print (A4) to that file; after toPrinter(btn) the same pages go to the print window
-let PRINT_NEXT = false;
-const toPrinter = btn => { PRINT_NEXT = true; btn.onclick(); };
+// the exe asks where to save, then prints #print (A4) to that file; after toPrinter(btn) the same pages go to the print window,
+// after toViewer(btn) they are shown on screen (نمایش) and nothing is printed or saved. The flag is cleared when the click is over,
+// so a click that stops early (no row picked) does not turn the next PDF into a print or a view.
+let PRINT_NEXT = false, VIEW_NEXT = false;
+const toPrinter = async btn => { PRINT_NEXT = true; try { await btn.onclick(); } finally { PRINT_NEXT = false; } };
+const toViewer = async btn => { VIEW_NEXT = true; try { await btn.onclick(); } finally { VIEW_NEXT = false; } };
+const viewBtn = (pdfBtn, label = 'نمایش') => { const b = $(`<button>${icon('eye')} ${label}</button>`); b.onclick = () => toViewer(pdfBtn); return b; };
+// #print shown over the app: each page a white A4 sheet; بستن, Esc or a click beside the sheets closes it
+function showPrint(p, name, W, H) {
+  p.querySelectorAll('.pg').forEach(g => { const s = document.createElement('div'); s.className = 'sheet'; g.replaceWith(s); s.append(g); });
+  const bar = $(`<div class="vbar"><b>${esc(name)}</b><button class="primary">${icon('close-circle')} بستن</button></div>`);
+  p.prepend(bar); p.style.setProperty('--w', W + 'px'); p.style.setProperty('--h', H + 'px'); p.classList.add('view'); p.scrollTop = 0;
+  const key = e => e.key === 'Escape' && close();
+  const close = () => { p.classList.remove('view'); p.style.cssText = ''; p.innerHTML = ''; p.onclick = null; removeEventListener('keydown', key, true); };
+  bar.querySelector('button').onclick = close;
+  p.onclick = e => e.target === p && close();
+  addEventListener('keydown', key, true);
+}
 async function printPdf(name, landscape, html, openAfter) {
   const p = document.getElementById('print');
   p.innerHTML = `<style>@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 8mm; }</style>` + html;
@@ -363,6 +378,7 @@ async function printPdf(name, landscape, html, openAfter) {
   p.style.cssText = `display:block;position:absolute;left:-30000px;top:0;width:${W}px`;
   p.querySelectorAll('.pg').forEach(g => { const h = g.scrollHeight, w = g.scrollWidth, z = Math.min(H / h, W / w) * .97; if (z < 1) g.style.zoom = z.toFixed(3); });
   p.style.cssText = '';
+  if (VIEW_NEXT) { VIEW_NEXT = false; showPrint(p, name, W, H); return null; }
   if (PRINT_NEXT) { PRINT_NEXT = false; addEventListener('afterprint', () => p.innerHTML = '', { once: true }); window.print(); return null; }
   try { const path = await api('print_pdf', { name, landscape: !!landscape, open: !!openAfter }); if (path && !openAfter) toast('فایل PDF ذخیره شد ✓'); return path; }
   finally { p.innerHTML = ''; }
@@ -1261,7 +1277,9 @@ ${names}
         <label><input type="checkbox" id="xo"> فقط کالاهای بیرون</label><span class="grow"></span></div>`);
       const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), pdf = $(`<button>${icon('file-pdf-box')} PDF</button>`),
         back = $(`<button>${icon('check-all')} عودت شد</button>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} فرم جدید</button>`);
-      bar.append(imp, pdf, back, edit, add);
+      const prt = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(imp, viewBtn(pdf), pdf, prt, back, edit, add);
+      prt.onclick = () => toPrinter(pdf);
       const k = { all: stat('فرم‌ها', 'فرم'), out: stat('کالای بیرون', 'ردیف'), open: stat('فرم باز', 'فرم') };
       const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
       const tb = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'person', title: 'نماینده' }, { key: 'items', title: 'کالاها' }, { key: 'serials', title: 'سریال / اموال' },
@@ -1280,7 +1298,7 @@ ${names}
       bar.addEventListener('change', e => e.target.matches('#xf,#xt,#xo') && load());
       add.onclick = () => exitForm(null, load);
       edit.onclick = () => { const r = pick(); r && exitForm(r.id, load); };
-      pdf.onclick = () => { const r = pick(); r && exitPdf(r.id); };
+      pdf.onclick = () => { const r = pick(); return r && exitPdf(r.id); };
       back.onclick = async () => {
         const r = pick(); if (!r) return;
         if (!r.out) return toast('همه کالاهای این فرم عودت شده‌اند');
@@ -1301,7 +1319,7 @@ ${names}
       const imp = $(`<button>${icon('database-import')} ورود نامه‌ها و اسکن‌ها</button>`), files = $(`<button>${icon('paperclip')} فایل‌ها و اسکن</button>`),
         word = $(`<button>${icon('microsoft-word')} ورد (چاپ)</button>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} نامه جدید</button>`);
       const pdfL = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtL = $(`<button>${icon('printer')} چاپ</button>`);
-      bar.append(imp, files, pdfL, prtL, word, edit, add);
+      bar.append(imp, files, viewBtn(pdfL), pdfL, prtL, word, edit, add);
       const k = { all: stat('نامه‌ها', 'نامه'), att: stat('با پیوست', 'نامه'), scan: stat('با فایل', 'نامه') };
       const ks = $(`<div class="stats"></div>`); ks.append(...Object.values(k));
       const tb = table([{ key: 'no', title: 'شماره' }, { key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'recipient_name', title: 'گیرنده' }, { key: 'subject', title: 'موضوع' },
@@ -1361,7 +1379,7 @@ ${names}
       const tb = table([{ key: 'n', title: 'ردیف', kind: 'num' }, { key: 'title', title: 'شرح' },
         ...d.months.map((m, j) => ({ key: 'm' + j, title: m, kind: 'num' })), { key: 'total', title: 'جمع کل', kind: 'num' }], { title: 'نفر روز و تولید کلی', search: false });
       const prn = $(`<button>${icon('printer')} چاپ</button>`), pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`);
-      const bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(prn, pdf);
+      const bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(viewBtn(pdf), prn, pdf);
       const c = card(); c.append(tb); pg.append(bar, c);
       tb.set(d.rows);
       pdf.onclick = () => printPdf('نفر روز و تولید کلی', true, mandaysHtml(d));
@@ -1378,7 +1396,7 @@ ${names}
         <span>از:</span><input id="if" size="11" data-date value="${fa(`${py}/${p2(pm)}/01`)}"><span>تا:</span><input id="it" size="11" data-date value="${fa(`${py}/${p2(pm)}/${last}`)}">
         <span>نوع فعالیت:</span><input id="ia" size="12"><span>لیست بیمه:</span><input id="im" size="10" value="${MONTHS[pm - 1]} ماه"><span class="grow"></span></div>`);
       const prn = $(`<button>${icon('printer')} چاپ</button>`), pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`);
-      bar.append(prn, pdf);
+      bar.append(viewBtn(pdf), prn, pdf);
       const tb = table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'id_no', title: 'شماره شناسنامه', kind: 'nid' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
         { key: 'father', title: 'نام پدر' }, { key: 'insurance_no', title: 'شماره بیمه', kind: 'nid' }, { key: 'job', title: 'شغل' }, { key: 'start', title: 'شروع به کار', kind: 'date' },
         { key: 'end', title: 'تسویه حساب', kind: 'date' }, { key: 'days', title: 'روزهای کارکرد', kind: 'num', total: 1 }],
@@ -1549,7 +1567,7 @@ ${names}
       const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), xls = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
         edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} صورت وضعیت جدید</button>`);
       const delS = $(`<button class="danger">${icon('delete')} حذف</button>`), pdfS = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtS = $(`<button>${icon('printer')} چاپ</button>`);
-      bar.append(delS, imp, pdfS, prtS, xls, edit, add);
+      bar.append(delS, imp, viewBtn(pdfS), pdfS, prtS, xls, edit, add);
       const tb = table([{ key: 'number', title: 'شماره', kind: 'num' }, { key: 'period', title: 'دوره' }, { key: 'sheet_date', title: 'تاریخ' }, { key: 'contractor', title: 'پیمانکار' },
         { key: 'items', title: 'ردیف‌ها' }, { key: 'total', title: 'جمع کل (ریال)', kind: 'money' }, { key: 'notes', title: 'توضیحات' }],
         { title: 'صورت وضعیت', empty: ['file-document-outline', 'صورت وضعیتی نیست', '«صورت وضعیت جدید» بزنید یا فایل‌های قبلی را از اکسل وارد کنید'],
@@ -1682,7 +1700,7 @@ ${names}
       if (!live(t)) return;
       const mp = monthPicker(d0.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp, $(`<span class="grow"></span>`));
-      const pdfP = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtP = $(`<button>${icon('printer')} چاپ</button>`); bar.append(pdfP, prtP);
+      const pdfP = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtP = $(`<button>${icon('printer')} چاپ</button>`); bar.append(viewBtn(pdfP), pdfP, prtP);
       const note = $(`<p class="muted note">فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی ·
         خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود · ماه‌های بعد از آخرین فایل «کارکرد» را برنامه حساب می‌کند؛
         روز کنتراتی، کسورات و اضافه‌کار را با دوبار کلیک در جدول تایپ کنید</p>`);
@@ -1741,7 +1759,7 @@ ${names}
       const bar = $(`<div class="bar"><span>از ماه:</span></div>`); bar.append(a, $(`<span>تا ماه:</span>`), b);
       const k1 = stat('جمع پرداختی', 'ریال – به پرسنل'), k2 = stat('جمع بدهی به ما', 'ریال – پرداختی منفی'), k3 = stat('تعداد نفرات', 'نفر');
       const ks = $(`<div class="stats"></div>`); ks.append(k1, k2, k3);
-      const pdfD = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append($(`<span class="grow"></span>`), pdfD, prtD);
+      const pdfD = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append($(`<span class="grow"></span>`), viewBtn(pdfD), pdfD, prtD);
       let last = null;
       pdfD.onclick = () => last && printPdf(last.title, true, gridHtml(last.title, last.cols, last.rows));
       prtD.onclick = () => toPrinter(pdfD);
@@ -1997,7 +2015,7 @@ ${names}
       bar.append(mp, $(`<span>پیمانکار:</span>`), cs, $(`<span class="legend muted"><b style="color:var(--good)">■</b> حاضر <b style="color:var(--bad)">■</b> غایب</span>`),
         $(`<span class="grow"></span>`), pdf, xl);
       const addP = $(`<button class="primary">${icon('account-plus')} افزودن نفر</button>`); pdf.before(addP);
-      const prtA = $(`<button>${icon('printer')} چاپ</button>`); pdf.after(prtA); prtA.onclick = () => toPrinter(pdf);
+      const prtA = $(`<button>${icon('printer')} چاپ</button>`); pdf.after(prtA); prtA.onclick = () => toPrinter(pdf); pdf.before(viewBtn(pdf));
       addP.onclick = () => employeeDialog(null, () => { load(); toast('نفر جدید به لیست اضافه شد ✓'); }, cs.value || null);
       const c = card(), box = $(`<div class="scroll"></div>`), sum = $(`<p class="muted"></p>`);
       c.append(box, sum); pg.append(bar, c);
@@ -2079,7 +2097,7 @@ ${names}
     title: 'فرم آمار روزانه', sub: 'از حضور و غیاب همان روز پر می‌شود: صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران',
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>تاریخ:</span><input size="11" value="${fa(BOOT.todayJ)}" data-date><span class="grow"></span></div>`), day = bar.querySelector('input');
-      const pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF برای چاپ</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append(pdf, prtD);
+      const pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF برای چاپ</button>`), prtD = $(`<button>${icon('printer')} چاپ</button>`); bar.append(viewBtn(pdf), pdf, prtD);
       prtD.onclick = () => toPrinter(pdf);
       const side = $(`<div class="card side"><h3>ناهار خوشرو (فقط درخواستی)</h3><div class="list"></div></div>`), paper = $(`<div class="paper"></div>`);
       const sp = $(`<div class="split"></div>`); sp.append(side, paper); pg.append(bar, sp);
@@ -2106,7 +2124,7 @@ ${names}
     title: 'کنترل پروژه', sub: 'گزارش روزانه از روی ورودی‌های همان روز ساخته می‌شود · فقط موانع و تعداد ماشین‌ها را اینجا بنویسید',
     async build(pg, t) {
       const bar = $(`<div class="bar"><span>تاریخ:</span><button class="prev">${icon('chevron-right')} روز قبل</button><input size="11" value="${fa(BOOT.todayJ)}" data-date><button class="next">روز بعد ${icon('chevron-left')}</button><span class="grow"></span>
-        <button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="ppm">${icon('printer')} چاپ کل ماه</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button><button class="ppd">${icon('printer')} چاپ این روز</button></div>`);
+        <button class="vm">${icon('eye')} نمایش کل ماه</button><button class="pm">${icon('file-pdf-box')} PDF کل ماه</button><button class="ppm">${icon('printer')} چاپ کل ماه</button><button class="vd">${icon('eye')} نمایش این روز</button><button class="primary pd">${icon('file-pdf-box')} PDF این روز</button><button class="ppd">${icon('printer')} چاپ این روز</button></div>`);
       const day = bar.querySelector('input');
       const k = [stat('تولید شمع تا دیروز', 'بتن ریزی'), stat('تولید شمع امروز'), stat('مجموع'), stat('اختلاف امروز برنامه'), stat('اختلاف کلی برنامه')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
@@ -2141,6 +2159,7 @@ ${names}
       };
       bar.querySelector('.pd').onclick = () => pdfOut(false); bar.querySelector('.pm').onclick = () => pdfOut(true);
       bar.querySelector('.ppd').onclick = () => toPrinter(bar.querySelector('.pd')); bar.querySelector('.ppm').onclick = () => toPrinter(bar.querySelector('.pm'));
+      bar.querySelector('.vd').onclick = () => toViewer(bar.querySelector('.pd')); bar.querySelector('.vm').onclick = () => toViewer(bar.querySelector('.pm'));
       step(-1);  // opens on yesterday: the day's report is usually printed the next morning
     } },
   importer: {

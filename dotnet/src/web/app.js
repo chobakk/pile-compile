@@ -1942,7 +1942,7 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · برش «تکی» = آن روز تنها بریده و پولش فقط مال خودش است',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «روز مزد» = آن روز روزمزد بوده؛ مقدار ثبت می‌شود ولی پول کارمزدی ندارد',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
@@ -1960,10 +1960,11 @@ ${names}
                 { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
                 ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 },
-                ...(sh.group === 'rebar_cut' ? [{ key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }] : [])],
+                { key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }, { key: 'day_wage', title: 'روز مزد', kind: 'tick', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
-                  // «تکی»: he cut alone that day: his bundles are paid to him only, not pooled with the others of that day
-                  onEdit: (r, k, v) => k === 'solo' ? api('piece_solo', { date: r.date, employee_id: r.employee_id, on: v ? '1' : '' }).then(() => (load(), { solo: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
+                  // «تکی»: he worked alone that day: paid his own quantity only (برش: not pooled with that day's crew)
+                  // «روز مزد»: on day wage for this task that day: quantity kept, no piece money. Ticking one clears the other.
+                  onEdit: (r, k, v) => k === 'solo' || k === 'day_wage' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v ? '1' : '' }).then(() => (load(), { [k]: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
                   onOpen: r => pieceDialog(r.employee_id, r.date, load),
                   add: { fields: { name: { type: 'select', options: () => people.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]) },

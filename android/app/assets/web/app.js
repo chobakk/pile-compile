@@ -1,0 +1,147 @@
+// Pile Compile viewer pages. Read-only: every number comes from the database copy on the phone through A.q(sql, args).
+// Dates in the database are Gregorian (yyyy-mm-dd); they are shown in the Persian calendar with Intl (no converter needed).
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FA = '۰۱۲۳۴۵۶۷۸۹';
+const fa = v => String(v ?? '').replace(/\d/g, d => FA[d]);
+const num = v => fa((Math.round((+v || 0) * 10) / 10).toLocaleString('en-US')).replace(/,/g, '٬');
+const dt = d => new Date(d + 'T12:00:00Z');
+// date parts from Intl, put together by hand: Intl's own Persian order differs between Android versions
+const parts = (d, o) => Object.fromEntries(new Intl.DateTimeFormat('fa-IR-u-ca-persian', { ...o, timeZone: 'UTC' }).formatToParts(dt(d)).map(x => [x.type, x.value]));
+const dayName = d => { const p = parts(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return `${p.weekday} ${p.day} ${p.month} ${p.year}`; };
+const monthKey = d => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { year: 'numeric', month: 'numeric', timeZone: 'UTC' }).formatToParts(dt(d)).map(x => [x.type, x.value])); return p.year.replace(/\D/g, '') + '-' + p.month.padStart(2, '0'); };
+const monthName = d => { const p = parts(d, { month: 'long', year: 'numeric' }); return `${p.month} ${p.year}`; };
+const addDays = (d, n) => { const x = dt(d); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+function q(sql, args) {
+  const r = JSON.parse(A.q(sql, JSON.stringify(args || [])));
+  if (r && r.error) throw new Error(r.error);
+  return r;
+}
+const hasData = () => !!A.have();
+
+let page = 'sum', day = null, empFilter = '';
+const back = [];
+
+function lastDay() {
+  const r = q(`SELECT max(d) d FROM (SELECT max(work_date) d FROM attendance WHERE status = 'present' UNION ALL SELECT max(report_date) FROM daily_report)`);
+  return r.length && r[0].d ? r[0].d.slice(0, 10) : new Date().toISOString().slice(0, 10);
+}
+
+// a copy is named pile-yyyyMMdd-HHmmss.db.gz in UTC: show when the main PC sent it
+function stamp() {
+  const n = A.have(), m = /pile-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(n || '');
+  if (!m) return 'هنوز اطلاعاتی دریافت نشده';
+  const t = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('fa-IR-u-ca-persian', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Tehran' }).formatToParts(t).map(x => [x.type, x.value]));
+  return `اطلاعات رایانه اصلی: ${p.day} ${p.month}، ساعت ${p.hour}:${p.minute}`;
+}
+
+function dayBar() {
+  return `<div class="day"><button data-d="-1">روز قبل</button><b>${esc(dayName(day))}</b><button data-d="1">روز بعد</button></div>`;
+}
+
+const PAGES = {
+  sum() {
+    const mk = monthKey(day);
+    const perDay = sql => Object.fromEntries(q(sql).map(r => [r.d.slice(0, 10), r.n]));
+    const pres = perDay(`SELECT work_date d, count(*) n FROM attendance WHERE status = 'present' GROUP BY work_date`);
+    const grp = g => perDay(`SELECT r.report_date d, sum(l.quantity) n FROM daily_report_line l JOIN daily_report r ON r.id = l.report_id
+                             JOIN work_item w ON w.id = l.work_item_id WHERE w."group" = '${g}' GROUP BY r.report_date`);
+    const pour = grp('concrete'), basket = grp('basket');
+    const month = o => Object.entries(o).filter(([d]) => monthKey(d) === mk).reduce((s, [, n]) => s + n, 0);
+    const active = q(`SELECT count(*) n FROM employee WHERE active = 1`)[0].n;
+    const types = q(`SELECT w.title t, sum(l.quantity) n FROM daily_report_line l JOIN daily_report r ON r.id = l.report_id JOIN work_item w ON w.id = l.work_item_id
+                     WHERE w."group" = 'concrete' AND r.report_date LIKE ? GROUP BY w.id ORDER BY w.sort, w.id`, [day + '%']);
+    const k = (t, v, s) => `<div class="kpi"><span>${t}</span><b>${num(v)}</b><small>${s}</small></div>`;
+    return dayBar() + `<div class="kpis">
+        ${k('شمع بتن‌ریزی‌شده', pour[day] || 0, 'در ' + monthName(day) + ': ' + num(month(pour)))}
+        ${k('سبد بافته‌شده', basket[day] || 0, 'در ' + monthName(day) + ': ' + num(month(basket)))}
+        ${k('حاضر', pres[day] || 0, 'از ' + num(active) + ' پرسنل فعال')}
+        ${k('نفر-روز حضور ماه', month(pres), monthName(day))}
+      </div>
+      <div class="card"><h2>بتن‌ریزی به تفکیک نوع</h2>${types.length ? types.map(r => `<div class="row"><span>${esc(r.t)}</span><b>${num(r.n)}</b></div>`).join('') : '<div class="m">در این روز بتن‌ریزی ثبت نشده</div>'}</div>`;
+  },
+
+  att() {
+    const rows = q(`SELECT e.first_name || ' ' || e.last_name name, e.job_title job, coalesce(c.name, 'بدون پیمانکار') con
+                    FROM attendance a JOIN employee e ON e.id = a.employee_id LEFT JOIN contractor c ON c.id = e.contractor_id
+                    WHERE a.work_date LIKE ? AND a.status = 'present' ORDER BY con, e.last_name`, [day + '%']);
+    // two states only (1.9.5): an active person without a present mark that day is absent
+    const absent = q(`SELECT e.first_name || ' ' || e.last_name name, e.job_title job, coalesce(c.name, 'بدون پیمانکار') con
+                      FROM employee e LEFT JOIN contractor c ON c.id = e.contractor_id
+                      WHERE e.active = 1 AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id = e.id AND a.work_date LIKE ? AND a.status = 'present')
+                      ORDER BY con, e.last_name`, [day + '%']);
+    const groups = {};
+    rows.forEach(r => (groups[r.con] = groups[r.con] || []).push(r));
+    let h = dayBar() + `<p class="msg">حاضر: ${num(rows.length)} نفر · غایب: ${num(absent.length)} نفر</p>`;
+    if (!rows.length) h += '<div class="card"><div class="m">در این روز حضوری ثبت نشده</div></div>';
+    Object.entries(groups).forEach(([con, list]) => {
+      h += `<div class="card"><h2>${esc(con)} – ${num(list.length)} نفر</h2>${list.map(r => `<div class="row"><span>${esc(r.name)}</span><span class="m">${esc(r.job)}</span></div>`).join('')}</div>`;
+    });
+    if (absent.length) h += `<div class="card"><h2 class="bad">غایب – ${num(absent.length)} نفر</h2>${absent.map(r => `<div class="row"><span>${esc(r.name)}</span><span class="m">${esc(r.con)}</span></div>`).join('')}</div>`;
+    return h;
+  },
+
+  prod() {
+    const reps = q(`SELECT r.id, c.name con, r.headcount, r.problems, r.notes FROM daily_report r JOIN contractor c ON c.id = r.contractor_id
+                    WHERE r.report_date LIKE ? ORDER BY c.name`, [day + '%']);
+    let h = dayBar();
+    reps.forEach(r => {
+      const lines = q(`SELECT w.title t, w.unit u, l.quantity n FROM daily_report_line l JOIN work_item w ON w.id = l.work_item_id
+                       WHERE l.report_id = ? AND l.quantity > 0 ORDER BY w.sort, w.id`, [String(r.id)]);
+      h += `<div class="card"><h2>${esc(r.con)}${r.headcount ? ' – ' + num(r.headcount) + ' نفر' : ''}</h2>
+        ${lines.map(l => `<div class="row"><span>${esc(l.t)}</span><b>${num(l.n)} <span class="tag">${esc(l.u)}</span></b></div>`).join('') || '<div class="m">کاری ثبت نشده</div>'}
+        ${r.problems ? `<p class="bad">مشکلات: ${esc(r.problems)}</p>` : ''}${r.notes ? `<p class="m">${esc(r.notes)}</p>` : ''}</div>`;
+    });
+    const pw = q(`SELECT w.title t, w.unit u, sum(p.quantity) n, count(DISTINCT p.employee_id) k FROM piecework_entry p JOIN work_item w ON w.id = p.work_item_id
+                  WHERE p.work_date LIKE ? GROUP BY w.id ORDER BY w.sort, w.id`, [day + '%']);
+    if (pw.length) h += `<div class="card"><h2>تولید پرسنل</h2>${pw.map(l => `<div class="row"><span>${esc(l.t)} <span class="tag">(${num(l.k)} نفر)</span></span><b>${num(l.n)} <span class="tag">${esc(l.u)}</span></b></div>`).join('')}</div>`;
+    if (!reps.length && !pw.length) h += '<div class="card"><div class="m">در این روز گزارشی ثبت نشده</div></div>';
+    return h;
+  },
+
+  emp() {
+    const mk = monthKey(day);
+    const days = {};
+    q(`SELECT employee_id id, work_date d FROM attendance WHERE status = 'present' AND work_date >= ?`, [addDays(day, -40)])
+      .forEach(r => { if (monthKey(r.d.slice(0, 10)) === mk) days[r.id] = (days[r.id] || 0) + 1; });
+    const list = q(`SELECT e.id, e.first_name || ' ' || e.last_name name, e.job_title job, coalesce(c.name, '') con, e.personnel_no no
+                    FROM employee e LEFT JOIN contractor c ON c.id = e.contractor_id WHERE e.active = 1 ORDER BY e.last_name, e.first_name`);
+    const f = empFilter.trim();
+    const shown = f ? list.filter(r => (r.name + ' ' + r.job + ' ' + r.con + ' ' + (r.no || '')).includes(f)) : list;
+    return `<input type="search" id="find" placeholder="جستجوی نام، سمت یا پیمانکار" value="${esc(empFilter)}">
+      <p class="msg">${num(shown.length)} نفر فعال · روزهای حضور در ${monthName(day)}</p>
+      <div class="card">${shown.map(r => `<div class="row"><span>${esc(r.name)}<br><span class="m">${esc(r.job)}${r.con ? ' · ' + esc(r.con) : ''}</span></span><b>${num(days[r.id] || 0)}</b></div>`).join('') || '<div class="m">کسی پیدا نشد</div>'}</div>`;
+  },
+};
+
+function draw() {
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.p === page));
+  $('#stamp').textContent = stamp();
+  const el = $('#page');
+  if (!hasData()) { el.innerHTML = '<div class="empty">برای دیدن اطلاعات، «بروزرسانی» را بزنید.<br>اینترنت لازم است.</div>'; return; }
+  try {
+    if (!day) day = lastDay();
+    el.innerHTML = PAGES[page]();
+  } catch (e) { el.innerHTML = `<div class="empty bad">خطا: ${esc(e.message)}</div>`; return; }
+  el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { day = addDays(day, +b.dataset.d); draw(); });
+  const find = $('#find');
+  if (find) find.oninput = () => { empFilter = find.value; const pos = find.selectionStart; draw(); const n = $('#find'); n.focus(); n.setSelectionRange(pos, pos); };
+}
+
+document.querySelectorAll('#nav a').forEach(a => a.onclick = () => { if (a.dataset.p !== page) { back.push(page); page = a.dataset.p; draw(); scrollTo(0, 0); } });
+window.goBack = () => { if (!back.length) return false; page = back.pop(); draw(); return true; };
+
+const btn = $('#sync');
+function sync() { btn.disabled = true; btn.textContent = 'در حال دریافت…'; A.sync(); }
+window.onSync = (st, text) => {
+  btn.disabled = false; btn.textContent = 'بروزرسانی';
+  if (st === 'ok') { day = null; draw(); }
+  else if (st === 'same') $('#stamp').textContent = stamp() + ' (جدیدترین)';
+  else $('#stamp').textContent = 'دریافت نشد: ' + text;
+};
+btn.onclick = sync;
+draw();
+sync();  // every start asks for the newest copy; offline, the last copy stays

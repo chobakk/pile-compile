@@ -3,7 +3,7 @@
 # the signing key is made once in keys\ (never in git). Keep the same key: a phone only installs an update signed with it.
 # -Publish: also puts the APK on release «viewer-app» of the private usage repo, where About > «بررسی به‌روزرسانی» finds it.
 # Raise -Code (and -Version) for every published build: phones compare the code. Never put the APK in the public repo.
-param([string]$Version = '0.2.0', [int]$Code = 2, [switch]$Publish)
+param([string]$Version = '0.2.0', [int]$Code = 3, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot; $sdk = 'D:\CLAUDE\_sdk'
 $env:JAVA_HOME = (Get-ChildItem "$sdk\jdk" -Directory | Select-Object -First 1).FullName
@@ -31,12 +31,18 @@ $src = Get-ChildItem "$root\app\java" -Recurse -Filter *.java | ForEach-Object F
 Run javac -nowarn '-Xlint:-options' --release 8 -encoding UTF-8 -cp $jar -d "$obj\classes" @src
 $classes = Get-ChildItem "$obj\classes" -Recurse -Filter *.class | ForEach-Object FullName
 Run "$bt\d8.bat" --release --min-api 26 --lib $jar --output "$obj\dex" @classes
-Run "$bt\aapt2.exe" link -o "$obj\base.apk" -I $jar --manifest "$root\app\AndroidManifest.xml" -A "$obj\assets" `
+Run "$bt\aapt2.exe" link -o "$obj\base.apk" -I $jar --manifest "$root\app\AndroidManifest.xml" `
     --min-sdk-version 26 --target-sdk-version 34 --version-code $Code --version-name $Version
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $z = [IO.Compression.ZipFile]::Open("$obj\base.apk", 'Update')
 [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, "$obj\dex\classes.dex", 'classes.dex') | Out-Null
+# assets go in here, not with aapt2 -A: on Windows that stored 'assets/web\index.html' (backslash), so the phone found no page (0.1.1)
+foreach ($f in Get-ChildItem "$obj\assets" -Recurse -File) {
+    $rel = 'assets/' + $f.FullName.Substring("$obj\assets\".Length).Replace('\', '/')
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, $rel) | Out-Null
+}
+if (-not $z.GetEntry('assets/web/index.html')) { throw 'assets/web/index.html is missing from the APK' }
 $z.Dispose()
 Run "$bt\zipalign.exe" -f -p 4 "$obj\base.apk" "$obj\aligned.apk"
 Run "$bt\apksigner.bat" sign --ks $ks --ks-pass "pass:$pw" --ks-key-alias pile --out "$out\PileViewer.apk" "$obj\aligned.apk"

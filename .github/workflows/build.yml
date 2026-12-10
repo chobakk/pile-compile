@@ -31,7 +31,7 @@ jobs:
         run: |
           .\dotnet\templates.ps1 -Unpack
           if ($env:USAGE_KEY) { [IO.File]::WriteAllText("$PWD\dotnet\usage.key", $env:USAGE_KEY) }
-          if (Test-Path dotnet\data.pcdata, dotnet\data-src) { throw 'no data package in a release build' }
+          if ((Test-Path dotnet\data.pcdata) -or (Test-Path dotnet\data-src)) { throw 'no data package in a release build' }
           .\dotnet\build.ps1
       - uses: actions/upload-artifact@v4
         with:

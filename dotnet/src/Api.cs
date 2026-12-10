@@ -25,7 +25,7 @@ namespace PileCompile
             { "pay_day", PayDayRoute }, { "advances", Advances }, { "set_deducted", SetDeducted }, { "save_advance", SaveAdvance },
             { "money_dump", MoneyDump }, { "export_xlsx", ExportXlsx },
             { "production_month", ProductionMonthRoute }, { "report_cell", ReportCell }, { "production_fill_headcount", ProductionFillHeadcount }, { "present_count", PresentCountRoute }, { "report_form", ReportForm }, { "report_save", ReportSave },
-            { "piece_month", PieceMonth }, { "piece_cell", PieceCell }, { "piece_form", PieceForm }, { "piece_save", PieceSave }, { "piece_solo", PieceSolo },
+            { "piece_month", PieceMonth }, { "piece_cell", PieceCell }, { "piece_form", PieceForm }, { "piece_save", PieceSave }, { "piece_flag", PieceFlag },
             { "attendance", AttendanceRoute }, { "set_attendance", SetAttendanceRoute }, { "set_lunch", SetLunchRoute }, { "attendance_xlsx", AttendanceXlsx },
             { "daily_form", DailyForm }, { "project_day", ProjectDayRoute }, { "save_day", SaveDayRoute }, { "project_days", ProjectDays }, { "pick_logo", PickLogo }, { "day_step", DayStep },
             { "imp_files", ImpFiles }, { "imp_folder", ImpFolder }, { "imp_list", ImpList }, { "imp_rows", ImpRows }, { "imp_select", ImpSelect },

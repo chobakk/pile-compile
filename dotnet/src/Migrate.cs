@@ -288,10 +288,12 @@ namespace PileCompile
 )");
                     db.Exec("CREATE INDEX ix_entry_item_form ON entry_item (form_id)");
                     break;
+                case "0012":  // 1.9.16: «روز مزد» on a personnel-production row (day wage that day: quantity kept, no piece money)
+                    db.Exec("ALTER TABLE piecework_entry ADD COLUMN day_wage BOOLEAN DEFAULT 0 NOT NULL"); break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

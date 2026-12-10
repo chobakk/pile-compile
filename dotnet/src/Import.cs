@@ -978,12 +978,15 @@ namespace PileCompile
                 foreach (var p in todo)
                 {
                     var w = new Writer(res, items, p);
+                    string[] am = p.Kind == "attendance" ? Money.MonthRange((int)Money.L(p.Params["year"]), (int)Money.L(p.Params["month"])) : null;
+                    var present = am == null ? null : Entry.PresentCounts(am[0], am[1]);
                     foreach (var r in p.Rows)
                     {
                         if (r.Action == "error" || r.Action == "unchanged") { totals[r.Action]++; continue; }
                         w.Write(r);
                         totals[r.Action]++;
                     }
+                    if (am != null) Entry.SyncHeadcounts(present, Entry.PresentCounts(am[0], am[1]));  // تولید پیمانکار «تعداد نفر» follows attendance (1.9.10)
                     totals["sheets"]++;
                     var c = p.Counts();
                     long bid;

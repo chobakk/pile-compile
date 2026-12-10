@@ -30,6 +30,22 @@ namespace PileCompile
             return Entry.ProductionMonth(ym[0], ym[1]);
         }
 
+        /// <summary>«تعداد نفر از حضور غیاب»: empty headcounts of the month ← people present (1.9.10).</summary>
+        static object ProductionFillHeadcount(Dictionary<string, object> a)
+        {
+            var ym = Ym(a, "month");
+            return Entry.FillHeadcounts(ym[0], ym[1]);
+        }
+
+        /// <summary>New report dialog: people of the contractor present on the date (Shamsi or ISO).</summary>
+        static object PresentCountRoute(Dictionary<string, object> a)
+        {
+            var cid = N(a, "contractor_id");
+            string date;
+            try { date = Iso(a, "date"); } catch (Exception) { return 0L; }
+            return cid == null || date == null ? 0L : Entry.PresentCount(date, cid.Value);
+        }
+
         /// <summary>ProductionPage.save_cell: one typed cell → the day's report (created on first entry).</summary>
         static object ReportCell(Dictionary<string, object> a)
         {

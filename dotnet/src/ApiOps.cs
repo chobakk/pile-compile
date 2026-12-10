@@ -216,7 +216,7 @@ namespace PileCompile
                         next == null ? null : DateTime.Parse((string)next["effective_from"], CultureInfo.InvariantCulture).AddDays(-1).ToString("yyyy-MM-dd"), "حقوق پایه (قیمت‌ها)", Entry.Now);
             }
             var nm = Db.Query("SELECT first_name || ' ' || last_name AS n FROM employee WHERE id=?", eid)[0]["n"];
-            AddAudit("update", "prices", "WageRate", eid, null, null, null, "حقوق پایه " + nm + ": روزانه " + Py.Comma(daily) + " ریال از " + start);
+            AddAudit("update", "prices", "WageRate", eid, null, null, null, "حقوق پایه " + nm + ": روزانه " + PileCompile.Py.Comma(daily) + " ریال از " + start);
             return WageRow(Db.Query(@"SELECT e.id, e.national_id, e.first_name || ' ' || e.last_name AS name, e.job_title AS job, w.daily_wage AS daily, w.effective_from AS since
                 FROM employee e LEFT JOIN wage_rate w ON w.id = (SELECT id FROM wage_rate q WHERE q.employee_id = e.id AND q.effective_from <= ?2
                     AND (q.effective_to IS NULL OR q.effective_to >= ?2) ORDER BY q.effective_from DESC, q.id DESC LIMIT 1) WHERE e.id = ?1", eid, DateTime.Today.ToString("yyyy-MM-dd"))[0]);

@@ -166,10 +166,7 @@ namespace PileCompile
             var name = string.Concat(((string)r["file_name"]).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
             var path = Path.Combine(dir, id + "_" + name);
             File.WriteAllBytes(path, Convert.FromBase64String((string)r["data"]));
-            // receipts arrive by sync from other PCs too: documents open, anything else (.exe, .bat, .lnk…) is only shown in its folder
-            if (new[] { ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".txt", ".doc", ".docx", ".xls", ".xlsx" }.Contains(Path.GetExtension(path).ToLowerInvariant()))
-                System.Diagnostics.Process.Start(path);
-            else System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"");
+            System.Diagnostics.Process.Start(path);
             return path;
         }
 

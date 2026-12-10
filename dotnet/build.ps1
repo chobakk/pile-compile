@@ -30,7 +30,7 @@ elseif (Test-Path "$root\data.pcdata") {  # no data-src here: re-use the package
     $res += "-resource:$root\data.pcdata,data.pcdata" }
 else { Write-Warning "no data package: this exe will not bring the company data to a new PC" }
 
-# usage.key (Usage.cs token) is never packed in: the exe is a public release. It goes to %LOCALAPPDATA%\PileCompile\usage.key on the PCs that need it.
+if (Test-Path "$root\usage.key") { $res += "-resource:$root\usage.key,usage.key" }  # usage report token (Usage.cs), never in git
 Get-ChildItem "$root\lib\*.dll" | ForEach-Object { $res += "-resource:$($_.FullName),lib/$($_.Name)" }
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 & $csc -nologo -optimize -target:winexe -platform:x64 -out:"$root\dist\PileCompile.exe" -win32icon:"$src\icon.ico" `

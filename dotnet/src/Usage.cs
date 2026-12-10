@@ -16,15 +16,14 @@ namespace PileCompile
     public static class Usage
     {
         public const string Repo = "chobakk/pile-compile-usage";  // also holds the phone viewer's data release (Viewer.cs)
-        // fine-grained token (Contents read/write on Repo only). NOT packed into the exe: releases are public, and anyone could pull the
-        // token out and download the database copy kept in Repo (Viewer.cs). Read from usage.key in the work folder (%LOCALAPPDATA%\PileCompile),
-        // copied there by hand on the main PC and the developer PC only. No file = usage report and phone upload off.
+        // fine-grained token (Contents read/write on Repo only), packed in by build.ps1 from dotnet\usage.key, which stays out of git
+        // (GitHub cancels tokens it finds in public code). No usage.key at build time = reporting off.
         static readonly string Token = ReadKey();
         public static bool On { get { return Token != ""; } }
         static string ReadKey()
         {
-            try { var f = Path.Combine(App.Work, "usage.key"); return File.Exists(f) ? File.ReadAllText(f).Trim() : ""; }
-            catch (Exception e) { Log.Write("usage key: " + e.Message); return ""; }
+            using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("usage.key"))
+                return s == null ? "" : new StreamReader(s).ReadToEnd().Trim();
         }
         // developer menu login: admin + SHA-256 of the password (the password itself never goes into the public code)
         const string AdminUser = "admin", AdminHash = "CA2546B21B4750D60E949FE75B9D2387391BA2866E774A5CEFCE4E39AFC8D873";

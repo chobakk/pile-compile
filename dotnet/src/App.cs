@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.8";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.9";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -52,6 +52,13 @@ namespace PileCompile
             Directory.CreateDirectory(Log.Dir);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // the real app runs once per Windows user: a second launch says so, brings the open copy forward and exits (1.9.9)
+            if (args.Length == 0 && !OnlyInstance())
+            {
+                Fail("برنامه Pile Compile همین الان باز است.\nاز همان پنجره باز استفاده کنید؛ لازم نیست دوباره آن را باز کنید.");
+                BringOtherForward();
+                return 0;
+            }
             if (args.Length == 0) Splash.Show();  // the real app (tests always pass switches): show at once that it is opening
             try
             {
@@ -121,7 +128,38 @@ namespace PileCompile
             catch (Exception e) { Log.Write(e.ToString()); return Fail(e.Message); }
         }
 
-        static System.Threading.Mutex startup;
+        static System.Threading.Mutex startup, instance;
+
+        /// <summary>True when no other copy of the real app runs for this Windows user. Held until the process exits; the OS
+        /// frees it then (also after a crash), so the updater's restart, which waits for this process to end, is never refused.</summary>
+        static bool OnlyInstance()
+        {
+            instance = new System.Threading.Mutex(false, @"Local\PileCompile-instance");
+            try { if (instance.WaitOne(0)) return true; }
+            catch (System.Threading.AbandonedMutexException) { return true; }  // the last copy crashed: the lock is ours
+            Log.Write("second launch refused: the app is already open");
+            return false;
+        }
+
+        [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+
+        static void BringOtherForward()
+        {
+            try
+            {
+                var me = System.Diagnostics.Process.GetCurrentProcess();
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))
+                {
+                    if (p.Id == me.Id || p.MainWindowHandle == IntPtr.Zero) continue;
+                    if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9);  // SW_RESTORE
+                    SetForegroundWindow(p.MainWindowHandle);
+                    return;
+                }
+            }
+            catch (Exception e) { Log.Write("bring forward: " + e.Message); }
+        }
 
         /// <summary>Waits (up to 2 minutes) while another copy of the app is starting on the same DB. The OS frees the lock if
         /// that copy exits or crashes; a copy that only opens its window afterwards finds the DB already upgraded and backed up.</summary>

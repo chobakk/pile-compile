@@ -26,20 +26,31 @@ namespace PileCompile
         public static string Dir;
         public static void Write(string s)
         {
-            try { File.AppendAllText(Path.Combine(Dir, "app.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + Environment.NewLine, Encoding.UTF8); } catch { }
+            try { File.AppendAllText(Path.Combine(Dir, "app.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff ") + s + Environment.NewLine, Encoding.UTF8); } catch { }
         }
     }
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.10";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.11";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
         [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string path);
 
+        /// <summary>Kept tiny on purpose: the loading window must be the first thing on screen. The CLR compiles a whole
+        /// method (and loads every type it names) before running its first line, so all real work is in Start.</summary>
         [STAThread]
         static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Length == 0) Splash.Show();  // the real app (tests always pass switches): show at once that it is opening
+            return Start(args);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int Start(string[] args)
         {
             // Persian Windows (fa-IR) formats DateTime with the Persian calendar and "/" as the decimal point: every
             // ToString("yyyy-MM-dd") gave 1405-… (stored as if Gregorian, shown as year 784) in 1.0.0–1.0.1. Pin one culture.
@@ -50,8 +61,9 @@ namespace PileCompile
             Work =Environment.GetEnvironmentVariable("PILECOMPILE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PileCompile");  // HOME: tests
             Log.Dir = Path.Combine(Work, "logs");
             Directory.CreateDirectory(Log.Dir);
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
+            var up = System.Diagnostics.Process.GetCurrentProcess().StartTime;
+            Log.Write("start " + Version + ": process up " + (DateTime.Now - up).TotalMilliseconds.ToString("0") + " ms" +
+                      (Splash.ShownAt.HasValue ? ", loading window shown at " + (Splash.ShownAt.Value - up).TotalMilliseconds.ToString("0") + " ms" : ""));
             // the real app runs once per Windows user: a second launch says so, brings the open copy forward and exits (1.9.9)
             if (args.Length == 0 && !OnlyInstance())
             {
@@ -59,7 +71,6 @@ namespace PileCompile
                 BringOtherForward();
                 return 0;
             }
-            if (args.Length == 0) Splash.Show();  // the real app (tests always pass switches): show at once that it is opening
             try
             {
                 // --db <path> is for tests on a copy; the real app always uses the DB beside the exe

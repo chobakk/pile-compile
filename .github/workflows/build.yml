@@ -44,11 +44,11 @@ jobs:
             $p = Start-Process (Join-Path $d 'PileCompile.exe') -PassThru
             while ($sw.ElapsedMilliseconds -lt 20000) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 20 }
             $ms = $sw.ElapsedMilliseconds; $title = $p.MainWindowTitle
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
+            Start-Sleep -Milliseconds 1500; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
             Write-Host "run $run : first window after $ms ms ($title)"
             if ($ms -gt 5000) { throw "no window within 5 s of starting the exe" }
           }
-          Get-Content (Join-Path $env:PILECOMPILE_HOME 'logs\app.log')
+          Get-Content (Join-Path $env:PILECOMPILE_HOME 'logs\app.log') -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

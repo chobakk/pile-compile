@@ -54,6 +54,9 @@ namespace PileCompile
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             var outp = Path.Combine(destDir, "PileCompile-" + Pc + "-" + stamp + "-" + kind + Ext);
             for (int n = 2; File.Exists(outp); n++) outp = Path.Combine(destDir, "PileCompile-" + Pc + "-" + stamp + "-" + kind + "-" + n + Ext);
+            // the zip is written under a name no other run can pick (two copies of the app started in the same second both
+            // made "<stamp>-pre_migration.partial" and the second failed with "already exists", 1.9.6), then moved into place
+            var partial = Path.Combine(destDir, Path.GetFileNameWithoutExtension(outp) + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".partial");
             var tmp = TmpDir();
             try
             {
@@ -63,15 +66,24 @@ namespace PileCompile
                 man["app"] = "PILE COMPILE"; man["app_version"] = App.Version; man["kind"] = kind;
                 man["created_at"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss"); man["computer"] = Environment.MachineName;
                 man["sha256"] = Sha(copy);
-                var partial = Path.ChangeExtension(outp, ".partial");
                 using (var z = ZipFile.Open(partial, ZipArchiveMode.Create))
                 {
                     z.CreateEntryFromFile(copy, Member, CompressionLevel.Optimal);
                     using (var w = new StreamWriter(z.CreateEntry("manifest.json").Open(), new UTF8Encoding(false))) w.Write(Api.Json.Serialize(man));
                 }
-                File.Move(partial, outp);
+                // File.Move never overwrites: if another run took this name meanwhile, take the next free "-n" name
+                for (int n = 2; ; n++)
+                {
+                    try { File.Move(partial, outp); break; }
+                    catch (IOException) { if (!File.Exists(outp) || n > 99) throw; }
+                    outp = Path.Combine(destDir, "PileCompile-" + Pc + "-" + stamp + "-" + kind + "-" + n + Ext);
+                }
             }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
+                try { if (File.Exists(partial)) File.Delete(partial); } catch { }  // only this run's own unfinished file
+            }
             Read(outp);  // prove it can be restored before reporting success
             Record(kind, outp, null);
             Log.Write("Backup written: " + outp);
@@ -144,8 +156,18 @@ namespace PileCompile
         public static string AutoIfDue()
         {
             var today = DateTime.Now.ToString("yyyyMMdd");
+            DropStalePartials();
             if (Directory.Exists(Dir) && Directory.EnumerateFiles(Dir, "*" + Ext).Any(p => Path.GetFileName(p).Contains(today) && p.EndsWith("-auto" + Ext))) return null;
             return Create("auto");
+        }
+
+        /// <summary>Unfinished .partial files left by a run that was cut off (power, crash). Never a .pcbackup: those are kept.</summary>
+        static void DropStalePartials()
+        {
+            if (!Directory.Exists(Dir)) return;
+            foreach (var p in Directory.EnumerateFiles(Dir, "*.partial"))
+                try { if (p.EndsWith(".partial", StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTime(p) < DateTime.Now.AddDays(-1)) { File.Delete(p); Log.Write("stale partial backup removed: " + p); } }
+                catch (Exception e) { Log.Write("stale partial not removed: " + p + ": " + e.Message); }
         }
 
         public static List<string> List()

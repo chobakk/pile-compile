@@ -400,6 +400,20 @@ async function reportDialog(id, cid, dateJ, kind, done) {
   sel.onchange = () => { const k = f.contractors.find(x => x.id == sel.value).kind; dlg.remove(); reportDialog(null, +sel.value, en(dlg.querySelector('[name=date]').value), k, done); };
   const h = dlg.querySelector('[name=headcount]'), tr = dlg.querySelector('[name=transport]');
   if (tr) h.addEventListener('input', () => tr.value = fa(Math.ceil((Number(en(h.value)) || 0) / 5)));
+  if (!id) {  // new report: تعداد نفر = people of this contractor present that day in حضور غیاب, until typed by hand (1.9.10)
+    let typed = false;
+    h.addEventListener('input', () => typed = true);
+    const dt = dlg.querySelector('[name=date]');
+    const fromAtt = async () => {
+      if (typed) return;
+      const n = await api('present_count', { date: en(dt.value), contractor_id: c.id });
+      if (typed || !n) return;
+      h.value = fa(n);
+      if (tr) tr.value = fa(Math.ceil(n / 5));
+    };
+    dt.addEventListener('change', fromAtt);
+    fromAtt();
+  }
 }
 
 async function pieceDialog(empId, dateJ, done) {
@@ -1880,7 +1894,8 @@ ${names}
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} گزارش جدید</button>`);
-      bar.append(mp, $(`<span class="grow"></span>`), edit, add);
+      const fill = $(`<button title="روزهایی که تعداد نفر ندارند از حاضرین همان پیمانکار در حضور غیاب پر می‌شوند؛ عددهای دستی دست نمی‌خورند">${icon('calendar-check')} تعداد نفر از حضور غیاب</button>`);
+      bar.append(mp, $(`<span class="grow"></span>`), fill, edit, add);
       const c = card(); pg.append(bar, c);
       let d, tb = {}, tabsEl;
       const kindNow = () => tabsEl.index() === 0 ? 'basket' : 'concrete';
@@ -1900,6 +1915,11 @@ ${names}
         for (const k of ['basket', 'concrete']) tb[k].set(d[k].rows.map(r => ({ ...r, iso: r.date, date: r.dateJ })));
       };
       add.onclick = () => reportDialog(null, d[kindNow()].contractor_id, BOOT.todayJ, kindNow(), load);
+      fill.onclick = async () => {
+        const n = await api('production_fill_headcount', { month: mp.value() });
+        toast(n ? `تعداد نفر ${fa(n)} روز از حضور غیاب پر شد ✓` : 'روز خالی‌ای با حضور ثبت‌شده نبود');
+        load();
+      };
       edit.onclick = () => { const r = tb[kindNow()].current(); if (!r) return toast('یک روز را انتخاب کنید'); reportDialog(r.id, r.contractor_id, r.date, kindNow(), load); };
       load();
     } },

@@ -188,6 +188,9 @@ namespace PileCompile
             var a = Db.Query("SELECT id, status FROM attendance WHERE employee_id=? AND work_date=?", employeeId, date).FirstOrDefault();
             var old = a == null ? null : (string)a["status"];
             if (old == status) return;
+            var cidv = Db.Scalar("SELECT contractor_id FROM employee WHERE id=?", employeeId);
+            long? cid = cidv == null ? (long?)null : L(cidv);
+            long? before = cid.HasValue ? PresentCount(date, cid.Value) : (long?)null;
             long id;
             if (a != null && status == null) { id = L(a["id"]); Db.Exec("DELETE FROM attendance WHERE id=?", id); }
             else if (a != null) { id = L(a["id"]); Db.Exec("UPDATE attendance SET status=?, updated_at=? WHERE id=?", status, Now, id); }
@@ -197,6 +200,80 @@ namespace PileCompile
                 id = L(Db.Scalar("SELECT last_insert_rowid()"));
             }
             AuditDiff("update", "attendance", "Attendance", id, new Row { { "status", old } }, new Row { { "status", status } }, "حضور " + date);
+            if (cid.HasValue) SyncHeadcount(date, cid.Value, before);
+        }
+
+        // ---------------------------------------------------------------- headcount from attendance (1.9.10)
+        // تولید پیمانکار «تعداد نفر» = the contractor's people marked present that day (employee.contractor_id = report contractor).
+        // A number typed by hand wins: the report follows attendance only while its headcount is empty or still equals the old count.
+
+        public static long PresentCount(string date, long contractorId)
+        {
+            return L(Db.Scalar("SELECT COUNT(a.id) FROM attendance a JOIN employee e ON e.id = a.employee_id WHERE a.work_date=? AND a.status='present' AND e.contractor_id=?", date, contractorId));
+        }
+
+        /// <summary>Present count per "date|contractor_id" for the production contractors in a date range.</summary>
+        public static Dictionary<string, long> PresentCounts(string start, string end)
+        {
+            return Db.Query("SELECT a.work_date AS d, e.contractor_id AS c, COUNT(a.id) AS n FROM attendance a JOIN employee e ON e.id = a.employee_id " +
+                            "WHERE a.work_date BETWEEN ? AND ? AND a.status='present' AND e.contractor_id IS NOT NULL GROUP BY a.work_date, e.contractor_id", start, end)
+                .ToDictionary(r => (string)r["d"] + "|" + L(r["c"]), r => L(r["n"]));
+        }
+
+        /// <summary>After attendance changed: bring each touched day's headcount to the new count (before = counts taken before the change).</summary>
+        public static int SyncHeadcounts(Dictionary<string, long> before, Dictionary<string, long> after)
+        {
+            int n = 0;
+            foreach (var k in before.Keys.Union(after.Keys).ToList())
+            {
+                long b, a;
+                before.TryGetValue(k, out b); after.TryGetValue(k, out a);
+                if (a == b) continue;
+                var p = k.Split('|');
+                if (SyncHeadcount(p[0], long.Parse(p[1]), b)) n++;
+            }
+            return n;
+        }
+
+        /// <summary>Set the day's «تعداد نفر» from attendance. before = the count the report may still hold from an earlier sync
+        /// (null: fill only an empty headcount). Creates the day's report when there is none. Returns true when something was written.</summary>
+        public static bool SyncHeadcount(string date, long contractorId, long? before)
+        {
+            var kind = Api.KindOf(Db.Scalar("SELECT workshop_label FROM contractor WHERE id=?", contractorId));
+            if (kind == null) return false;  // only the سبد باف / بتن ریز contractors have a production sheet
+            long now = PresentCount(date, contractorId);
+            var r = Db.Query("SELECT id, headcount, transport_count FROM daily_report WHERE report_date=? AND contractor_id=?", date, contractorId).FirstOrDefault();
+            long cur = r == null ? 0 : L(r["headcount"]);
+            if (cur == now) return false;
+            if (cur != 0 && (before == null || cur != before.Value)) return false;  // typed by hand: keep it
+            if (r == null && now == 0) return false;
+            Row rep; Dictionary<long, object> lines; long? id = null;
+            if (r != null)
+            {
+                id = L(r["id"]);
+                rep = GetReport(id.Value);
+                lines = ((Dictionary<long, double>)rep["lines"]).ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+            }
+            else { rep = new Row { { "transport", null }, { "notes", null }, { "problems", null } }; lines = new Dictionary<long, object>(); }
+            object transport = rep["transport"];
+            if (kind == "basket" && (L(transport) == 0 || L(transport) == ServicesFor(cur)))  // services follow the headcount unless typed by hand
+                transport = ServicesFor(now) == 0 ? null : (object)ServicesFor(now);
+            SaveReport(date, contractorId, now == 0 ? null : (object)now, transport, (string)rep["notes"], (string)rep["problems"], lines, id);
+            return true;
+        }
+
+        /// <summary>«تعداد نفر از حضور غیاب» on the production page: fill every empty headcount of the month from attendance.</summary>
+        public static int FillHeadcounts(int y, int m)
+        {
+            var mr = Money.MonthRange(y, m);
+            var cids = Db.Query("SELECT id, workshop_label FROM contractor ORDER BY id").Where(c => Api.KindOf(c["workshop_label"]) != null).Select(c => L(c["id"])).ToList();
+            int n = 0;
+            foreach (var kv in PresentCounts(mr[0], mr[1]))
+            {
+                var p = kv.Key.Split('|');
+                if (cids.Contains(long.Parse(p[1])) && SyncHeadcount(p[0], long.Parse(p[1]), null)) n++;
+            }
+            return n;
         }
 
         public static void SetLunch(long employeeId, string date, bool on)

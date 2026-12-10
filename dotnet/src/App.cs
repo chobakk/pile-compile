@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.7";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.8";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -52,6 +52,7 @@ namespace PileCompile
             Directory.CreateDirectory(Log.Dir);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Length == 0) Splash.Show();  // the real app (tests always pass switches): show at once that it is opening
             try
             {
                 // --db <path> is for tests on a copy; the real app always uses the DB beside the exe
@@ -147,6 +148,7 @@ namespace PileCompile
         /// a newer release is downloaded with progress, then installed and restarted. Offline or any error: open the app as it is.</summary>
         static bool StartupUpdate()
         {
+            Splash.Close();  // this window says what is happening from here
             var repo = Update.Repo;  // read on this thread: the DB connection is not shared with workers
             var f = new Form { Text = "Pile Compile", ClientSize = new Size(420, 90), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
                                RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, ControlBox = false, Font = new Font("Segoe UI", 10) };
@@ -200,6 +202,7 @@ namespace PileCompile
         /// <summary>A short "installing" window while the swap batch file waits for this process to exit (it starts the new exe itself).</summary>
         static void Installing()
         {
+            Splash.Close();
             var f = new Form { Text = "Pile Compile", ClientSize = new Size(420, 90), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
                                RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, ControlBox = false, Font = new Font("Segoe UI", 10) };
             f.Controls.Add(new Label { Text = "در حال نصب نسخه جدید… برنامه چند ثانیه دیگر دوباره باز می‌شود", Bounds = new Rectangle(16, 14, 388, 26), TextAlign = ContentAlignment.MiddleCenter });
@@ -212,6 +215,7 @@ namespace PileCompile
 
         static int Fail(string msg)
         {
+            Splash.Close();
             MessageBox.Show(msg, "Pile Compile", MessageBoxButtons.OK, MessageBoxIcon.Error, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             return 1;
         }
@@ -286,6 +290,7 @@ namespace PileCompile
             WindowState = FormWindowState.Maximized;
             BackColor = Color.FromArgb(0xF4, 0xF3, 0xF1);  // same as --bg: light only
             Controls.Add(web);
+            Shown += (o, e) => { Splash.Close(); Activate(); };
             Load += async (o, e) =>
             {
                 try

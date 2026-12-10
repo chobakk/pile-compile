@@ -26,7 +26,7 @@ namespace PileCompile
         public static string Dir;
         public static void Write(string s)
         {
-            try { File.AppendAllText(Path.Combine(Dir, "app.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + Environment.NewLine, Encoding.UTF8); } catch { }
+            try { File.AppendAllText(Path.Combine(Dir, "app.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff ") + s + Environment.NewLine, Encoding.UTF8); } catch { }
         }
     }
 
@@ -52,6 +52,7 @@ namespace PileCompile
             Directory.CreateDirectory(Log.Dir);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Log.Write("start " + Version + " (process up " + (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds.ToString("0") + " ms)");
             // the real app runs once per Windows user: a second launch says so, brings the open copy forward and exits (1.9.9)
             if (args.Length == 0 && !OnlyInstance())
             {

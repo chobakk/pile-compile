@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.6";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.7";  // env: test-only, to exercise the updater
         public const string Schema = "0011";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -59,6 +59,8 @@ namespace PileCompile
                 string db = i >= 0 && i + 1 < args.Length ? Path.GetFullPath(args[i + 1])
                           : Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "pile-compile.db");
                 if (!File.Exists(db)) return Fail("فایل اطلاعات پیدا نشد:\n" + db + "\n\nبرنامه را کنار pile-compile.db اجرا کنید.");
+                // one startup at a time per DB: two copies opened together both upgraded and backed up the same file (1.9.6)
+                if (!StartupLock(db)) return Fail("برنامه Pile Compile در حال باز شدن است؛ چند لحظه صبر کنید و دوباره امتحان کنید.");
                 Api.Db = new Db(db);
                 var rev = Convert.ToInt64(Api.Db.Scalar("SELECT count(*) FROM sqlite_master WHERE name='alembic_version'")) == 0 ? null
                         : Api.Db.Scalar("SELECT version_num FROM alembic_version") as string;
@@ -105,6 +107,7 @@ namespace PileCompile
                     try { if (StartupUpdate()) return 0; } catch (Exception e) { Log.Write("startup update failed: " + e); }
                     try { DataPack.ApplyIfNew(null); } catch (Exception e) { Log.Write("data pack failed: " + e); Fail("ورود اطلاعات همراه این نسخه انجام نشد:\n" + e.Message); }
                 }
+                StartupUnlock();  // upgrade, backups, update and data pack are done: a second copy may start now
                 if (Array.IndexOf(args, "--data-pack") >= 0) { DataPack.ApplyIfNew(null); return 0; }  // test-only, on a --db copy
                 // sync only from the real app or a test home (a --db test copy must never reach the shared repository)
                 if ((k < 0 && i < 0) || Environment.GetEnvironmentVariable("PILECOMPILE_HOME") != null)
@@ -115,6 +118,29 @@ namespace PileCompile
                 return 0;
             }
             catch (Exception e) { Log.Write(e.ToString()); return Fail(e.Message); }
+        }
+
+        static System.Threading.Mutex startup;
+
+        /// <summary>Waits (up to 2 minutes) while another copy of the app is starting on the same DB. The OS frees the lock if
+        /// that copy exits or crashes; a copy that only opens its window afterwards finds the DB already upgraded and backed up.</summary>
+        static bool StartupLock(string db)
+        {
+            string key;
+            using (var h = System.Security.Cryptography.SHA256.Create())
+                key = string.Concat(h.ComputeHash(Encoding.UTF8.GetBytes(db.ToLowerInvariant())).Take(8).Select(b => b.ToString("x2")));
+            startup = new System.Threading.Mutex(false, @"Local\PileCompile-startup-" + key);
+            try { if (startup.WaitOne(TimeSpan.FromMinutes(2))) return true; }
+            catch (System.Threading.AbandonedMutexException) { return true; }  // the other copy died while starting: the lock is ours
+            Log.Write("another copy is still starting on " + db);
+            return false;
+        }
+
+        static void StartupUnlock()
+        {
+            if (startup == null) return;
+            try { startup.ReleaseMutex(); } catch (Exception e) { Log.Write("startup unlock: " + e.Message); }
+            startup.Dispose(); startup = null;
         }
 
         /// <summary>Before the window opens (like the Python splash): a small window asks GitHub (15 s, this office link is slow);

@@ -8,6 +8,9 @@ FAKE = """<script>
 window.A = {
   have: () => 'pile-20261210-040554.db.gz',
   version: () => 'test',
+  checker: () => '1.0',
+  checkApp: () => setTimeout(() => onApp(location.hash === '#new' ? 'ready' : 'same', location.hash === '#new' ? '0.3.0' : 'test'), 300),
+  installApp: () => console.log('installApp'),
   sync: () => setTimeout(() => onSync('same', A.have()), 300),
   q: (sql, args) => { const x = new XMLHttpRequest(); x.open('POST', '/q', false); x.send(JSON.stringify({ sql, args: JSON.parse(args) })); return x.responseText; },
 };

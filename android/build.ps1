@@ -1,7 +1,9 @@
 # Builds out\PileViewer.apk with the plain Android build tools (no Gradle): javac -> d8 -> aapt2 link -> zipalign -> apksigner.
 # Same toolchain as D:\CLAUDE\UniversalMobile (D:\CLAUDE\_sdk). The GitHub token comes from ..\dotnet\usage.key (asset "k", never in git);
 # the signing key is made once in keys\ (never in git). Keep the same key: a phone only installs an update signed with it.
-param([string]$Version = '0.1.0', [int]$Code = 1)
+# -Publish: also puts the APK on release «viewer-app» of the private usage repo, where About > «بررسی به‌روزرسانی» finds it.
+# Raise -Code (and -Version) for every published build: phones compare the code. Never put the APK in the public repo.
+param([string]$Version = '0.2.0', [int]$Code = 2, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot; $sdk = 'D:\CLAUDE\_sdk'
 $env:JAVA_HOME = (Get-ChildItem "$sdk\jdk" -Directory | Select-Object -First 1).FullName
@@ -41,3 +43,15 @@ Run "$bt\apksigner.bat" sign --ks $ks --ks-pass "pass:$pw" --ks-key-alias pile -
 Run "$bt\apksigner.bat" verify "$out\PileViewer.apk"
 Remove-Item -Recurse -Force $obj
 "built $out\PileViewer.apk $Version ($([math]::Round((Get-Item "$out\PileViewer.apk").Length / 1KB)) KB)"
+
+if ($Publish) {
+    $h = @{ Authorization = "token $((Get-Content $key -Raw).Trim())"; 'User-Agent' = 'pile-viewer-build'; Accept = 'application/vnd.github+json' }
+    $api = 'https://api.github.com/repos/chobakk/pile-compile-usage'
+    try { $rel = Invoke-RestMethod "$api/releases/tags/viewer-app" -Headers $h }
+    catch { $rel = Invoke-RestMethod "$api/releases" -Method Post -Headers $h -ContentType 'application/json' -Body (@{ tag_name = 'viewer-app'; name = 'Phone viewer app'; body = 'PileViewer APK for About > check for update' } | ConvertTo-Json) }
+    $name = "PileViewer-$Code-$Version.apk"
+    $up = $rel.upload_url -replace '\{.*$', ''
+    Invoke-RestMethod "$($up)?name=$name" -Method Post -Headers $h -ContentType 'application/vnd.android.package-archive' -InFile "$out\PileViewer.apk" | Out-Null
+    foreach ($a in $rel.assets) { if ($a.name -ne $name) { Invoke-RestMethod "$api/releases/assets/$($a.id)" -Method Delete -Headers $h | Out-Null } }  # keep only the newest
+    "published $name"
+}

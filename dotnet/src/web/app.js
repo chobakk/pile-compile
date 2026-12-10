@@ -866,8 +866,7 @@ async function exitPdf(id) {
   await printPdf(`خروج موقت ${f.date} ${f.items.map(i => i.description).filter(Boolean).slice(0, 2).join(' و ')}`.replace(/\//g, '-'), false, html);
 }
 
-// PriceDialog: a price for a period, past or future
-async // قیمت‌ها › حقوق پایه: daily and hourly base pay of each active محمودیان person; typing either one saves a new wage from the chosen date
+// قیمت‌ها › حقوق پایه: daily and hourly base pay of each active محمودیان person; typing either one saves a new wage from the chosen date
 function basePay(t) {
   const w = $(`<div class="col"></div>`);
   const first = BOOT.todayJ.replace(/\/\d+$/, '/01');
@@ -889,7 +888,8 @@ function basePay(t) {
   return w;
 }
 
-function priceDialog(id, rows, onDone) {
+// PriceDialog: a price for a period, past or future
+async function priceDialog(id, rows, onDone) {
   const now = r => r && r.price != null ? `${num(r.price)} ریال ${r.basis}` : 'ثبت نشده';
   const cur = rows.find(r => r.id === id) || rows[0];
   const d = dialog('تغییر قیمت', [{ key: 'id', label: 'کار', type: 'select', options: rows.map(r => [`${r.group} – ${r.item}`, r.id]), value: cur.id },

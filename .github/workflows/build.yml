@@ -1,0 +1,55 @@
+# Builds dotnet\dist\PileCompile.exe on GitHub (no office PC needed) on every push to dotnet/, kept 7 days as a download (Actions > run > Artifacts).
+# Release: Actions > build > Run workflow, release = yes, notes = what is new (in Persian, for the customer). The tag is v<App.Version>
+# from dotnet\src\App.cs; every installed copy offers the update at its next check (Update.cs reads releases/latest).
+# The exe never carries the data package (user, 2026-12-09: updates bring only the app).
+# Secrets: TEMPLATES_PASS (unlocks dotnet\templates.enc), USAGE_KEY (usage report token; absent = reporting off).
+name: build
+on:
+  push:
+    paths: ['dotnet/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish as a release
+        type: boolean
+        default: false
+      notes:
+        description: Release notes for users
+        default: ''
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: powershell
+        env:
+          TEMPLATES_PASS: ${{ secrets.TEMPLATES_PASS }}
+          USAGE_KEY: ${{ secrets.USAGE_KEY }}
+        run: |
+          .\dotnet\templates.ps1 -Unpack
+          if ($env:USAGE_KEY) { [IO.File]::WriteAllText("$PWD\dotnet\usage.key", $env:USAGE_KEY) }
+          if (Test-Path dotnet\data.pcdata, dotnet\data-src) { throw 'no data package in a release build' }
+          .\dotnet\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PileCompile
+          path: dotnet/dist/PileCompile.exe
+          retention-days: 7
+      - name: Release
+        if: github.event_name == 'workflow_dispatch' && inputs.release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'release from main only' }
+          if (-not $env:NOTES) { throw 'give release notes' }
+          $v = [regex]::Match((Get-Content dotnet\src\App.cs -Raw), 'Version = [^"]*"([\d.]+)"').Groups[1].Value
+          $ErrorActionPreference = 'Continue'      # gh writes "not found" to stderr
+          gh release view "v$v" 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { throw "v$v is already released: raise Version in App.cs" }
+          [IO.File]::WriteAllText("$PWD\notes.md", $env:NOTES, (New-Object Text.UTF8Encoding $false))
+          gh release create "v$v" dotnet\dist\PileCompile.exe --title "v$v" --notes-file notes.md
+          if ($LASTEXITCODE) { throw 'release failed' }

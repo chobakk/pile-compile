@@ -36,3 +36,6 @@ dotnet/usage.key
 android/keys/
 android/obj/
 android/out/
+
+# password for dotnet/templates.enc (GitHub secret TEMPLATES_PASS)
+dotnet/templates.pass

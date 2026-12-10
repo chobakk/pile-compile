@@ -1,6 +1,12 @@
 # Working rules for this repo
 
-This repo is public. Company data, names, logins and machine paths stay out of it (see `.gitignore`).
+This repo is public. Company data, logins and machine paths stay out of it (see `.gitignore`).
+
+## Who I am
+Mostafa Davoodi, Planning & Project Control, ODCC (Oil Design and Construction Co.), ARUP Phase 2-2 project.
+I build in-house tools for progress reporting: SQL Server database (PPC_Progress), Power BI dashboards,
+weekly/monthly PowerPoint reports, and Windows apps (C# / web UI) bundled as "ARUP Universal".
+See `docs/claude/memory-digest.md` for the projects I work on.
 
 ## Always
 - Reply in English unless asked for Persian in the current chat. Messages mix Persian, English and
@@ -12,11 +18,13 @@ This repo is public. Company data, names, logins and machine paths stay out of i
 - Short, plain answers. Give a recommendation, not a survey of options.
 
 ## App rules
-- About window: developer name and company line, email, phone, app version, update-checker version, short
+- About window: developer Mostafa Davoodi, "ODCC - Oil Design and Construction Co. | Planning &
+  Project Control" under the name, email, phone, app version, update-checker version, short
   description, and a second tab with the last 10 changes. Never write "Powered by Claude" anywhere.
-- Sign-in screen: white 340px card on a light background, company logo, title, subtitle, Username, Password,
+- Sign-in screen: white 340px card on a light background, ODCC logo, title, subtitle, Username, Password,
   "Remember me on this PC", database status + version line, full-width Sign in button, "Connection..." button.
 - Release notes are written for end users, not developers.
+- Only "ARUP Universal" is released now; the separate apps hand over to it.
 - Pile Compile updates ship only the app, never the data package.
 
 ## Safety

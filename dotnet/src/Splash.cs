@@ -12,8 +12,12 @@ namespace PileCompile
     {
         static readonly object gate = new object();
         static Form form;
+        static readonly ManualResetEvent shown = new ManualResetEvent(false);
         static bool closed;
+        public static DateTime? ShownAt;
 
+        /// <summary>Starts the window on its own thread and waits (max 2 s) until it is on screen, so the startup work that
+        /// follows on this thread cannot hold it back.</summary>
         public static void Show()
         {
             var t = new Thread(() =>
@@ -26,11 +30,12 @@ namespace PileCompile
                 f.Controls.Add(new Label { Text = "برنامه در حال باز شدن است… لطفاً صبر کنید و دوباره کلیک نکنید", Bounds = new Rectangle(16, 46, 388, 26), TextAlign = ContentAlignment.MiddleCenter });
                 f.Controls.Add(new ProgressBar { Bounds = new Rectangle(16, 82, 388, 20), Style = ProgressBarStyle.Marquee });
                 f.HandleCreated += (o, e) => { lock (gate) { if (closed) f.BeginInvoke((Action)f.Close); else form = f; } };
-                f.Shown += (o, e) => Log.Write("loading window shown");
+                f.Shown += (o, e) => { f.Refresh(); ShownAt = DateTime.Now; shown.Set(); };
                 Application.Run(f);
             }) { IsBackground = true };  // never keeps the process alive
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
+            shown.WaitOne(2000);
         }
 
         /// <summary>Safe from any thread, any number of times, also before the window exists.</summary>

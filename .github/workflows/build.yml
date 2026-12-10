@@ -46,6 +46,7 @@ jobs:
             $ms = $sw.ElapsedMilliseconds; $title = $p.MainWindowTitle
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500
             Write-Host "run $run : first window after $ms ms ($title)"
+            if ($ms -gt 5000) { throw "no window within 5 s of starting the exe" }
           }
           Get-Content (Join-Path $env:PILECOMPILE_HOME 'logs\app.log')
       - uses: actions/upload-artifact@v4

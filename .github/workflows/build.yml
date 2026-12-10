@@ -47,7 +47,8 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'release from main only' }
           if (-not $env:NOTES) { throw 'give release notes' }
-          $v = [regex]::Match((Get-Content dotnet\src\App.cs -Raw), 'Version = [^"]*"([\d.]+)"').Groups[1].Value
+          $v = [regex]::Match((Get-Content dotnet\src\App.cs -Raw), 'Version = .*"([\d.]+)";').Groups[1].Value
+          if (-not $v) { throw 'Version not found in App.cs' }
           $ErrorActionPreference = 'Continue'      # gh writes "not found" to stderr
           gh release view "v$v" 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { throw "v$v is already released: raise Version in App.cs" }
           [IO.File]::WriteAllText("$PWD\notes.md", $env:NOTES, (New-Object Text.UTF8Encoding $false))

@@ -135,17 +135,20 @@ document.querySelectorAll('#nav a').forEach(a => a.onclick = () => { if (a.datas
 window.goBack = () => { const m = document.querySelector('.modal'); if (m) { m.remove(); return true; } if (!back.length) return false; page = back.pop(); draw(); return true; };
 
 const btn = $('#sync');
-function sync() { btn.disabled = true; btn.textContent = 'در حال دریافت…'; A.sync(); }
+let atLast = true;  // the page shows the newest day: after a refresh it moves to the new newest day, else it stays put
+function sync() { if (btn.disabled) return; atLast = !day || day === lastDay(); btn.disabled = true; btn.textContent = 'در حال دریافت…'; A.sync(); }
+window.sync = sync;  // Main.onResume: every return to the app asks for the newest copy
+setInterval(sync, 120000);  // and every 2 minutes while it is open (timers pause in the background)
 window.onSync = (st, text) => {
   btn.disabled = false; btn.textContent = 'بروزرسانی';
-  if (st === 'ok') { day = null; draw(); }
+  if (st === 'ok') { if (atLast) day = null; if (!document.querySelector('.modal') && document.activeElement !== $('#find')) draw(); else $('#stamp').textContent = stamp(); }
   else if (st === 'same') $('#stamp').textContent = stamp() + ' (جدیدترین)';
   else $('#stamp').textContent = 'دریافت نشد: ' + text;
 };
 btn.onclick = sync;
 
 // About + «check for update» of the app itself (not the data): Main.checkApp asks the private repo, then Android's installer takes over
-const CHANGES = [['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
+const CHANGES = [['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
 function about() {
   const bg = document.createElement('div'); bg.className = 'modal';
   bg.innerHTML = `<div class="card"><h3>درباره Pile Compile (نسخه موبایل)</h3>

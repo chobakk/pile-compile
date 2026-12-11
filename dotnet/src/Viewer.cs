@@ -21,7 +21,7 @@ namespace PileCompile
 
         public static bool IsMain { get { return string.Equals(Environment.UserName, MainUser, StringComparison.OrdinalIgnoreCase); } }
 
-        /// <summary>Startup, real app only, main PC only: first upload after 15 s, then a check every minute
+        /// <summary>Startup, real app only, main PC only: first upload after 15 s, then a check every minute (phone edits first, Phone.cs)
         /// (cheap: only the file time is read) and one as soon as Windows reports the network back.</summary>
         public static void Start()
         {
@@ -35,6 +35,7 @@ namespace PileCompile
             if (Interlocked.Exchange(ref busy, 1) == 1) return;
             try
             {
+                try { Phone.Pull(); } catch (Exception e) { Log.Write("phone edits: " + e.Message); }  // before the upload: the phone gets the result at once
                 var stamp = File.GetLastWriteTimeUtc(Api.Db.Path);  // every commit rewrites the file (journal_mode DELETE)
                 if (stamp == sentStamp) return;
                 Publish(Api.Db.Path, Tag);

@@ -153,12 +153,15 @@ namespace PileCompile
         }
 
         /// <summary>One automatic backup per day, on startup.</summary>
-        public static string AutoIfDue()
+        public static string AutoIfDue() { return IfDue("auto"); }
+
+        /// <summary>A backup of this kind unless one was made today ("phone": before the first phone edit of the day).</summary>
+        public static string IfDue(string kind)
         {
             var today = DateTime.Now.ToString("yyyyMMdd");
             DropStalePartials();
-            if (Directory.Exists(Dir) && Directory.EnumerateFiles(Dir, "*" + Ext).Any(p => Path.GetFileName(p).Contains(today) && p.EndsWith("-auto" + Ext))) return null;
-            return Create("auto");
+            if (Directory.Exists(Dir) && Directory.EnumerateFiles(Dir, "*" + Ext).Any(p => Path.GetFileName(p).Contains(today) && p.EndsWith("-" + kind + Ext))) return null;
+            return Create(kind);
         }
 
         /// <summary>Unfinished .partial files left by a run that was cut off (power, crash). Never a .pcbackup: those are kept.</summary>

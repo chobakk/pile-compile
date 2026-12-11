@@ -1,5 +1,5 @@
-// Phone edits (0.4.0). An edit is written to the phone's copy at once and queued in outbox.json as one op:
-//   { id, at, who, kind, key, set, seen, title, st }   kind: att | piece | report | emp
+// Phone edits (0.4.0; money, contractors, prices 0.5.0). An edit is written to the phone's copy at once and queued in outbox.json as one op:
+//   { id, at, who, kind, key, set, seen, title, st }   kind: att | piece | report | emp | rec (a register row, key {t, id}, del) | call (price/base pay)
 // set = only the fields the user changed, seen = what this phone showed for them. The queue is uploaded to the private repo
 // (A.send); the main PC applies it when its app is open and refuses an op if one of those fields changed there meanwhile
 // (dotnet\src\Phone.cs: the PC wins). st: wait (not sent yet) > sent > ok / refused, read back from phone_op in a newer copy.
@@ -39,7 +39,18 @@ const CUR = {
     return c;
   },
   emp: k => q(`SELECT ${EMP_FIELDS.join(', ')} FROM employee WHERE id = ?`, [String(k.id)])[0] || {},
+  rec: k => q(`SELECT ${REC[k.t].cols.join(', ')} FROM ${k.t} WHERE id = ?`, [String(k.id)])[0] || {},
 };
+// register rows (Phone.Rec on the PC): table -> columns the phone may change
+const REC = {
+  advance: { name: 'مساعده', date: 'paid_on', cols: ['employee_id', 'paid_on', 'amount', 'account', 'notes'] },
+  payment: { name: 'پرداخت', date: 'paid_on', cols: ['paid_on', 'payee', 'national_id', 'amount', 'method', 'account', 'ref_no', 'purpose', 'notes'] },
+  expense: { name: 'هزینه', date: 'spent_on', cols: ['spent_on', 'ledger', 'person', 'account', 'category', 'title', 'qty', 'unit', 'unit_price', 'amount', 'notes'] },
+  income: { name: 'درآمد', date: 'received_on', cols: ['received_on', 'kind', 'payer', 'amount', 'notes'] },
+  contractor: { name: 'پیمانکار', cols: ['name', 'workshop_label', 'role', 'notes', 'active'] },
+};
+const tableCols = {};
+function colsOf(t) { return tableCols[t] = tableCols[t] || q(`PRAGMA table_info(${t})`); }
 
 // ---------------------------------------------------------------- write one op into the phone copy
 const LOCAL = {
@@ -78,6 +89,31 @@ const LOCAL = {
   },
 };
 
+LOCAL.rec = (k, s, o) => {
+  if (o && o.del) { x(`DELETE FROM ${k.t} WHERE id = ?`, [k.id]); return; }
+  if (k.id < 0 && !q(`SELECT 1 x FROM ${k.t} WHERE id = ?`, [String(k.id)]).length) {
+    const fill = { created_at: stampNow(), updated_at: stampNow(), source: 'phone', ledger: 'card', payee_kind: 'other', active: 1 };
+    const need = colsOf(k.t).filter(c => c.name !== 'id' && c.notnull && c.dflt_value == null).map(c => c.name);
+    const vals = need.map(c => s[c] ?? fill[c] ?? (/INT|FLOAT|REAL|BOOL/i.test((colsOf(k.t).find(z => z.name === c) || {}).type) ? 0 : ''));
+    x(`INSERT INTO ${k.t}(id, ${need.join(', ')}) VALUES(?${', ?'.repeat(need.length)})`, [k.id, ...vals]);
+  }
+  for (const [f, v] of Object.entries(s)) if (REC[k.t].cols.includes(f)) x(`UPDATE ${k.t} SET ${f} = ? WHERE id = ?`, [norm(v) === null && f !== 'active' ? null : v, k.id]);
+};
+LOCAL.call = () => {};  // dated prices and base pay: the PC works out the periods; the next copy shows them
+
+/** A register row deleted on the phone; seen = the row as the phone showed it (the PC refuses if it changed there). */
+function delRec(t, id, title) {
+  const cur = CUR.rec({ t, id });
+  LOCAL.rec({ t, id }, {}, { del: true });
+  queue({ kind: 'rec', key: { t, id }, set: {}, seen: cur, del: true, title });
+}
+/** A route call with no "before" (price_set, wage_set): last one applied wins, like typing it on the PC. */
+function queueCall(route, args, title) { queue({ kind: 'call', route, args, key: {}, set: {}, seen: {}, title }); }
+function queue(op) {
+  outbox.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: stampNow(), who: who(), ...op, st: 'wait' });
+  saveBox(); badge(); sendSoon();
+}
+
 /** Save `values` (field -> new value) for one thing: only the changed fields are written and queued. True when something changed. */
 function edit(kind, key, values, title) {
   const cur = CUR[kind](key);
@@ -85,8 +121,7 @@ function edit(kind, key, values, title) {
   for (const [f, v] of Object.entries(values)) if (!same(v, cur[f])) { set[f] = v; seen[f] = cur[f] ?? null; }
   if (!Object.keys(set).length) return false;
   LOCAL[kind](key, set);  // throws (nothing queued) when the phone copy refuses it
-  outbox.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: stampNow(), who: who(), kind, key, set, seen, title, st: 'wait' });
-  saveBox(); badge(); sendSoon();
+  queue({ kind, key, set, seen, title });
   return true;
 }
 
@@ -114,7 +149,7 @@ function afterCopy() {
     const r = has && q(`SELECT status, msg FROM phone_op WHERE id = ?`, [o.id])[0];
     if (r) { o.st = r.status === 'ok' ? 'ok' : 'refused'; o.msg = r.msg; o.done = stampNow(); }
   }
-  for (const o of pending()) try { LOCAL[o.kind](o.key, o.set); } catch (e) { /* the PC will say */ }
+  for (const o of pending()) try { LOCAL[o.kind](o.key, o.set, o); } catch (e) { /* the PC will say */ }
   const old = new Date(Date.now() - 3 * 864e5).toISOString().replace('T', ' ');
   outbox = outbox.filter(o => !(o.st === 'ok' && (o.done || o.at) < old) && !(o.st === 'gone'));
   saveBox(); badge(); send();
@@ -156,17 +191,19 @@ function showBox() {
 }
 
 // ---------------------------------------------------------------- a small form dialog
-// fields: { k, label, type: text | num | select | area | check, value, options: [[text, value]] }
-function form(title, fields, onSave, extra) {
+// fields: { k, label, type: text | num | date (Jalali text, ISO value) | list (text with suggestions) | select | area | check, value, options }
+function form(title, fields, onSave, extra, okText) {
   const bg = document.createElement('div'); bg.className = 'modal';
   const inp = f => f.type === 'select' ? `<select data-k="${f.k}">${(f.options || []).map(([t, v]) => `<option value="${esc(v)}"${String(v) === String(f.value ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
     : f.type === 'area' ? `<textarea data-k="${f.k}" rows="2">${esc(f.value ?? '')}</textarea>`
+    : f.type === 'list' ? `<input data-k="${f.k}" list="dl-${f.k}" value="${esc(f.value ?? '')}"><datalist id="dl-${f.k}">${(f.options || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist>`
+    : f.type === 'date' ? `<input data-k="${f.k}" inputmode="numeric" placeholder="۱۴۰۵/۰۹/۲۰" value="${esc(f.value ? fa(toJal(f.value)) : '')}">`
     : f.type === 'check' ? `<input type="checkbox" data-k="${f.k}"${f.value ? ' checked' : ''}> ${esc(f.text || '')}`
     : `<input data-k="${f.k}" ${f.type === 'num' ? 'inputmode="decimal"' : ''} value="${esc(f.type === 'num' && f.value != null ? fa(f.value) : f.value ?? '')}">`;
   bg.innerHTML = `<div class="card form"><h3>${esc(title)}</h3><div style="max-height:62vh;overflow:auto">
     ${fields.map(f => `<label${f.type === 'check' ? ' class="chk"' : ''}>${esc(f.label)}${inp(f)}</label>`).join('')}</div>
     <p class="msg bad" id="fmsg"></p>
-    <div style="display:flex;gap:8px">${extra ? `<button id="fextra">${esc(extra.text)}</button>` : ''}<span style="flex:1"></span><button id="fcancel">انصراف</button><button class="primary" id="fsave">ثبت</button></div></div>`;
+    <div style="display:flex;gap:8px">${extra ? `<button id="fextra">${esc(extra.text)}</button>` : ''}<span style="flex:1"></span><button id="fcancel">انصراف</button><button class="primary" id="fsave">${esc(okText || 'ثبت')}</button></div></div>`;
   document.body.append(bg);
   $('#fcancel').onclick = () => bg.remove();
   if (extra) $('#fextra').onclick = () => { bg.remove(); extra.onClick(); };
@@ -176,6 +213,7 @@ function form(title, fields, onSave, extra) {
       bg.querySelectorAll('[data-k]').forEach(i => {
         const f = fields.find(z => z.k === i.dataset.k);
         v[f.k] = f.type === 'check' ? (i.checked ? 1 : 0) : f.type === 'num' ? (en(i.value) === '' ? null : +en(i.value)) : i.value.trim();
+        if (f.type === 'date' && v[f.k]) { v[f.k] = toIso(en(v[f.k])); if (!v[f.k]) throw new Error(`«${f.label}»: تاریخ را مثل ۱۴۰۵/۰۹/۲۰ بنویسید`); }
         if (f.type === 'num' && v[f.k] != null && (isNaN(v[f.k]) || v[f.k] < 0)) throw new Error(`«${f.label}»: فقط عدد مثبت`);
       });
       onSave(v); bg.remove(); draw();
@@ -242,5 +280,136 @@ function bindEdits(el) {
   el.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => reportForm(+b.dataset.rep, b.dataset.name, b.dataset.kind));
   el.querySelectorAll('[data-piece]').forEach(b => b.onclick = () => pieceForm(b.dataset.piece ? +b.dataset.piece : null));
   el.querySelectorAll('[data-emp]').forEach(b => b.onclick = () => empForm(b.dataset.emp === '' ? null : +b.dataset.emp));
+  el.querySelectorAll('[data-con]').forEach(b => b.onclick = () => recForm('contractor', b.dataset.con === '' ? null : +b.dataset.con));
+  bindFin(el);
 }
 function alertMsg(t) { const s = $('#stamp'); s.textContent = t; s.classList.add('bad'); setTimeout(() => { s.classList.remove('bad'); s.textContent = stamp(); }, 4000); }
+
+// ---------------------------------------------------------------- Jalali <-> ISO (jalaali-js algorithm)
+const div = (a, b) => ~~(a / b), mod = (a, b) => a - ~~(a / b) * b;
+function jalCal(jy) {
+  const br = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+  let leapJ = -14, jp = br[0], jump = 0;
+  for (let i = 1; i < br.length; i++) { const jm = br[i]; jump = jm - jp; if (jy < jm) break; leapJ += div(jump, 33) * 8 + div(mod(jump, 33), 4); jp = jm; }
+  const n = jy - jp;
+  leapJ += div(n, 33) * 8 + div(mod(n, 33) + 3, 4);
+  if (mod(jump, 33) === 4 && jump - n === 4) leapJ += 1;
+  const gy = jy + 621, leapG = div(gy, 4) - div((div(gy, 100) + 1) * 3, 4) - 150;
+  return { gy, march: 20 + leapJ - leapG };
+}
+function g2d(gy, gm, gd) {
+  const d = div((gy + div(gm - 8, 6) + 100100) * 1461, 4) + div(153 * mod(gm + 9, 12) + 2, 5) + gd - 34840408;
+  return d - div(div(gy + 100100 + div(gm - 8, 6), 100) * 3, 4) + 752;
+}
+function d2g(jdn) {
+  let j = 4 * jdn + 139361631;
+  j = j + div(div(4 * jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+  const i = div(mod(j, 1461), 4) * 5 + 308, gd = div(mod(i, 153), 5) + 1, gm = mod(div(i, 153), 12) + 1;
+  return [div(j, 1461) - 100100 + div(8 - gm, 6), gm, gd];
+}
+function j2iso(jy, jm, jd) {
+  const r = jalCal(jy), g = d2g(g2d(r.gy, 3, r.march) + (jm - 1) * 31 - div(jm, 7) * (jm - 7) + jd - 1);
+  return `${g[0]}-${String(g[1]).padStart(2, '0')}-${String(g[2]).padStart(2, '0')}`;
+}
+/** «1405/9/20» -> «2026-12-11»; null when it is not a real date. */
+function toIso(t) {
+  const m = /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/.exec(t || '');
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > (+m[2] <= 6 ? 31 : 30)) return null;
+  const iso = j2iso(+m[1], +m[2], +m[3]);
+  return toJal(iso) === `${m[1]}/${m[2].padStart(2, '0')}/${m[3].padStart(2, '0')}` ? iso : null;  // 30 Esfand of a common year
+}
+function toJal(iso) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' })
+    .formatToParts(new Date(String(iso).slice(0, 10) + 'T12:00:00Z')).map(x => [x.type, x.value]));
+  return `${p.year.replace(/\D/g, '')}/${p.month}/${p.day}`;
+}
+
+// ---------------------------------------------------------------- «مالی» page: advances, payments, expenses, income, prices
+let finTab = 'advance';
+const FIN_TABS = [['advance', 'مساعده'], ['payment', 'پرداخت'], ['expense', 'هزینه'], ['income', 'درآمد'], ['price', 'قیمت‌ها']];
+const PRICE_GROUPS = { basket: 'سبد بافی', concrete: 'بتن ریزی', rebar_cut: 'برش میلگرد', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
+const today = () => new Date().toISOString().slice(0, 10);
+function finPage() {
+  let h = `<div class="actions">${FIN_TABS.map(([k, t]) => `<button data-fintab="${k}"${k === finTab ? ' class="primary"' : ''}>${t}</button>`).join('')}</div>`;
+  if (finTab === 'price') return h + pricePage();
+  const r = REC[finTab], mk = monthKey(day);
+  h += `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>`;
+  const label = { advance: `(SELECT first_name || ' ' || last_name FROM employee WHERE id = t.employee_id)`, payment: 'payee', expense: `coalesce(title, category, person, '')`, income: `coalesce(payer, kind, '')` }[finTab];
+  const sub = { advance: `coalesce(notes, '')`, payment: `coalesce(purpose, '')`, expense: `coalesce(category, '')`, income: `coalesce(kind, '')` }[finTab];
+  const rows = q(`SELECT id, ${r.date} d, amount, ${label} lbl, ${sub} sub FROM ${finTab} t WHERE ${r.date} BETWEEN ? AND ? ORDER BY ${r.date} DESC, id DESC`, [addDays(day, -40), addDays(day, 40)])
+    .filter(x => monthKey(String(x.d).slice(0, 10)) === mk);
+  const sum = rows.reduce((a, x) => a + (+x.amount || 0), 0);
+  h += `<div class="actions"><button data-new="${finTab}">+ ${r.name} جدید</button></div>
+    <p class="msg">${num(rows.length)} مورد · جمع ${num(sum)} ریال · برای ویرایش یا حذف روی هر ردیف بزنید</p>
+    <div class="card">${rows.map(x => `<div class="row tap" data-rec="${finTab}:${x.id}"><span>${esc(x.lbl || '—')}<br><span class="m">${esc(fa(toJal(x.d)))}${x.sub ? ' · ' + esc(x.sub) : ''}</span></span><b>${num(x.amount)}</b></div>`).join('') || '<div class="m">در این ماه چیزی ثبت نشده</div>'}</div>`;
+  return h;
+}
+function pricePage() {
+  const items = q(`SELECT w.id, w."group" g, w.title, w.unit, (SELECT unit_price FROM price p WHERE p.work_item_id = w.id AND p.effective_from <= ?1 AND (p.effective_to IS NULL OR p.effective_to >= ?1) ORDER BY p.id DESC LIMIT 1) price
+                   FROM work_item w WHERE w.active = 1 AND w."group" IN (${Object.keys(PRICE_GROUPS).map(g => `'${g}'`).join(',')}) ORDER BY w.sort, w.id`, [today()]);
+  const wages = q(`SELECT e.id, e.first_name || ' ' || e.last_name name, (SELECT daily_wage FROM wage_rate w WHERE w.employee_id = e.id AND w.effective_from <= ?1 AND (w.effective_to IS NULL OR w.effective_to >= ?1)
+                   ORDER BY w.effective_from DESC, w.id DESC LIMIT 1) daily FROM employee e JOIN contractor c ON c.id = e.contractor_id AND c.workshop_label = 'محمودیان' WHERE e.active = 1 ORDER BY e.last_name`, [today()]);
+  return `<p class="msg">قیمت امروز · برای قیمت جدید روی هر ردیف بزنید (از تاریخی که می‌نویسید اعمال می‌شود)</p>
+    <div class="card"><h2>قیمت کارها (ریال)</h2>${items.map(i => `<div class="row tap" data-price="${i.id}" data-name="${esc(i.title)}" data-v="${i.price ?? ''}"><span>${esc(i.title)}<br><span class="m">${esc(PRICE_GROUPS[i.g])} · هر ${esc(i.unit)}</span></span><b>${i.price == null ? '—' : num(i.price)}</b></div>`).join('')}</div>
+    ${wages.length ? `<div class="card"><h2>حقوق پایه محمودیان (روزانه، ریال)</h2>${wages.map(w => `<div class="row tap" data-wage="${w.id}" data-name="${esc(w.name)}" data-v="${w.daily ?? ''}"><span>${esc(w.name)}</span><b>${w.daily == null ? '—' : num(w.daily)}</b></div>`).join('')}</div>` : ''}`;
+}
+function recForm(t, id) {
+  const r = REC[t], cur = id != null ? CUR.rec({ t, id }) : { [r.date]: day, ledger: 'card', active: 1 };
+  if (t === 'advance' && id != null) {  // the PC has no «edit advance»: delete and enter again
+    const n = (q(`SELECT first_name || ' ' || last_name n FROM employee WHERE id = ?`, [String(cur.employee_id)])[0] || {}).n || '';
+    return askWho(() => form(`مساعده ${n}: ${num(cur.amount)} ریال، ${fa(toJal(cur.paid_on))}`, [], () => delRec(t, id, `حذف مساعده ${n} ${num(cur.amount)}`), null, 'حذف این مساعده'));
+  }
+  const emps = () => q(`SELECT id, first_name || ' ' || last_name name, national_id FROM employee WHERE active = 1 ORDER BY last_name, first_name`);
+  const distinct = (col, tb) => q(`SELECT DISTINCT ${col} v FROM ${tb} WHERE ${col} IS NOT NULL ORDER BY ${col}`).map(x => x.v);
+  const F = {
+    advance: () => [{ k: 'paid_on', label: 'تاریخ', type: 'date' }, { k: 'employee_id', label: 'پرسنل', type: 'select', options: [['— انتخاب کنید —', ''], ...emps().map(e => [e.name, e.id])] },
+      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'account', label: 'حساب / کارت' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
+    payment: () => [{ k: 'paid_on', label: 'تاریخ', type: 'date' }, { k: 'payee', label: 'گیرنده (پرسنل، پیمانکار یا نام دیگر)', type: 'list',
+        options: [...emps().map(e => `${e.name} – ${e.national_id}`), ...distinct('name', 'contractor')] },
+      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'method', label: 'روش پرداخت', type: 'list', options: ['کارت به کارت', 'نقد', 'چک', 'حواله', 'پایا', 'ساتنا'] },
+      { k: 'account', label: 'شماره کارت / حساب' }, { k: 'ref_no', label: 'شماره پیگیری' }, { k: 'purpose', label: 'بابت' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
+    expense: () => [{ k: 'spent_on', label: 'تاریخ', type: 'date' }, { k: 'ledger', label: 'دفتر', type: 'select', options: [['هزینه کارت', 'card'], ['هزینه مالیاتی', 'tax']] },
+      { k: 'title', label: 'شرح' }, { k: 'category', label: 'گروه', type: 'list', options: distinct('category', 'expense') }, { k: 'person', label: 'شخص' },
+      { k: 'qty', label: 'تعداد', type: 'num' }, { k: 'unit', label: 'واحد' }, { k: 'unit_price', label: 'فی (ریال)', type: 'num' },
+      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'account', label: 'حساب' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
+    income: () => [{ k: 'received_on', label: 'تاریخ', type: 'date' }, { k: 'kind', label: 'نوع', type: 'list', options: distinct('kind', 'income') }, { k: 'payer', label: 'پرداخت‌کننده' },
+      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
+    contractor: () => [{ k: 'name', label: 'نام *' }, { k: 'workshop_label', label: 'عنوان کارگاه', type: 'list', options: ['سبد باف', 'بتن ریز', 'محمودیان', ...distinct('workshop_label', 'contractor')].filter((v, i, a) => a.indexOf(v) === i) },
+      { k: 'role', label: 'نقش / کار' }, { k: 'notes', label: 'توضیحات', type: 'area' }, ...(id != null ? [{ k: 'active', label: 'وضعیت', type: 'check', text: 'فعال' }] : [])],
+  };
+  const fields = F[t]().map(f => ({ ...f, value: cur[f.k] }));
+  const what = v => t === 'contractor' ? v.name : `${v.amount ? num(v.amount) + ' ریال' : ''}`;
+  const canDel = id != null && t !== 'contractor';
+  askWho(() => form((id != null ? 'ویرایش ' : '') + r.name + (id != null ? '' : ' جدید'), fields, v => {
+    if (t === 'contractor' ? !v.name : !v.amount) throw new Error(t === 'contractor' ? 'نام الزامی است' : 'مبلغ را بنویسید');
+    if (r.date && !v[r.date]) throw new Error('تاریخ را بنویسید');
+    if (t === 'advance' && !v.employee_id) throw new Error('پرسنل را انتخاب کنید');
+    if (t === 'payment' && !v.payee) throw new Error('گیرنده را بنویسید');
+    if (v.employee_id !== undefined) v.employee_id = v.employee_id === '' ? null : +v.employee_id;
+    edit('rec', { t, id: id != null ? id : -Date.now() }, v, `${r.name} ${what(v)}${r.date ? ' ' + fa(toJal(v[r.date])) : ''}`.trim());
+  }, canDel ? { text: 'حذف', onClick: () => form(`این ${r.name} حذف شود؟`, [], () => delRec(t, id, `حذف ${r.name} ${what(cur)}`), null, 'بله، حذف شود') } : null));
+}
+function priceForm(id, name, v) {
+  askWho(() => form(`قیمت جدید: ${name}`, [{ k: 'price', label: `قیمت فعلی ${v ? num(v) : '—'} · قیمت جدید (ریال)`, type: 'num' }, { k: 'start', label: 'از تاریخ', type: 'date', value: today() },
+    { k: 'group', label: '', type: 'check', text: 'همه کارهای همین گروه' }, { k: 'notes', label: 'توضیحات' }], f => {
+      if (!f.price) throw new Error('قیمت را بنویسید');
+      queueCall('price_set', { id, price: String(f.price), start: f.start, end: null, group: f.group ? 'True' : 'False', notes: f.notes }, `قیمت ${name}: ${num(f.price)} از ${fa(toJal(f.start))}`);
+    }));
+}
+function wageForm(id, name, v) {
+  askWho(() => form(`حقوق پایه: ${name}`, [{ k: 'value', label: `مزد روزانه فعلی ${v ? num(v) : '—'} · مزد روزانه جدید (ریال)`, type: 'num' }, { k: 'start', label: 'از تاریخ', type: 'date', value: today() }], f => {
+    if (!f.value) throw new Error('مبلغ را بنویسید');
+    queueCall('wage_set', { employee_id: id, key: 'daily', value: String(f.value), start: f.start }, `حقوق پایه ${name}: ${num(f.value)} از ${fa(toJal(f.start))}`);
+  }));
+}
+function bindFin(el) {
+  el.querySelectorAll('[data-fintab]').forEach(b => b.onclick = () => { finTab = b.dataset.fintab; draw(); });
+  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const [y, m] = monthKey(day).split('-').map(Number), n = m + +b.dataset.m;
+    day = j2iso(n < 1 ? y - 1 : n > 12 ? y + 1 : y, n < 1 ? 12 : n > 12 ? 1 : n, 1); draw();
+  });
+  el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => recForm(b.dataset.new, null));
+  el.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => { const [t, id] = b.dataset.rec.split(':'); recForm(t, +id); });
+  el.querySelectorAll('[data-price]').forEach(b => b.onclick = () => priceForm(+b.dataset.price, b.dataset.name, b.dataset.v));
+  el.querySelectorAll('[data-wage]').forEach(b => b.onclick = () => wageForm(+b.dataset.wage, b.dataset.name, b.dataset.v));
+}

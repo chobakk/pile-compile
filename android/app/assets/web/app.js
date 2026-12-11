@@ -121,8 +121,12 @@ const PAGES = {
     return `<input type="search" id="find" placeholder="جستجوی نام، سمت یا پیمانکار" value="${esc(empFilter)}">
       <div class="actions"><button data-emp="">+ پرسنل جدید</button><button id="showoff">${showOff ? 'نمایش فعال‌ها' : 'نمایش غیرفعال‌ها'}</button></div>
       <p class="msg">${num(shown.length)} نفر ${showOff ? 'غیرفعال' : 'فعال'} · روزهای حضور در ${monthName(day)} · برای ویرایش روی نام بزنید</p>
-      <div class="card">${shown.map(r => `<div class="row tap" data-emp="${r.id}"><span>${esc(r.name)}<br><span class="m">${esc(r.job)}${r.con ? ' · ' + esc(r.con) : ''}</span></span><b>${num(days[r.id] || 0)}</b></div>`).join('') || '<div class="m">کسی پیدا نشد</div>'}</div>`;
+      <div class="card">${shown.map(r => `<div class="row tap" data-emp="${r.id}"><span>${esc(r.name)}<br><span class="m">${esc(r.job)}${r.con ? ' · ' + esc(r.con) : ''}</span></span><b>${num(days[r.id] || 0)}</b></div>`).join('') || '<div class="m">کسی پیدا نشد</div>'}</div>
+      <div class="card"><h2 class="hbar"><span>پیمانکارها</span><button data-con="">+ پیمانکار</button></h2>${q(`SELECT id, name, workshop_label lbl, active FROM contractor ORDER BY active DESC, id`)
+        .map(c => `<div class="row tap" data-con="${c.id}"><span>${esc(c.name)}<br><span class="m">${esc(c.lbl || '')}</span></span><span class="m">${c.active ? 'فعال' : 'غیرفعال'}</span></div>`).join('')}</div>`;
   },
+
+  fin: () => finPage(),
 };
 
 function draw() {
@@ -159,7 +163,7 @@ window.onSync = (st, text) => {
 btn.onclick = sync;
 
 // About + «check for update» of the app itself (not the data): Main.checkApp asks the private repo, then Android's installer takes over
-const CHANGES = [['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
+const CHANGES = [['۰٫۵٫۰', 'صفحه «مالی»: مساعده، پرداخت، هزینه و درآمد (ثبت، ویرایش، حذف)، قیمت کارها و حقوق پایه؛ پیمانکارها در «پرسنل»'], ['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
 function about() {
   const bg = document.createElement('div'); bg.className = 'modal';
   bg.innerHTML = `<div class="card"><h3>درباره Pile Compile (نسخه موبایل)</h3>

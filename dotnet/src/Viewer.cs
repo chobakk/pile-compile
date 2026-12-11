@@ -1,4 +1,5 @@
-// Phone viewer (1.9.5): the main PC (Windows user MAHMOODI) uploads a copy of the database every few minutes when it changed,
+// Phone viewer (1.9.5): the main PC (Windows user MAHMOODI) uploads a copy of the database within a minute of a change
+// (1.9.20: checked every minute, and at once when the network comes back; a failed upload is retried on the next check),
 // receipt scans left out (~1 MB instead of ~290 MB), as an asset of the release «viewer-data» in the usage repository.
 // The Android viewer downloads the newest asset and reads it offline. Assets are replaced, not committed: the repo does not grow.
 using System;
@@ -20,11 +21,13 @@ namespace PileCompile
 
         public static bool IsMain { get { return string.Equals(Environment.UserName, MainUser, StringComparison.OrdinalIgnoreCase); } }
 
-        /// <summary>Startup, real app only, main PC only: first upload after 30 s, then a check every 5 minutes.</summary>
+        /// <summary>Startup, real app only, main PC only: first upload after 15 s, then a check every minute
+        /// (cheap: only the file time is read) and one as soon as Windows reports the network back.</summary>
         public static void Start()
         {
             if (!IsMain || !Usage.On) return;
-            timer = new Timer(_ => Tick(), null, 30000, 300000);
+            timer = new Timer(_ => Tick(), null, 15000, 60000);
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (s, e) => { if (e.IsAvailable) timer.Change(5000, 60000); };
         }
 
         static void Tick()

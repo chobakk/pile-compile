@@ -3,7 +3,7 @@
 # the signing key is made once in keys\ (never in git). Keep the same key: a phone only installs an update signed with it.
 # -Publish: also puts the APK on release «viewer-app» of the private usage repo, where About > «بررسی به‌روزرسانی» finds it.
 # Raise -Code (and -Version) for every published build: phones compare the code. Never put the APK in the public repo.
-param([string]$Version = '0.2.0', [int]$Code = 3, [switch]$Publish)
+param([string]$Version = '0.3.0', [int]$Code = 4, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot; $sdk = 'D:\CLAUDE\_sdk'
 $env:JAVA_HOME = (Get-ChildItem "$sdk\jdk" -Directory | Select-Object -First 1).FullName

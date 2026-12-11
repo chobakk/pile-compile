@@ -41,6 +41,15 @@ public class Main extends Activity {
         if (dbFile.exists()) db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
     }
 
+    // Background: no timers (no data use). Back in front: fetch the newest copy (app.js sync() skips if one is running).
+    @Override protected void onPause() { super.onPause(); web.pauseTimers(); }
+
+    boolean resumed;
+    @Override protected void onResume() {
+        super.onResume(); web.resumeTimers();
+        if (resumed) js("sync"); else resumed = true;  // the first resume is the start, which app.js already syncs
+    }
+
     @Override public void onBackPressed() {
         web.evaluateJavascript("window.goBack ? goBack() : false", v -> { if (!"true".equals(v)) finish(); });
     }

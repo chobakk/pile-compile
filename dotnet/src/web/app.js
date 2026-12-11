@@ -2313,11 +2313,12 @@ async function syncLight() {
 }
 setInterval(syncLight, 20000);
 
-window.onSync = n => {
-  toast(fa(n) + ' تغییر از رایانه دیگر رسید'); syncLight();
+function reloadPage() {
   const a = document.querySelector('#nav a.on');
   if (a && !document.querySelector('.modal') && !document.activeElement.matches('input, select, textarea')) a.click();
-};
+}
+window.onSync = n => { toast(fa(n) + ' تغییر از رایانه دیگر رسید'); syncLight(); reloadPage(); };
+window.onPhone = n => { toast(fa(n) + ' تغییر از گوشی رسید'); reloadPage(); };
 
 window.go = id => { const a = document.querySelector(`#nav a[data-id="${id}"]`); a ? a.click() : open(id, null); };
 

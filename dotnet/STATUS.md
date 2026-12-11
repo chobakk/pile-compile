@@ -157,3 +157,4 @@ Parity baseline: Python app 0.3.5 (D:\CLAUDE\pile-compile, commit 1f11afb).
 
 ## Release 1.9.4 (2026-12-09)
 - Update download/install progress on screen (PR #1). Built on this PC like 1.9.3: no data package (data-src/data.pcdata set aside during build), usage.key taken from the 1.9.3 exe. https://github.com/chobakk/pile-compile/releases/tag/v1.9.4
+- Phone edits (1.9.21, Phone.cs): `--phone-apply <ops.json> <outfile>` applies one phone file to the --db copy (no backup) and writes phone_op.

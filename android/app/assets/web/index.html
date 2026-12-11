@@ -39,11 +39,23 @@
   .modal .card { width:100%; max-width:420px; margin:0; line-height:1.9; }
   .modal h3 { margin:0 0 6px; font-size:16px; }
   .msg { font-size:13px; color:var(--muted); margin:0 0 10px; }
+  .tap { cursor:pointer; } .tap:active { background:var(--line); }
+  .chip { display:inline-block; font-size:11px; border:1px solid var(--line); border-radius:10px; padding:0 7px; margin-right:6px; }
+  .chip.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .hbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .hbar button { font-size:13px; padding:4px 10px; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .badbtn { color:var(--bad); border-color:var(--bad); }
+  .form label { display:block; font-size:13px; color:var(--muted); margin-bottom:8px; }
+  .form input, .form select, .form textarea { display:block; width:100%; font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:7px 10px; margin-top:2px; }
+  .form label.chk { display:flex; gap:8px; align-items:center; color:var(--ink); }
+  .form label.chk input { width:auto; display:inline; margin:0; }
 </style>
 </head>
 <body>
 <header>
   <h1>Pile Compile<small id="stamp">…</small></h1>
+  <button id="box" hidden></button>
   <button id="about">درباره</button>
   <button id="sync" class="primary">بروزرسانی</button>
 </header>
@@ -51,6 +63,7 @@
 <nav id="nav">
   <a data-p="sum" class="on">خلاصه</a><a data-p="att">حضور</a><a data-p="prod">تولید</a><a data-p="emp">پرسنل</a>
 </nav>
+<script src="edit.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,230 @@
+// Phone edits (1.9.21). PileViewer saves an edit on its own copy at once and queues it as a small op; it uploads the queue
+// as ops-<utc>-<rand>.json, an asset of release «phone-edits» in the private usage repo. The main PC (Viewer.IsMain), while
+// the app is open, pulls those files every minute (Viewer.Tick) and for each op:
+//   * skips it when phone_op already has its id (a file is never applied twice, even if its delete failed);
+//   * compares every field the phone changed with the PC's value now. The PC wins: if one of them differs from what the
+//     phone saw, the op is refused and the phone shows why. Fields the phone did not touch are never compared or written;
+//   * applies it through the same routes the desktop pages call (same checks, audit log, undo step, headcount rules).
+// A backup is made before the first phone op of each day. Results go to phone_op, which the next viewer upload carries back
+// to the phone. A new person made on the phone has a negative id there; phone_op maps it to the real id for later ops.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Row = System.Collections.Generic.Dictionary<string, object>;
+
+namespace PileCompile
+{
+    public static class Phone
+    {
+        public const string Tag = "phone-edits";
+        static Db Db { get { return Api.Db; } }
+
+        /// <summary>Background thread (Viewer.Tick). Returns how many ops were applied.</summary>
+        public static int Pull()
+        {
+            var api = "https://api.github.com/repos/" + Usage.Repo;
+            int code;
+            var rel = Usage.Http("GET", api + "/releases/tags/" + Tag, null, out code);
+            if (code == 404) return 0;
+            if (code >= 300) throw new Exception("phone edits: HTTP " + code);
+            var assets = ((System.Collections.IEnumerable)((Row)Api.Json.DeserializeObject(rel))["assets"]).Cast<Row>()
+                .Where(a => ((string)a["name"]).StartsWith("ops-") && ((string)a["name"]).EndsWith(".json")).OrderBy(a => (string)a["name"], StringComparer.Ordinal).ToList();
+            int n = 0;
+            foreach (var a in assets)
+            {
+                var body = Usage.Http("GET", (string)a["url"], null, out code, "application/octet-stream");
+                if (code >= 300) throw new Exception("phone edits download: HTTP " + code);
+                var file = (Row)Api.Json.DeserializeObject(body);
+                n += Sync.Ui(() => ApplyFile(file));
+                Usage.Http("DELETE", api + "/releases/assets/" + a["id"], null, out code);
+                Log.Write("phone edits: " + a["name"] + " done");
+            }
+            if (n > 0) Sync.Ui(() => { MainForm.Instance.Js("window.onPhone && onPhone(" + n + ")"); return 0; });
+            return n;
+        }
+
+        public static void Ensure(Db db)
+        {
+            db.Exec(@"CREATE TABLE IF NOT EXISTS phone_op (id TEXT PRIMARY KEY, device TEXT, who TEXT, at TEXT, kind TEXT, title TEXT,
+                      status TEXT NOT NULL, msg TEXT, tmp INTEGER, new_id INTEGER, applied_at TEXT NOT NULL)");
+        }
+
+        /// <summary>UI thread. Applies the ops of one file in order; returns how many were applied.</summary>
+        public static int ApplyFile(Row file, bool backup = true)
+        {
+            Ensure(Db);
+            var ops = ((System.Collections.IEnumerable)file["ops"]).Cast<Row>().ToList();
+            string device = S(file, "device"), who = S(file, "who");
+            var fresh = ops.Where(o => Db.Scalar("SELECT 1 FROM phone_op WHERE id=?", S(o, "id")) == null).ToList();
+            if (fresh.Count == 0) return 0;
+            if (backup) Backup.IfDue("phone");
+            int n = 0;
+            foreach (var o in fresh)
+            {
+                string status = "ok", msg = null; long? tmp = null, newId = null;
+                try
+                {
+                    var r = Apply(o, out tmp);
+                    if (r is long) newId = (long)r;
+                    else if (r is string) { status = "refused"; msg = (string)r; }
+                }
+                catch (Exception e) { status = "error"; msg = e.Message; Log.Write("phone op " + S(o, "id") + ": " + e); }
+                Db.Exec("INSERT OR REPLACE INTO phone_op(id, device, who, at, kind, title, status, msg, tmp, new_id, applied_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        S(o, "id"), device, S(o, "who") ?? who, S(o, "at"), S(o, "kind"), S(o, "title"), status, msg, tmp, newId, Entry.Now);
+                if (status == "ok") n++;
+            }
+            return n;
+        }
+
+        // ---------------------------------------------------------------- one op
+        /// <summary>null = applied; string = refused (why, in Persian); long = applied, id of the new row.</summary>
+        static object Apply(Row o, out long? tmp)
+        {
+            tmp = null;
+            var kind = S(o, "kind");
+            var key = o["key"] as Row ?? new Row();
+            var set = o["set"] as Row ?? new Row();
+            var seen = o["seen"] as Row ?? new Row();
+            if (key.ContainsKey("employee_id"))
+            {
+                key["employee_id"] = Emp(key["employee_id"]);
+                if (key["employee_id"] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
+            }
+            if (kind == "emp" && Money.L(key["id"]) < 0) { tmp = Money.L(key["id"]); key["id"] = Emp(key["id"]); }
+            var cur = Current(kind, key);
+            if (cur != null)
+                foreach (var f in set.Keys)
+                {
+                    object was; seen.TryGetValue(f, out was);
+                    object now; cur.TryGetValue(f, out now);
+                    if (!Same(was, now)) return "روی رایانه اصلی تغییر کرده بود (" + Label(f) + ": " + Show(now) + ")";
+                }
+            switch (kind)
+            {
+                case "att":
+                {
+                    if (set.ContainsKey("status"))
+                        Call("set_attendance", new Row { { "employee_id", key["employee_id"] }, { "date", key["date"] }, { "status", (string)set["status"] == "present" ? "present" : "absent" } });
+                    if (set.ContainsKey("lunch"))
+                        Call("set_lunch", new Row { { "employee_id", key["employee_id"] }, { "date", key["date"] }, { "on", Money.L(set["lunch"]) != 0 ? "True" : "False" } });
+                    return null;
+                }
+                case "piece":
+                {
+                    var notes = Db.Scalar("SELECT notes FROM piecework_entry WHERE work_date=? AND employee_id=? AND notes IS NOT NULL LIMIT 1", key["date"], key["employee_id"]);
+                    Call("piece_save", new Row { { "date", key["date"] }, { "employee_id", key["employee_id"] }, { "q", set.ToDictionary(kv => kv.Key.Substring(1), kv => kv.Value) }, { "notes", notes } });
+                    return null;
+                }
+                case "report":
+                {
+                    var m = new Row(cur);
+                    foreach (var kv in set) m[kv.Key] = kv.Value;
+                    var kindOf = Api.KindOf(Db.Scalar("SELECT workshop_label FROM contractor WHERE id=?", key["contractor_id"]));
+                    if (kindOf == "basket" && set.ContainsKey("headcount") && !set.ContainsKey("transport")
+                        && (Money.L(cur["transport"]) == 0 || Money.L(cur["transport"]) == Entry.ServicesFor(Money.L(cur["headcount"]))))
+                        m["transport"] = Entry.ServicesFor(Money.L(m["headcount"])) == 0 ? null : (object)Entry.ServicesFor(Money.L(m["headcount"]));  // like a typed cell
+                    Call("report_save", new Row { { "id", cur["id"] }, { "date", key["date"] }, { "contractor_id", key["contractor_id"] },
+                        { "headcount", Int(m["headcount"]) }, { "transport", Int(m["transport"]) }, { "notes", m["notes"] }, { "problems", m["problems"] },
+                        { "lines", m.Where(kv => kv.Key.StartsWith("l")).ToDictionary(kv => kv.Key.Substring(1), kv => (object)Money.D(kv.Value)) } });
+                    return null;
+                }
+                case "emp":
+                {
+                    long? id = key["id"] == null ? (long?)null : Money.L(key["id"]);
+                    var edits = set.Where(kv => kv.Key != "active").ToList();
+                    if (edits.Count > 0 || id == null)
+                    {
+                        var args = new Row();
+                        foreach (var f in Ops.Editable)
+                        {
+                            object v = null;
+                            if (!set.TryGetValue(f, out v) && cur != null) cur.TryGetValue(f, out v);
+                            args[f] = v == null ? null : f.EndsWith("_date") ? Jalali.FromIso(v) : Convert.ToString(v, CultureInfo.InvariantCulture);
+                        }
+                        args["id"] = id;
+                        id = Money.L(Call("employee_save", args));
+                    }
+                    if (set.ContainsKey("active"))
+                        Call("employee_active", new Row { { "id", id }, { "active", Money.L(set["active"]) != 0 ? "True" : "False" }, { "reason", "از گوشی" } });
+                    return tmp != null ? (object)id.Value : null;
+                }
+            }
+            return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
+        }
+
+        /// <summary>The PC's value now of every field an op of this kind can change. Null for a new person.</summary>
+        static Row Current(string kind, Row key)
+        {
+            switch (kind)
+            {
+                case "att":
+                {
+                    var a = Db.Query("SELECT status, lunch FROM attendance WHERE employee_id=? AND work_date=?", key["employee_id"], key["date"]).FirstOrDefault();
+                    return new Row { { "status", a == null ? null : a["status"] }, { "lunch", a == null ? 0L : Money.L(a["lunch"]) } };
+                }
+                case "piece":
+                    return Db.Query("SELECT work_item_id, quantity FROM piecework_entry WHERE work_date=? AND employee_id=?", key["date"], key["employee_id"])
+                             .ToDictionary(p => "q" + p["work_item_id"], p => p["quantity"]);
+                case "report":
+                {
+                    var r = Db.Query("SELECT id, headcount, transport_count, notes, problems FROM daily_report WHERE report_date=? AND contractor_id=?", key["date"], key["contractor_id"]).FirstOrDefault();
+                    var c = new Row { { "id", null }, { "headcount", null }, { "transport", null }, { "notes", null }, { "problems", null } };
+                    if (r == null) return c;
+                    c["id"] = r["id"]; c["headcount"] = r["headcount"]; c["transport"] = r["transport_count"]; c["notes"] = r["notes"]; c["problems"] = r["problems"];
+                    foreach (var l in Db.Query("SELECT work_item_id, quantity FROM daily_report_line WHERE report_id=?", r["id"])) c["l" + l["work_item_id"]] = l["quantity"];
+                    return c;
+                }
+                case "emp":
+                    if (key["id"] == null) return null;
+                    var e = Db.Query("SELECT * FROM employee WHERE id=?", key["id"]).FirstOrDefault();
+                    if (e == null) throw new ArgumentException("این پرسنل روی رایانه اصلی نیست");
+                    return e;
+            }
+            return new Row();
+        }
+
+        /// <summary>A negative id is a person made on the phone: the real id once that op was applied.</summary>
+        static object Emp(object v)
+        {
+            if (v == null || Money.L(v) >= 0) return v;
+            return Db.Scalar("SELECT new_id FROM phone_op WHERE tmp=? AND new_id IS NOT NULL", Money.L(v));  // null: not made (yet)
+        }
+
+        static object Call(string route, Row args)
+        {
+            var r = (Row)Api.Json.DeserializeObject(Api.Call(route, Api.Json.Serialize(args)));
+            if (r.ContainsKey("error")) throw new ArgumentException((string)r["error"]);
+            return r["data"];
+        }
+
+        static readonly Dictionary<string, string> Labels = new Dictionary<string, string> {
+            { "status", "حضور" }, { "lunch", "ناهار" }, { "headcount", "تعداد نفر" }, { "transport", "سرویس" }, { "notes", "توضیحات" }, { "problems", "مشکلات" },
+            { "first_name", "نام" }, { "last_name", "نام خانوادگی" }, { "national_id", "کد ملی" }, { "personnel_no", "شماره پرسنلی" }, { "job_title", "سمت" },
+            { "contractor_id", "پیمانکار" }, { "mobile", "موبایل" }, { "active", "فعال" } };
+        static string Label(string f) { string l; return Labels.TryGetValue(f, out l) ? l : f.StartsWith("q") || f.StartsWith("l") ? "مقدار کار" : f; }
+        static string Show(object v) { return v == null || (v is string && (string)v == "") ? "خالی" : Convert.ToString(v, CultureInfo.InvariantCulture); }
+
+        static object Int(object v) { return v == null || v is string && (string)v == "" ? null : (object)(long)Math.Round(Money.D(v)); }
+        static string S(Row r, string k) { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null; }
+
+        /// <summary>null, "" and 0 are the same (empty); numbers by value (25 == 25.0); text trimmed; booleans as 0/1.</summary>
+        public static bool Same(object a, object b)
+        {
+            a = Norm(a); b = Norm(b);
+            if (a == null || b == null) return a == null && b == null;
+            double x, y;
+            if (double.TryParse(Convert.ToString(a, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+             && double.TryParse(Convert.ToString(b, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return x == y;
+            return string.Equals(Convert.ToString(a, CultureInfo.InvariantCulture), Convert.ToString(b, CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+        static object Norm(object v)
+        {
+            if (v is bool) v = (bool)v ? 1L : 0L;
+            if ((v is long || v is int || v is double || v is decimal) && Convert.ToDouble(v) == 0) return null;  // 0 = empty, like the desktop (a 0 line is deleted)
+            var s = v as string;
+            if (s != null) { s = s.Trim(); return s == "" ? null : s; }
+            return v;
+        }
+    }
+}

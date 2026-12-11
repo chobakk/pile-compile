@@ -58,6 +58,38 @@ public class Fetch {
         return name;
     }
 
+    public static final String EDITS_TAG = "phone-edits";
+
+    /** Phone edits: uploads `json` as asset `name` of release «phone-edits» (made if missing). The main PC applies and deletes
+     *  it (dotnet\src\Phone.cs). Plain JSON, not gzip: a queue of edits is a few KB. */
+    public static void upload(String token, String name, String json) throws Exception {
+        String api = "https://api.github.com/repos/" + REPO + "/releases";
+        HttpURLConnection c = open(api + "/tags/" + EDITS_TAG, token, "application/vnd.github+json");
+        int code = c.getResponseCode();
+        if (code == 404) {
+            c = open(api, token, "application/vnd.github+json");
+            c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream o = c.getOutputStream()) {
+                o.write(("{\"tag_name\":\"" + EDITS_TAG + "\",\"name\":\"Phone edits\",\"prerelease\":true,"
+                       + "\"body\":\"Edits from the phone app, waiting for the main PC. Do not edit.\"}").getBytes("UTF-8"));
+            }
+            code = c.getResponseCode();
+        }
+        if (code >= 300) throw new Exception("GitHub: HTTP " + code);
+        String rel = new String(readAll(c.getInputStream()), "UTF-8");
+        Matcher m = Pattern.compile("\"id\"\\s*:\\s*(\\d+)").matcher(rel);
+        if (!m.find()) throw new Exception("GitHub: no release id");
+        c = open("https://uploads.github.com/repos/" + REPO + "/releases/" + m.group(1) + "/assets?name=" + name, token, "application/vnd.github+json");
+        c.setRequestMethod("POST"); c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        byte[] b = json.getBytes("UTF-8");
+        c.setFixedLengthStreamingMode(b.length);
+        try (OutputStream o = c.getOutputStream()) { o.write(b); }
+        code = c.getResponseCode();
+        if (code >= 300) throw new Exception("ارسال نشد: HTTP " + code);
+    }
+
     public static final String APP_TAG = "viewer-app", CHECKER = "1.0";  // CHECKER: shown in About; bump when this updater changes
 
     /** Phone app update: build.ps1 -Publish puts PileViewer-<code>-<version>.apk on release «viewer-app» of the private repo.

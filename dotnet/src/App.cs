@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.20";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.21";  // env: test-only, to exercise the updater
         public const string Schema = "0013";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -108,6 +108,13 @@ namespace PileCompile
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
                 int vp = Array.IndexOf(args, "--viewer-publish");  // test-only: --viewer-publish <release tag> <outfile>, one upload of this DB
                 if (vp >= 0) { File.WriteAllText(args[vp + 2], Viewer.Publish(Api.Db.Path, args[vp + 1])); return 0; }
+                int pa = Array.IndexOf(args, "--phone-apply");  // test-only: --phone-apply <ops.json> <outfile>, applies one phone file (no backup), writes phone_op
+                if (pa >= 0)
+                {
+                    Phone.ApplyFile((Dictionary<string, object>)Api.Json.DeserializeObject(File.ReadAllText(args[pa + 1], Encoding.UTF8)), false);
+                    File.WriteAllText(args[pa + 2], Api.Json.Serialize(Api.Db.Query("SELECT * FROM phone_op ORDER BY applied_at, rowid")), new UTF8Encoding(false));
+                    return 0;
+                }
                 int qb = Array.IndexOf(args, "--api-batch");  // test-only: [[route, args], ...] in one process, answers as a JSON list
                 if (qb >= 0)
                 {

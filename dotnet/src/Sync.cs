@@ -23,7 +23,7 @@ namespace PileCompile
     public static class Sync
     {
         const long Block = 1000000000000L;
-        static readonly HashSet<string> LocalOnly = new HashSet<string> { "alembic_version", "backup_history", "sync_log", "sync_state", "sync_seen", "sync_ver", "sync_alias" };
+        static readonly HashSet<string> LocalOnly = new HashSet<string> { "phone_op", "alembic_version", "backup_history", "sync_log", "sync_state", "sync_seen", "sync_ver", "sync_alias" };
         static readonly HashSet<string> ReceiptOwners = new HashSet<string> { "expense", "income", "advance", "payment", "letter" };
         static Db Db { get { return Api.Db; } }
         static string KeyFile { get { return Path.Combine(App.Work, "sync.key"); } }
@@ -292,7 +292,7 @@ namespace PileCompile
             });
         }
 
-        static T Ui<T>(Func<T> f)
+        internal static T Ui<T>(Func<T> f)
         {
             var w = MainForm.Instance;
             if (w == null || !w.IsHandleCreated) throw new Exception("window not ready");

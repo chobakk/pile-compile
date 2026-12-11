@@ -1,5 +1,6 @@
-// Pile Compile viewer for Android: read-only. Downloads the newest database copy that the main PC uploads
-// (release «viewer-data» of the private usage repo, see dotnet\src\Viewer.cs) and shows it in one WebView (assets/web).
+// Pile Compile for Android. Downloads the newest database copy that the main PC uploads (release «viewer-data» of the
+// private usage repo, see dotnet\src\Viewer.cs) and shows it in one WebView (assets/web). Edits (0.4.0) are written to this
+// copy at once and queued by app.js in outbox.json; send() uploads the queue, the main PC applies it (dotnet\src\Phone.cs).
 package com.pilecompile.viewer;
 
 import android.app.Activity;
@@ -38,7 +39,7 @@ public class Main extends Activity {
 
     synchronized void openDb() {
         if (db != null) { db.close(); db = null; }
-        if (dbFile.exists()) db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+        if (dbFile.exists()) db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READWRITE);
     }
 
     // Background: no timers (no data use). Back in front: fetch the newest copy (app.js sync() skips if one is running).
@@ -106,6 +107,39 @@ public class Main extends Activity {
                     getSharedPreferences("v", 0).edit().putString("name", name).apply();
                     js("onSync", "ok", name);
                 } catch (Exception e) { js("onSync", "err", String.valueOf(e.getMessage())); }
+            }).start();
+        }
+
+        /** write on the phone's copy (an edit, or a queued edit again after a new copy came); "" or the error */
+        @JavascriptInterface public String x(String sql, String args) {
+            synchronized (Main.this) {
+                if (db == null) return "هنوز اطلاعاتی دریافت نشده";
+                try {
+                    JSONArray a = new JSONArray(args == null || args.isEmpty() ? "[]" : args);
+                    Object[] p = new Object[a.length()];
+                    for (int i = 0; i < p.length; i++) p[i] = a.isNull(i) ? null : a.get(i);
+                    db.execSQL(sql, p);
+                    return "";
+                } catch (Exception e) { return String.valueOf(e.getMessage()); }
+            }
+        }
+
+        /** small text files next to the data (outbox.json): survive a new copy, an app update and a restart */
+        @JavascriptInterface public String get(String name) {
+            File f = new File(getFilesDir(), name.replaceAll("[^a-z.]", ""));
+            try (InputStream in = new java.io.FileInputStream(f)) { return new String(Fetch.readAll(in), "UTF-8"); } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public boolean put(String name, String text) {
+            File f = new File(getFilesDir(), name.replaceAll("[^a-z.]", "")), tmp = new File(f.getPath() + ".tmp");
+            try (java.io.OutputStream o = new java.io.FileOutputStream(tmp)) { o.write(text.getBytes("UTF-8")); } catch (Exception e) { return false; }
+            return tmp.renameTo(f);
+        }
+
+        /** async upload of queued edits: window.onSend(status, text): ok / err */
+        @JavascriptInterface public void send(String name, String json) {
+            new Thread(() -> {
+                try { Fetch.upload(token(), name, json); js("onSend", "ok", name); }
+                catch (Exception e) { js("onSend", "err", String.valueOf(e.getMessage())); }
             }).start();
         }
 

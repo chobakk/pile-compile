@@ -304,7 +304,7 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- backup page
         static readonly string[][] BackupKinds = { new[] { "manual", "دستی" }, new[] { "auto", "خودکار روزانه" }, new[] { "pre_restore", "ایمنی قبل از بازیابی" },
-            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" }, new[] { "pre_delete", "قبل از حذف بازه" } };
+            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" }, new[] { "pre_delete", "قبل از حذف بازه" }, new[] { "phone", "قبل از تغییرات گوشی" } };
 
         static object BackupsRoute(Dictionary<string, object> a)
         {

@@ -86,6 +86,8 @@ namespace PileCompile
             var key = o["key"] as Row ?? new Row();
             var set = o["set"] as Row ?? new Row();
             var seen = o["seen"] as Row ?? new Row();
+            if (kind == "rec") return Rec(key, set, seen, o.ContainsKey("del") && Equals(o["del"], true), ref tmp);
+            if (kind == "call") return CallOp(S(o, "route"), o["args"] as Row ?? new Row());
             if (key.ContainsKey("employee_id"))
             {
                 key["employee_id"] = Emp(key["employee_id"]);
@@ -153,6 +155,102 @@ namespace PileCompile
             return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
         }
 
+        // ---------------------------------------------------------------- "rec": one row of a register (1.9.22)
+        // key {t, id}; set/seen use the table's column names; del = delete. A negative id is a row made on the phone.
+        static readonly Dictionary<string, string[]> RecCols = new Dictionary<string, string[]> {
+            { "expense", new[] { "spent_on", "ledger", "person", "account", "category", "title", "qty", "unit", "unit_price", "amount", "notes" } },
+            { "income", new[] { "received_on", "kind", "payer", "amount", "notes" } },
+            { "payment", new[] { "paid_on", "payee", "national_id", "amount", "method", "account", "ref_no", "purpose", "notes" } },
+            { "advance", new[] { "employee_id", "paid_on", "amount", "account", "notes" } },
+            { "contractor", new[] { "name", "workshop_label", "role", "notes", "active" } } };
+
+        static object Rec(Row key, Row set, Row seen, bool del, ref long? tmp)
+        {
+            var t = S(key, "t");
+            if (t == null || !RecCols.ContainsKey(t)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
+            if (key["id"] != null && Money.L(key["id"]) < 0) { tmp = Money.L(key["id"]); key["id"] = Emp(key["id"]); }
+            if (set.ContainsKey("employee_id") && set["employee_id"] != null && Money.L(set["employee_id"]) < 0)
+            {
+                set["employee_id"] = Emp(set["employee_id"]);
+                if (set["employee_id"] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
+            }
+            long? id = key["id"] == null ? (long?)null : Money.L(key["id"]);
+            Row cur = null;
+            if (id != null)
+            {
+                cur = Db.Query("SELECT * FROM \"" + t + "\" WHERE id=?", id).FirstOrDefault();
+                if (cur == null) return del ? null : "این مورد روی رایانه اصلی حذف شده بود";
+                foreach (var f in set.Keys.Concat(seen.Keys).Distinct())
+                {
+                    object was; seen.TryGetValue(f, out was);
+                    object now; cur.TryGetValue(f, out now);
+                    if (seen.ContainsKey(f) && !Same(was, now)) return "روی رایانه اصلی تغییر کرده بود (" + Label(f) + ": " + Show(now) + ")";
+                }
+            }
+            else if (del) return null;  // made and deleted on the phone before the PC saw it
+            if (del)
+            {
+                if (t == "expense" || t == "income") Call("fin_delete", new Row { { "owner", t }, { "id", id } });
+                else if (t == "payment") Call("pay_delete", new Row { { "id", id } });
+                else if (t == "advance") Call("adv_delete", new Row { { "id", id } });
+                else return "حذف این مورد فقط روی رایانه اصلی";
+                return null;
+            }
+            Func<string, object> val = f => { object v; return set.TryGetValue(f, out v) ? v : cur != null && cur.TryGetValue(f, out v) ? v : null; };
+            Func<string, string> txt = f => { var v = val(f); return v == null ? null : f.EndsWith("_on") ? Jalali.FromIso(v) : Convert.ToString(v, CultureInfo.InvariantCulture); };
+            object r;
+            switch (t)
+            {
+                case "expense":
+                case "income":
+                {
+                    var args = new Row { { "owner", t }, { "id", id }, { "date", txt(t == "expense" ? "spent_on" : "received_on") } };
+                    foreach (var f in RecCols[t]) if (!f.EndsWith("_on")) args[f] = txt(f);
+                    r = Call("fin_save", args);
+                    break;
+                }
+                case "payment":
+                    if (id == null)
+                    {
+                        var args = new Row();
+                        foreach (var f in RecCols[t]) args[f] = txt(f);
+                        r = Call("pay_save", args);
+                    }
+                    else
+                    {
+                        foreach (var f in set.Keys.Where(RecCols[t].Contains)) Call("pay_save", new Row { { "id", id }, { "key", f }, { "text", txt(f) } });
+                        r = id;
+                    }
+                    break;
+                case "advance":
+                    if (id != null) return "ویرایش مساعده فقط روی رایانه اصلی؛ می‌توانید آن را حذف و دوباره ثبت کنید";
+                    Call("save_advance", new Row { { "date", txt("paid_on") }, { "employee_id", val("employee_id") }, { "amount", txt("amount") }, { "account", txt("account") }, { "notes", txt("notes") } });
+                    r = Db.Scalar("SELECT max(id) FROM advance");
+                    break;
+                default:  // contractor
+                    r = Call("contractor_save", new Row { { "id", id }, { "name", txt("name") }, { "workshop_label", txt("workshop_label") }, { "role", txt("role") },
+                        { "notes", txt("notes") }, { "active", val("active") == null || Money.L(val("active")) != 0 ? "True" : "False" } });
+                    break;
+            }
+            return tmp != null && r != null ? (object)Convert.ToInt64(r) : null;
+        }
+
+        // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
+        static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set" };
+        static object CallOp(string route, Row args)
+        {
+            if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
+            if (args.ContainsKey("employee_id") && args["employee_id"] != null && Money.L(args["employee_id"]) < 0)
+            {
+                args["employee_id"] = Emp(args["employee_id"]);
+                if (args["employee_id"] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
+            }
+            foreach (var k in new[] { "start", "end" })
+                if (args.ContainsKey(k) && args[k] is string && ((string)args[k]).Contains("-")) args[k] = Jalali.FromIso(args[k]);
+            Call(route, args);
+            return null;
+        }
+
         /// <summary>The PC's value now of every field an op of this kind can change. Null for a new person.</summary>
         static Row Current(string kind, Row key)
         {
@@ -201,7 +299,9 @@ namespace PileCompile
         static readonly Dictionary<string, string> Labels = new Dictionary<string, string> {
             { "status", "حضور" }, { "lunch", "ناهار" }, { "headcount", "تعداد نفر" }, { "transport", "سرویس" }, { "notes", "توضیحات" }, { "problems", "مشکلات" },
             { "first_name", "نام" }, { "last_name", "نام خانوادگی" }, { "national_id", "کد ملی" }, { "personnel_no", "شماره پرسنلی" }, { "job_title", "سمت" },
-            { "contractor_id", "پیمانکار" }, { "mobile", "موبایل" }, { "active", "فعال" } };
+            { "contractor_id", "پیمانکار" }, { "mobile", "موبایل" }, { "active", "فعال" }, { "amount", "مبلغ" }, { "spent_on", "تاریخ" }, { "received_on", "تاریخ" },
+            { "paid_on", "تاریخ" }, { "payee", "گیرنده" }, { "title", "شرح" }, { "category", "گروه" }, { "person", "شخص" }, { "account", "حساب" }, { "payer", "پرداخت‌کننده" },
+            { "kind", "نوع" }, { "method", "روش" }, { "ref_no", "شماره پیگیری" }, { "purpose", "بابت" }, { "name", "نام" }, { "workshop_label", "کارگاه" }, { "role", "نقش" } };
         static string Label(string f) { string l; return Labels.TryGetValue(f, out l) ? l : f.StartsWith("q") || f.StartsWith("l") ? "مقدار کار" : f; }
         static string Show(object v) { return v == null || (v is string && (string)v == "") ? "خالی" : Convert.ToString(v, CultureInfo.InvariantCulture); }
 

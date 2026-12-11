@@ -1,5 +1,6 @@
-// Phone edits (0.4.0; money, contractors, prices 0.5.0). An edit is written to the phone's copy at once and queued in outbox.json as one op:
+// Phone edits (0.4.0; money, contractors, prices 0.5.0; letters, goods forms, gate passes 0.6.0). An edit is written to the phone's copy at once and queued in outbox.json as one op:
 //   { id, at, who, kind, key, set, seen, title, st }   kind: att | piece | report | emp | rec (a register row, key {t, id}, del) | call (price/base pay)
+//   | form (a letter or goods form with rows: args = the desktop save route's args, seen = {updated_at})
 // set = only the fields the user changed, seen = what this phone showed for them. The queue is uploaded to the private repo
 // (A.send); the main PC applies it when its app is open and refuses an op if one of those fields changed there meanwhile
 // (dotnet\src\Phone.cs: the PC wins). st: wait (not sent yet) > sent > ok / refused, read back from phone_op in a newer copy.
@@ -48,6 +49,7 @@ const REC = {
   expense: { name: 'هزینه', date: 'spent_on', cols: ['spent_on', 'ledger', 'person', 'account', 'category', 'title', 'qty', 'unit', 'unit_price', 'amount', 'notes'] },
   income: { name: 'درآمد', date: 'received_on', cols: ['received_on', 'kind', 'payer', 'amount', 'notes'] },
   contractor: { name: 'پیمانکار', cols: ['name', 'workshop_label', 'role', 'notes', 'active'] },
+  gp_pass: { name: 'گیت پاس', cols: ['kind', 'national_id', 'first_name', 'last_name', 'id_no', 'father', 'unit', 'role', 'start_date', 'days', 'face_place', 'tracking', 'yellow', 'white', 'notes'] },
 };
 const tableCols = {};
 function colsOf(t) { return tableCols[t] = tableCols[t] || q(`PRAGMA table_info(${t})`); }
@@ -99,7 +101,36 @@ LOCAL.rec = (k, s, o) => {
   }
   for (const [f, v] of Object.entries(s)) if (REC[k.t].cols.includes(f)) x(`UPDATE ${k.t} SET ${f} = ? WHERE id = ?`, [norm(v) === null && f !== 'active' ? null : v, k.id]);
 };
-LOCAL.call = () => {};  // dated prices and base pay: the PC works out the periods; the next copy shows them
+LOCAL.call = (k, s, o) => {  // dated prices and base pay: the PC works out the periods; the next copy shows them
+  if (o && o.route === 'exit_back') x(`UPDATE exit_item SET back_date = ? WHERE form_id = ? AND back_date IS NULL`, [o.args.date, o.args.id]);
+};
+// letters and goods forms: header columns (form arg -> column) and their rows
+const FORM = {
+  letter: { name: 'نامه', head: { date: 'letter_date', number: 'number', attachment: 'attachment', recipient_title: 'recipient_title', recipient_name: 'recipient_name', subject: 'subject',
+                                  greeting: 'greeting', body: 'body', closing: 'closing', signer: 'signer', notes: 'notes' } },
+  entry_form: { name: 'ورود کالا', head: { date: 'form_date', number: 'number', code: 'code', notes: 'notes' }, items: 'entry_item',
+                cols: ['description', 'quantity', 'unit', 'registry', 'serial', 'notes'] },
+  exit_form: { name: 'خروج موقت', head: { date: 'form_date', person: 'person', company: 'company', gate: 'gate', purpose: 'purpose', notes: 'notes' }, items: 'exit_item',
+               cols: ['description', 'serial', 'quantity', 'unit', 'reason', 'out_date', 'back_date', 'notes'] },
+};
+function fillRow(t, id, vals) {  // insert a row the phone made, with every NOT NULL column filled
+  if (q(`SELECT 1 x FROM ${t} WHERE id = ?`, [String(id)]).length) return;
+  const fill = { created_at: stampNow(), updated_at: stampNow(), source: 'phone', ledger: 'card', payee_kind: 'other', active: 1, kind: 'staff', ...vals };
+  const need = colsOf(t).filter(c => c.name !== 'id' && c.notnull && c.dflt_value == null).map(c => c.name);
+  x(`INSERT INTO ${t}(id, ${need.join(', ')}) VALUES(?${', ?'.repeat(need.length)})`,
+    [id, ...need.map(c => fill[c] ?? (/INT|FLOAT|REAL|BOOL/i.test((colsOf(t).find(z => z.name === c) || {}).type) ? 0 : ''))]);
+}
+LOCAL.form = (k, s, o) => {
+  const f = FORM[k.t], a = o.args;
+  const head = Object.entries(f.head).map(([arg, col]) => [col, arg === 'attachment' ? (a[arg] === 'True' ? 1 : 0) : norm(a[arg]) === null ? null : a[arg]]);
+  if (k.id < 0) fillRow(k.t, k.id, Object.fromEntries(head));
+  for (const [col, v] of head) x(`UPDATE ${k.t} SET ${col} = ? WHERE id = ?`, [v, k.id]);
+  (a.items || []).forEach((it, n) => {
+    if (it.id < 0) fillRow(f.items, it.id, { form_id: k.id, row_no: n + 1 });
+    for (const c of f.cols) x(`UPDATE ${f.items} SET ${c} = ? WHERE id = ?`, [norm(it[c]) === null ? null : it[c], it.id]);
+    x(`UPDATE ${f.items} SET row_no = ? WHERE id = ?`, [n + 1, it.id]);
+  });
+};  // dated prices and base pay: the PC works out the periods; the next copy shows them
 
 /** A register row deleted on the phone; seen = the row as the phone showed it (the PC refuses if it changed there). */
 function delRec(t, id, title) {
@@ -281,7 +312,7 @@ function bindEdits(el) {
   el.querySelectorAll('[data-piece]').forEach(b => b.onclick = () => pieceForm(b.dataset.piece ? +b.dataset.piece : null));
   el.querySelectorAll('[data-emp]').forEach(b => b.onclick = () => empForm(b.dataset.emp === '' ? null : +b.dataset.emp));
   el.querySelectorAll('[data-con]').forEach(b => b.onclick = () => recForm('contractor', b.dataset.con === '' ? null : +b.dataset.con));
-  bindFin(el);
+  bindFin(el); bindForms(el);
 }
 function alertMsg(t) { const s = $('#stamp'); s.textContent = t; s.classList.add('bad'); setTimeout(() => { s.classList.remove('bad'); s.textContent = stamp(); }, 4000); }
 
@@ -402,6 +433,97 @@ function wageForm(id, name, v) {
     queueCall('wage_set', { employee_id: id, key: 'daily', value: String(f.value), start: f.start }, `حقوق پایه ${name}: ${num(f.value)} از ${fa(toJal(f.start))}`);
   }));
 }
+// ---------------------------------------------------------------- «فرم‌ها» page: letters, goods in, goods out, gate passes
+let formTab = 'letter', formFilter = '';
+const FORM_TABS = [['letter', 'نامه'], ['entry_form', 'ورود کالا'], ['exit_form', 'خروج موقت'], ['gp_pass', 'گیت پاس']];
+function formsPage() {
+  let h = `<div class="actions">${FORM_TABS.map(([k, t]) => `<button data-formtab="${k}"${k === formTab ? ' class="primary"' : ''}>${t}</button>`).join('')}</div>
+    <div class="actions"><button data-newform="${formTab}">+ ${formTab === 'gp_pass' ? 'گیت پاس' : FORM[formTab].name} جدید</button></div>
+    <input type="search" id="find2" placeholder="جستجو" value="${esc(formFilter)}">`;
+  const rows = {
+    letter: () => q(`SELECT id, letter_date d, coalesce(number, '') no, coalesce(subject, '') a, coalesce(recipient_title, '') || ' ' || coalesce(recipient_name, '') b FROM letter ORDER BY letter_date DESC, id DESC LIMIT 300`),
+    entry_form: () => q(`SELECT f.id, f.form_date d, coalesce(f.code, f.number, '') no, coalesce(group_concat(i.description, '، '), '') a, coalesce(f.notes, '') b FROM entry_form f LEFT JOIN entry_item i ON i.form_id = f.id
+                        GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC LIMIT 300`),
+    exit_form: () => q(`SELECT f.id, f.form_date d, '' no, coalesce(group_concat(i.description, '، '), '') a, f.person || coalesce(' · ' || f.company, '') ||
+                        CASE WHEN sum(i.back_date IS NULL AND i.id IS NOT NULL) > 0 THEN ' · بیرون' ELSE ' · عودت شد' END b FROM exit_form f LEFT JOIN exit_item i ON i.form_id = f.id GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC LIMIT 300`),
+    gp_pass: () => q(`SELECT id, NULL d, national_id no, coalesce(first_name, '') || ' ' || coalesce(last_name, '') a, CASE kind WHEN 'guest' THEN 'مهمان' ELSE 'لیست اصلی' END || coalesce(' · ' || role, '') || coalesce(' · از ' || start_date, '') b
+                      FROM gp_pass ORDER BY kind DESC, last_name, first_name`),
+  }[formTab]();
+  const f = formFilter.trim(), shown = f ? rows.filter(r => `${r.no} ${r.a} ${r.b}`.includes(f) || fa(`${r.no}`).includes(f)) : rows;
+  return h + `<p class="msg">${num(shown.length)} مورد · برای ویرایش روی هر ردیف بزنید</p><div class="card">${shown.map(r => `<div class="row tap" data-form="${formTab}:${r.id}">
+    <span>${esc(r.a || '—')}<br><span class="m">${esc(r.b)}</span></span><span class="m" style="text-align:left">${r.no !== '' ? esc(fa(r.no)) + '<br>' : ''}${r.d ? esc(fa(toJal(r.d))) : ''}</span></div>`).join('') || '<div class="m">چیزی نیست</div>'}</div>`;
+}
+function formEdit(t, id) {
+  if (t === 'gp_pass') return gpForm(id);
+  const f = FORM[t], cur = id != null ? q(`SELECT * FROM ${t} WHERE id = ?`, [String(id)])[0] : null;
+  const items = f.items ? (id != null ? q(`SELECT * FROM ${f.items} WHERE form_id = ? ORDER BY row_no, id`, [String(id)]) : []) : [];
+  const head = Object.fromEntries(Object.entries(f.head).map(([arg, col]) => [arg, cur ? cur[col] : null]));
+  if (!cur) { head.date = today(); if (t === 'letter') { head.signer = 'mahmoudian'; } if (t === 'exit_form') { head.gate = 'مشترک/19'; head.purpose = 'جهت تعمیر و عودت'; } }
+  const H = {
+    letter: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'number', label: 'شماره (خالی = شماره بعدی)', type: 'num' },
+      { k: 'signer', label: 'امضاکننده', type: 'select', options: [['عنایت اله محمودیان مهر', 'mahmoudian'], ['احمدرضا کاروان', 'karvan']] },
+      { k: 'recipient_title', label: 'عنوان گیرنده' }, { k: 'recipient_name', label: 'نام گیرنده' }, { k: 'subject', label: 'موضوع *' }, { k: 'greeting', label: 'سلام / خطاب' },
+      { k: 'body', label: 'متن نامه', type: 'area' }, { k: 'closing', label: 'پایان' }, { k: 'attachment', label: '', type: 'check', text: 'پیوست دارد' }, { k: 'notes', label: 'یادداشت' }],
+    entry_form: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'number', label: 'شماره فرم *', type: 'num' }, { k: 'notes', label: 'توضیحات' }],
+    exit_form: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'person', label: 'نماینده *' }, { k: 'company', label: 'شرکت' }, { k: 'gate', label: 'گیت' }, { k: 'purpose', label: 'منظور' }, { k: 'notes', label: 'توضیحات' }],
+  }[t].map(z => ({ ...z, value: z.k === 'attachment' ? !!head.attachment : head[z.k] }));
+  const IL = { description: 'شرح کالا', quantity: 'تعداد', unit: 'واحد', serial: 'سریال', reason: 'علت' };
+  const shownCols = t === 'entry_form' ? ['description', 'quantity', 'unit', 'serial'] : ['description', 'serial', 'quantity', 'unit', 'reason'];
+  const rowsAll = [...items, ...Array.from({ length: 3 }, () => ({ id: null }))];
+  const itemFields = f.items ? rowsAll.flatMap((it, n) => shownCols.map(c => ({ k: `i${n}_${c}`, label: `ردیف ${fa(n + 1)} – ${IL[c]}`, type: c === 'quantity' ? 'num' : 'text', value: it[c] }))) : [];
+  const extra = t === 'exit_form' && id != null && items.some(i => !i.back_date) ? { text: 'عودت شد', onClick: () => askWho(() => {
+    queueCall('exit_back', { id, date: today() }, `عودت کالاهای خروج موقت ${fa(toJal(cur.form_date))} – ${cur.person}`); LOCAL.call({}, {}, { route: 'exit_back', args: { id, date: today() } }); draw(); }) } : null;
+  askWho(() => form((id != null ? 'ویرایش ' : '') + f.name + (id != null ? '' : ' جدید'), [...H, ...itemFields], v => {
+    const args = {};
+    for (const arg of Object.keys(f.head)) args[arg] = arg in v ? v[arg] : head[arg];
+    if (t === 'letter') { if (!v.subject) throw new Error('موضوع نامه را بنویسید'); args.attachment = v.attachment ? 'True' : 'False'; args.number = v.number == null ? (cur ? cur.number : null) : v.number; }
+    if (t === 'entry_form' && v.number == null) throw new Error('شماره فرم را بنویسید');
+    if (t === 'exit_form' && !v.person) throw new Error('نام نماینده را بنویسید');
+    if (!args.date) throw new Error('تاریخ را بنویسید');
+    for (const k of ['number']) if (args[k] != null) args[k] = String(args[k]);
+    if (f.items) {
+      args.items = rowsAll.map((it, n) => {
+        const r = { id: it.id ?? -(Date.now() * 10 + n) };
+        for (const c of f.cols) r[c] = shownCols.includes(c) ? v[`i${n}_${c}`] : it[c] ?? null;
+        if (r.quantity != null) r.quantity = String(r.quantity);
+        return r;
+      }).filter(r => r.id > 0 || r.description || r.serial);
+      if (!args.items.length) throw new Error('حداقل یک ردیف کالا بنویسید');
+    }
+    const key = { t, id: id != null ? id : -Date.now() };
+    const op = { kind: 'form', key, args, set: {}, seen: cur ? { updated_at: cur.updated_at } : {}, title: `${f.name} ${fa(toJal(args.date))}${t === 'letter' ? ' – ' + args.subject : t === 'exit_form' ? ' – ' + args.person : ' شماره ' + fa(args.number)}` };
+    LOCAL.form(key, {}, op);
+    queue(op);
+  }, extra));
+}
+function gpForm(id) {
+  const cur = id != null ? CUR.rec({ t: 'gp_pass', id }) : { kind: 'staff' };
+  const L = [['first_name', 'نام'], ['last_name', 'نام خانوادگی'], ['father', 'نام پدر'], ['id_no', 'شماره شناسنامه'], ['unit', 'واحد / بخش'], ['role', 'سمت'],
+             ['start_date', 'تاریخ (مثل ۱۴۰۵/۰۹/۱۷)'], ['days', 'مدت (روز)'], ['face_place', 'محل زدن فیس'], ['tracking', 'کد رهگیری']];
+  const fields = [...(id == null ? [{ k: 'kind', label: 'فهرست', type: 'select', options: [['لیست اصلی (پرسنل)', 'staff'], ['مهمان', 'guest']] }, { k: 'national_id', label: 'کد ملی *' }] : []),
+    ...L.map(([k, label]) => ({ k, label, type: k === 'days' ? 'num' : 'text' })), { k: 'yellow', label: '', type: 'check', text: 'پاس زرد' }, { k: 'white', label: '', type: 'check', text: 'پاس سفید' },
+    { k: 'notes', label: 'یادداشت', type: 'area' }].map(f => ({ ...f, value: cur[f.k] }));
+  const name = `${cur.first_name || ''} ${cur.last_name || ''}`.trim();
+  askWho(() => form(id != null ? `گیت پاس ${name}` : 'گیت پاس جدید', fields, v => {
+    if (id == null) {
+      v.national_id = en(v.national_id);
+      if (!/^\d{8,12}$/.test(v.national_id)) throw new Error('کد ملی را بنویسید');
+      if (v.kind === 'staff' && !q(`SELECT 1 x FROM employee WHERE national_id = ?`, [v.national_id]).length) throw new Error('این کد ملی در پرسنل نیست؛ اول در «پرسنل» ثبتش کنید یا «مهمان» را انتخاب کنید');
+      const e = q(`SELECT first_name, last_name, father_name FROM employee WHERE national_id = ?`, [v.national_id])[0];
+      if (e) { v.first_name = v.first_name || e.first_name; v.last_name = v.last_name || e.last_name; v.father = v.father || e.father_name; }
+    }
+    if (v.start_date) { v.start_date = en(v.start_date); if (!toIso(v.start_date)) throw new Error('تاریخ را مثل ۱۴۰۵/۰۹/۱۷ بنویسید'); }
+    edit('rec', { t: 'gp_pass', id: id != null ? id : -Date.now() }, v, `گیت پاس ${`${v.first_name || ''} ${v.last_name || ''}`.trim() || name}`);
+  }, id != null ? { text: 'حذف', onClick: () => form(`گیت پاس ${name} حذف شود؟`, [], () => delRec('gp_pass', id, `حذف گیت پاس ${name}`), null, 'بله، حذف شود') } : null));
+}
+function bindForms(el) {
+  el.querySelectorAll('[data-formtab]').forEach(b => b.onclick = () => { formTab = b.dataset.formtab; formFilter = ''; draw(); });
+  el.querySelectorAll('[data-newform]').forEach(b => b.onclick = () => formEdit(b.dataset.newform, null));
+  el.querySelectorAll('[data-form]').forEach(b => b.onclick = () => { const [t, id] = b.dataset.form.split(':'); formEdit(t, +id); });
+  const f = $('#find2');
+  if (f) f.oninput = () => { formFilter = f.value; const pos = f.selectionStart; draw(); const n = $('#find2'); n.focus(); n.setSelectionRange(pos, pos); };
+}
+
 function bindFin(el) {
   el.querySelectorAll('[data-fintab]').forEach(b => b.onclick = () => { finTab = b.dataset.fintab; draw(); });
   el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {

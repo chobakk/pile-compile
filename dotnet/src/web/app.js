@@ -1724,15 +1724,16 @@ ${names}
       const mp = monthPicker(d0.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp, $(`<span class="grow"></span>`));
       const pdfP = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtP = $(`<button>${icon('printer')} چاپ</button>`); bar.append(viewBtn(pdfP), pdfP, prtP);
-      const note = $(`<p class="muted note">فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی ·
+      const note = $(`<p class="muted note">فقط پرسنل محمودیان · ساعت نهایی = (روز حضور − روز کنتراتی) × ۱۰ − کسورات + اضافه‌کار · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی + پاداش ·
         خالص پرداختی = حقوق نهایی − مساعده‌های همان ماه − بدهی ماه قبل · خالص منفی، بدهی ماه بعد می‌شود · ماه‌های بعد از آخرین فایل «کارکرد» را برنامه حساب می‌کند؛
-        روز کنتراتی، کسورات و اضافه‌کار را با دوبار کلیک در جدول تایپ کنید</p>`);
+        روز کنتراتی، کسورات، اضافه‌کار و پاداش (ریال) را با دوبار کلیک در جدول تایپ کنید</p>`);
       const staff = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' }, { key: 'job', title: 'سمت' },
         { key: 'daily_wage', title: 'مزد روزانه', kind: 'money' }, { key: 'attendance_days', title: 'روز حضور', kind: 'num', total: 1 },
         { key: 'contract_days', title: 'روز کنتراتی', kind: 'num', total: 1, edit: 1 }, { key: 'wage_days', title: 'روز مزد', kind: 'num', total: 1 },
         { key: 'hourly_deduction_h', title: 'کسر ساعتی', kind: 'num', edit: 1 }, { key: 'incentive_ot_h', title: 'اضافه‌کار تشویقی', kind: 'num', edit: 1 },
         { key: 'hourly_ot_h', title: 'اضافه‌کار ساعتی', kind: 'num', edit: 1 }, { key: 'final_hours', title: 'ساعت نهایی', kind: 'num', total: 1 },
-        { key: 'piecework_amount', title: 'کنتراتی', kind: 'money', total: 1 }, { key: 'final_pay', title: 'حقوق نهایی', kind: 'money', total: 1 },
+        { key: 'piecework_amount', title: 'کنتراتی', kind: 'money', total: 1 }, { key: 'bonus', title: 'پاداش (ریال)', kind: 'money', total: 1, edit: 1 },
+        { key: 'final_pay', title: 'حقوق نهایی', kind: 'money', total: 1 },
         { key: 'advance', title: 'مساعده ماه', kind: 'money', total: 1 }, { key: 'debt', title: 'بدهی ماه قبل', kind: 'money', total: 1 },
         { key: 'net_pay', title: 'خالص پرداختی', kind: 'money', total: 1 }],
         { empty: ['cash-multiple', 'حضور یا تولیدی برای این ماه ثبت نشده', ''], title: 'کارکرد و حقوق',
@@ -1965,7 +1966,7 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «روز مزد» = آن روز روزمزد بوده؛ مقدار ثبت می‌شود ولی پول کارمزدی ندارد',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
@@ -1986,7 +1987,7 @@ ${names}
                 { key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }, { key: 'day_wage', title: 'روز مزد', kind: 'tick', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
                   // «تکی»: he worked alone that day: paid his own quantity only (برش: not pooled with that day's crew)
-                  // «روز مزد»: on day wage for this task that day: quantity kept, no piece money. Ticking one clears the other.
+                  // «روز مزد»: that day is also paid as a day-wage day in کارکرد و حقوق; piece money stays. The two ticks are independent.
                   onEdit: (r, k, v) => k === 'solo' || k === 'day_wage' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v ? '1' : '' }).then(() => (load(), { [k]: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
                   onOpen: r => pieceDialog(r.employee_id, r.date, load),

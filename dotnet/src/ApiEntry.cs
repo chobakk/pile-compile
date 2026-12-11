@@ -153,7 +153,7 @@ namespace PileCompile
         }
 
         /// <summary>«تکی» or «روز مزد» on/off for one person, day and task (sheet group): all his rows of that task that day.
-        /// The two exclude each other: turning one on turns the other off.</summary>
+        /// The two are independent (user 2026-12-11: روز مزد adds the day wage on top of the piece money).</summary>
         static object PieceFlag(Dictionary<string, object> a)
         {
             var date = Iso(a, "date");
@@ -162,7 +162,7 @@ namespace PileCompile
             var sheet = Money.PersonSheets.FirstOrDefault(g => g[1] == group);
             if (sheet == null) throw new ArgumentException("برگه نامعتبر");
             bool wage = S(a, "flag") == "day_wage", on = !string.IsNullOrEmpty(S(a, "on"));
-            Db.Exec("UPDATE piecework_entry SET " + (wage ? "day_wage" : "solo") + "=?" + (on ? ", " + (wage ? "solo" : "day_wage") + "=0" : "") +
+            Db.Exec("UPDATE piecework_entry SET " + (wage ? "day_wage" : "solo") + "=?" +
                     ", updated_at=? WHERE work_date=? AND employee_id=? AND work_item_id IN (SELECT id FROM work_item WHERE \"group\"=?)",
                     on ? 1 : 0, Entry.Now, date, emp, group);
             AddAudit("update", "piecework", "PieceworkEntry", null, null, null, null,

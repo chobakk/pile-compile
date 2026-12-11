@@ -93,7 +93,7 @@ namespace PileCompile
 
         /// <summary>برش is paid per day as a crew: each item's bundles of the day are shared equally by everyone who cut that day.
         /// «تکی» (any task) that day: he worked alone, gets his own quantity and, for برش, is not in that day's crew.
-        /// «روز مزد» (any task) that day: he was on day wage for it, so the quantity is kept but no piece money (the day wage pays him); not in the برش crew either.
+        /// «روز مزد» does not change the piece money (user 2026-12-11: he gets both); it only makes that day a day-wage day in کارکرد و حقوق.
         /// A flag on any of his rows of that task and day covers all of them.</summary>
         static List<Entry> ShareCut(List<Entry> entries)
         {
@@ -101,9 +101,9 @@ namespace PileCompile
             Func<Entry, string> key = x => x.D + "|" + x.E.Id + "|" + x.W.Group;
             var solo = new HashSet<string>(entries.Where(x => x.Solo).Select(key));
             var wage = new HashSet<string>(entries.Where(x => x.DayWage).Select(key));
-            foreach (var x in entries.Where(x => solo.Contains(key(x)) || wage.Contains(key(x))))
-            { x.DayWage = wage.Contains(key(x)); x.Solo = !x.DayWage; x.PayQty = x.DayWage ? 0 : x.Qty ?? 0; outl.Add(x); }
-            entries = entries.Where(x => !solo.Contains(key(x)) && !wage.Contains(key(x))).ToList();
+            foreach (var x in entries) x.DayWage = wage.Contains(key(x));
+            foreach (var x in entries.Where(x => solo.Contains(key(x)))) { x.Solo = true; x.PayQty = x.Qty ?? 0; outl.Add(x); }
+            entries = entries.Where(x => !solo.Contains(key(x))).ToList();
             var totKeys = new List<Tuple<string, Item>>();
             var tot = new Dictionary<Tuple<string, long>, double>();
             var own = new Dictionary<Tuple<string, long, long>, Entry>();
@@ -126,7 +126,8 @@ namespace PileCompile
                 {
                     Entry o;
                     own.TryGetValue(Tuple.Create(k.Item1, k.Item2.Id, e.Id), out o);
-                    outl.Add(new Entry { W = k.Item2, E = e, D = k.Item1, Qty = o != null ? o.Qty : 0, Notes = o != null ? o.Notes : null, PayQty = t / crew[k.Item1].Count });
+                    outl.Add(new Entry { W = k.Item2, E = e, D = k.Item1, Qty = o != null ? o.Qty : 0, Notes = o != null ? o.Notes : null, PayQty = t / crew[k.Item1].Count,
+                        DayWage = wage.Contains(k.Item1 + "|" + e.Id + "|" + k.Item2.Group) });
                 }
             }
             return outl.OrderBy(x => x.D, StringComparer.Ordinal).ThenBy(x => x.E.Last ?? "", StringComparer.Ordinal).ToList();
@@ -317,7 +318,7 @@ namespace PileCompile
         }
 
         // ---------------------------------------------------------------- payroll: _app_months / _calc / compute_payroll / ensure_payroll
-        static readonly string[] PayInputs = { "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h" };
+        static readonly string[] PayInputs = { "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "bonus" };
         const string ManualCdays = "روز کنتراتی دستی";
         // paid outside this app (managers: احمدرضا کاروان، عنایت اله محمودیان مهر): attendance only, never on money pages (user 2026-12-08)
         public const string NoMoney = "e.national_id NOT IN ('1284721191','4240090954')";
@@ -348,11 +349,11 @@ namespace PileCompile
             // کسر انضباطی removed from کارکرد و حقوق (user 2026-12-08): no longer deducted, column hidden
             double hours = (g("attendance_days") - g("contract_days")) * 10 - g("hourly_deduction_h") + g("incentive_ot_h") + g("hourly_ot_h");
             r["final_hours"] = hours;
-            if (FixedPay.ContainsKey(nid)) r["final_pay"] = FixedPay[nid];
-            else r["final_pay"] = Truthy(r["daily_wage"]) ? (object)(Round(hours * L(r["daily_wage"]) / 10) + L(r["piecework_amount"])) : null;
+            if (FixedPay.ContainsKey(nid)) r["final_pay"] = FixedPay[nid] + L(r["bonus"]);
+            else r["final_pay"] = Truthy(r["daily_wage"]) ? (object)(Round(hours * L(r["daily_wage"]) / 10) + L(r["piecework_amount"]) + L(r["bonus"])) : null;
         }
 
-        static readonly string[] PayCols = { "daily_wage", "attendance_days", "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "final_hours", "piecework_amount", "final_pay" };
+        static readonly string[] PayCols = { "daily_wage", "attendance_days", "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "final_hours", "piecework_amount", "bonus", "final_pay" };
 
         public static void ComputePayroll(int year, int month)
         {
@@ -364,10 +365,11 @@ namespace PileCompile
             var mah = Db.Scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'");
             var present = Db.Query("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
                 .ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
-            // روز کنتراتی = present days with piece work; «روز مزد» rows don't count (that day is paid as day wage)
+            // روز کنتراتی = present days with piece work; a day with «روز مزد» on any of his rows doesn't count (it is paid as day wage too)
             var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p JOIN attendance t
                     ON t.employee_id = p.employee_id AND t.work_date = p.work_date AND t.status = 'present'
-                    WHERE p.work_date BETWEEN ? AND ? AND p.day_wage = 0 GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
+                    WHERE p.work_date BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id
+                    AND q.work_date = p.work_date AND q.day_wage = 1) GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
             foreach (var r in Db.Query("SELECT employee_id FROM piecework_entry WHERE work_date BETWEEN ? AND ?", a, b))
                 if (!pdays.ContainsKey(L(r["employee_id"]))) pdays[L(r["employee_id"])] = 0;
             var have = Db.Query("SELECT * FROM payroll_record WHERE year=? AND month=?", year, month).ToDictionary(r => L(r["employee_id"]));
@@ -379,7 +381,7 @@ namespace PileCompile
                 if (!ids.Contains(eid)) continue;
                 Row r;
                 bool isNew = !have.TryGetValue(eid, out r);
-                if (isNew) r = new Row { { "notes", null }, { "contract_days", null }, { "disciplinary_h", null }, { "hourly_deduction_h", null }, { "incentive_ot_h", null }, { "hourly_ot_h", null } };
+                if (isNew) r = new Row { { "notes", null }, { "bonus", null }, { "contract_days", null }, { "disciplinary_h", null }, { "hourly_deduction_h", null }, { "incentive_ot_h", null }, { "hourly_ot_h", null } };
                 var before = PayCols.ToDictionary(c => c, c => r.ContainsKey(c) ? r[c] : null);
                 var wage = Db.Query(@"SELECT daily_wage FROM wage_rate WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
                         ORDER BY effective_from DESC", eid, b, a);

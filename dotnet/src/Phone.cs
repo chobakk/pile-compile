@@ -1,4 +1,4 @@
-// Phone edits (1.9.21). PileViewer saves an edit on its own copy at once and queues it as a small op; it uploads the queue
+// Phone edits (1.9.21). The phone app ساخت شمع (separate project pile-compile-android) saves an edit on its own copy at once and queues it as a small op; it uploads the queue
 // as ops-<utc>-<rand>.json, an asset of release «phone-edits» in the private usage repo. The main PC (Viewer.IsMain), while
 // the app is open, pulls those files every minute (Viewer.Tick) and for each op:
 //   * skips it when phone_op already has its id (a file is never applied twice, even if its delete failed);

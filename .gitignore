@@ -33,9 +33,6 @@ dotnet/data.zip
 dotnet/usage.key
 
 # phone viewer: signing key and build output
-android/keys/
-android/obj/
-android/out/
 
 # password for dotnet/templates.enc (GitHub secret TEMPLATES_PASS)
 dotnet/templates.pass

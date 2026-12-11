@@ -48,6 +48,7 @@ namespace PileCompile
         {
             db.Exec(@"CREATE TABLE IF NOT EXISTS phone_op (id TEXT PRIMARY KEY, device TEXT, who TEXT, at TEXT, kind TEXT, title TEXT,
                       status TEXT NOT NULL, msg TEXT, tmp INTEGER, new_id INTEGER, applied_at TEXT NOT NULL)");
+            db.Exec("CREATE TABLE IF NOT EXISTS phone_seen (t TEXT NOT NULL, id INTEGER NOT NULL, stamp TEXT, PRIMARY KEY (t, id))");  // a form's updated_at after a phone edit
         }
 
         /// <summary>UI thread. Applies the ops of one file in order; returns how many were applied.</summary>
@@ -88,6 +89,7 @@ namespace PileCompile
             var seen = o["seen"] as Row ?? new Row();
             if (kind == "rec") return Rec(key, set, seen, o.ContainsKey("del") && Equals(o["del"], true), ref tmp);
             if (kind == "call") return CallOp(S(o, "route"), o["args"] as Row ?? new Row());
+            if (kind == "form") return Form(key, o["args"] as Row ?? new Row(), seen, ref tmp);
             if (key.ContainsKey("employee_id"))
             {
                 key["employee_id"] = Emp(key["employee_id"]);
@@ -162,7 +164,8 @@ namespace PileCompile
             { "income", new[] { "received_on", "kind", "payer", "amount", "notes" } },
             { "payment", new[] { "paid_on", "payee", "national_id", "amount", "method", "account", "ref_no", "purpose", "notes" } },
             { "advance", new[] { "employee_id", "paid_on", "amount", "account", "notes" } },
-            { "contractor", new[] { "name", "workshop_label", "role", "notes", "active" } } };
+            { "contractor", new[] { "name", "workshop_label", "role", "notes", "active" } },
+            { "gp_pass", new[] { "kind", "national_id", "first_name", "last_name", "id_no", "father", "unit", "role", "start_date", "days", "face_place", "tracking", "yellow", "white", "notes" } } };
 
         static object Rec(Row key, Row set, Row seen, bool del, ref long? tmp)
         {
@@ -193,6 +196,7 @@ namespace PileCompile
                 if (t == "expense" || t == "income") Call("fin_delete", new Row { { "owner", t }, { "id", id } });
                 else if (t == "payment") Call("pay_delete", new Row { { "id", id } });
                 else if (t == "advance") Call("adv_delete", new Row { { "id", id } });
+                else if (t == "gp_pass") Call("gp_delete", new Row { { "table", "gp_pass" }, { "id", id } });
                 else return "حذف این مورد فقط روی رایانه اصلی";
                 return null;
             }
@@ -227,6 +231,20 @@ namespace PileCompile
                     Call("save_advance", new Row { { "date", txt("paid_on") }, { "employee_id", val("employee_id") }, { "amount", txt("amount") }, { "account", txt("account") }, { "notes", txt("notes") } });
                     r = Db.Scalar("SELECT max(id) FROM advance");
                     break;
+                case "gp_pass":
+                    if (id == null)
+                    {
+                        var args = new Row();
+                        foreach (var f in RecCols[t]) args[f] = f == "yellow" || f == "white" ? (Money.L(val(f)) != 0 ? "1" : null) : txt(f);
+                        r = Call("gp_save", args);
+                    }
+                    else
+                    {
+                        foreach (var f in set.Keys.Where(f => RecCols[t].Contains(f) && f != "kind" && f != "national_id"))
+                            Call("gp_save", new Row { { "id", id }, { "key", f }, { "text", f == "yellow" || f == "white" ? (Money.L(val(f)) != 0 ? "1" : null) : txt(f) } });
+                        r = id;
+                    }
+                    break;
                 default:  // contractor
                     r = Call("contractor_save", new Row { { "id", id }, { "name", txt("name") }, { "workshop_label", txt("workshop_label") }, { "role", txt("role") },
                         { "notes", txt("notes") }, { "active", val("active") == null || Money.L(val("active")) != 0 ? "True" : "False" } });
@@ -236,7 +254,7 @@ namespace PileCompile
         }
 
         // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
-        static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set" };
+        static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back" };
         static object CallOp(string route, Row args)
         {
             if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
@@ -245,10 +263,50 @@ namespace PileCompile
                 args["employee_id"] = Emp(args["employee_id"]);
                 if (args["employee_id"] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
             }
-            foreach (var k in new[] { "start", "end" })
+            if (args.ContainsKey("id") && args["id"] != null && Money.L(args["id"]) < 0)
+            {
+                args["id"] = Emp(args["id"]);
+                if (args["id"] == null) return "این مورد جدید روی رایانه اصلی ثبت نشده بود";
+            }
+            foreach (var k in new[] { "start", "end", "date" })
                 if (args.ContainsKey(k) && args[k] is string && ((string)args[k]).Contains("-")) args[k] = Jalali.FromIso(args[k]);
             Call(route, args);
             return null;
+        }
+
+        // ---------------------------------------------------------------- "form": a letter or a goods form with its rows (1.9.23)
+        // key {t, id}; args = what the desktop page sends to its save route (ISO dates); seen.updated_at = the form as the phone saw it.
+        // A form changed on the PC since then is refused as a whole. Rows the phone added have no id; rows are never deleted (as on the PC).
+        static readonly Dictionary<string, string> FormRoutes = new Dictionary<string, string> { { "letter", "letter_save" }, { "entry_form", "inb_save" }, { "exit_form", "exit_save" } };
+        static object Form(Row key, Row args, Row seen, ref long? tmp)
+        {
+            var t = S(key, "t");
+            if (t == null || !FormRoutes.ContainsKey(t)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
+            if (key["id"] != null && Money.L(key["id"]) < 0) { tmp = Money.L(key["id"]); key["id"] = Emp(key["id"]); }
+            long? id = key["id"] == null ? (long?)null : Money.L(key["id"]);
+            if (id != null)
+            {
+                var now = Db.Scalar("SELECT updated_at FROM \"" + t + "\" WHERE id=?", id);
+                if (now == null) return "این فرم روی رایانه اصلی حذف شده بود";
+                object was; seen.TryGetValue("updated_at", out was);
+                // the phone's own earlier edit of this form (not in its copy yet) moved updated_at: that is not a clash
+                if (!Same(was, now) && !Same(Db.Scalar("SELECT stamp FROM phone_seen WHERE t=? AND id=?", t, id), now))
+                    return "این فرم روی رایانه اصلی تغییر کرده بود؛ دوباره باز کنید و ثبت کنید";
+            }
+            args["id"] = id;
+            if (args["date"] is string && ((string)args["date"]).Contains("-")) args["date"] = Jalali.FromIso(args["date"]);
+            var items = args.ContainsKey("items") ? args["items"] as System.Collections.IEnumerable : null;  // object[] from the serializer
+            if (items != null)
+                foreach (Row i in items.Cast<Row>())
+                {
+                    if (i.ContainsKey("id") && i["id"] != null && Money.L(i["id"]) < 0) i["id"] = null;
+                    foreach (var k in new[] { "out_date", "back_date" })
+                        if (i.ContainsKey(k) && i[k] is string && ((string)i[k]).Contains("-")) i[k] = Jalali.FromIso(i[k]);
+                }
+            var r = Call(FormRoutes[t], args);
+            var fid = id ?? Convert.ToInt64(r);
+            Db.Exec("INSERT OR REPLACE INTO phone_seen(t, id, stamp) VALUES(?,?,?)", t, fid, Db.Scalar("SELECT updated_at FROM \"" + t + "\" WHERE id=?", fid));
+            return tmp != null && r != null ? (object)Convert.ToInt64(r) : null;
         }
 
         /// <summary>The PC's value now of every field an op of this kind can change. Null for a new person.</summary>
@@ -301,7 +359,9 @@ namespace PileCompile
             { "first_name", "نام" }, { "last_name", "نام خانوادگی" }, { "national_id", "کد ملی" }, { "personnel_no", "شماره پرسنلی" }, { "job_title", "سمت" },
             { "contractor_id", "پیمانکار" }, { "mobile", "موبایل" }, { "active", "فعال" }, { "amount", "مبلغ" }, { "spent_on", "تاریخ" }, { "received_on", "تاریخ" },
             { "paid_on", "تاریخ" }, { "payee", "گیرنده" }, { "title", "شرح" }, { "category", "گروه" }, { "person", "شخص" }, { "account", "حساب" }, { "payer", "پرداخت‌کننده" },
-            { "kind", "نوع" }, { "method", "روش" }, { "ref_no", "شماره پیگیری" }, { "purpose", "بابت" }, { "name", "نام" }, { "workshop_label", "کارگاه" }, { "role", "نقش" } };
+            { "kind", "نوع" }, { "method", "روش" }, { "ref_no", "شماره پیگیری" }, { "purpose", "بابت" }, { "name", "نام" }, { "workshop_label", "کارگاه" }, { "role", "نقش" },
+            { "id_no", "شماره شناسنامه" }, { "father", "نام پدر" }, { "unit", "واحد" }, { "start_date", "تاریخ" }, { "days", "مدت" }, { "face_place", "محل فیس" }, { "tracking", "کد رهگیری" },
+            { "yellow", "پاس زرد" }, { "white", "پاس سفید" } };
         static string Label(string f) { string l; return Labels.TryGetValue(f, out l) ? l : f.StartsWith("q") || f.StartsWith("l") ? "مقدار کار" : f; }
         static string Show(object v) { return v == null || (v is string && (string)v == "") ? "خالی" : Convert.ToString(v, CultureInfo.InvariantCulture); }
 

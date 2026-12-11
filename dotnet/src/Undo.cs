@@ -14,7 +14,7 @@ namespace PileCompile
         static long step;
         static readonly List<long> undo = new List<long>(), redo = new List<long>();
 
-        static bool Tracked(string t) { return t != "alembic_version" && t != "backup_history" && t != "audit_log" && t != "phone_op" && !t.StartsWith("sync_"); }
+        static bool Tracked(string t) { return t != "alembic_version" && t != "backup_history" && t != "audit_log" && t != "phone_op" && t != "phone_seen" && !t.StartsWith("sync_"); }
 
         /// <summary>Triggers on the current connection; a new connection (startup, restore, sync join) starts a fresh history.</summary>
         static void Ensure()

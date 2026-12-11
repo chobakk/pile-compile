@@ -164,7 +164,7 @@ window.onSync = (st, text) => {
 btn.onclick = sync;
 
 // About + «check for update» of the app itself (not the data): Main.checkApp asks the private repo, then Android's installer takes over
-const CHANGES = [['۰٫۶٫۰', 'صفحه «فرم‌ها»: نامه، ورود کالا، خروج موقت (با «عودت شد») و گیت پاس از گوشی'], ['۰٫۵٫۰', 'صفحه «مالی»: مساعده، پرداخت، هزینه و درآمد (ثبت، ویرایش، حذف)، قیمت کارها و حقوق پایه؛ پیمانکارها در «پرسنل»'], ['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
+const CHANGES = [['۰٫۶٫۱', '«درباره» خودش نسخه جدید را بررسی می‌کند؛ دیگر لازم نیست دکمه را بزنید'], ['۰٫۶٫۰', 'صفحه «فرم‌ها»: نامه، ورود کالا، خروج موقت (با «عودت شد») و گیت پاس از گوشی'], ['۰٫۵٫۰', 'صفحه «مالی»: مساعده، پرداخت، هزینه و درآمد (ثبت، ویرایش، حذف)، قیمت کارها و حقوق پایه؛ پیمانکارها در «پرسنل»'], ['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
 function about() {
   const bg = document.createElement('div'); bg.className = 'modal';
   bg.innerHTML = `<div class="card"><h3>درباره Pile Compile (نسخه موبایل)</h3>
@@ -184,13 +184,14 @@ function about() {
     if (b.dataset.v) return A.installApp();
     b.disabled = true; msg.className = 'msg'; msg.textContent = 'در حال بررسی نسخه جدید…';
     window.onApp = (st, text) => {
-      b.disabled = false;
+      b.disabled = false; b.textContent = 'بررسی دوباره';
       if (st === 'same') msg.textContent = `برنامه به‌روز است ✓ (نسخه ${fa(text)})`;
       else if (st === 'ready') { msg.textContent = `نسخه ${fa(text)} دریافت شد. «نصب» را بزنید و در صفحه اندروید تأیید کنید.`; b.textContent = 'نصب'; b.dataset.v = text; A.installApp(); }
       else { msg.className = 'msg bad'; msg.textContent = 'بررسی انجام نشد (اینترنت را بررسی کنید): ' + text; }
     };
     A.checkApp();
   };
+  b.onclick();  // opening About is the check; the button stays for «نصب» and a retry
 }
 $('#about').onclick = about;
 $('#box').onclick = showBox;

@@ -2492,11 +2492,28 @@ function about() {
     <div class="muted" style="line-height:2;user-select:text">نسخه برنامه: ${esc(fa(BOOT.version))} · نسخه به‌روزرسان: ${esc(fa(BOOT.updater))}<br>توسعه‌دهنده: مصطفی داودی<br>
     <span dir="ltr">ODCC - Oil Design and Construction Co. | Planning &amp; Project Control</span><br>
     تلفن: <span dir="ltr">+989035585175</span><br>ایمیل: <span dir="ltr">chobakk72@gmail.com</span></div>
+    <p class="muted upmsg">${icon('update')} در حال بررسی نسخه جدید…</p>
     <div class="bar"><span class="grow"></span><button class="upd primary">${icon('update')} بررسی به‌روزرسانی</button><button class="cancel">بستن</button></div></div></div>`);
   bg.querySelector('.cancel').onclick = () => bg.remove();
   bg.querySelector('.upd').onclick = () => { bg.remove(); manualUpdate(); };
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   document.body.append(bg);
+  aboutCheck(bg);
+}
+// opening About checks by itself: up to date = a line here; a new version = the usual download dialog takes over
+async function aboutCheck(bg) {
+  const msg = bg.querySelector('.upmsg'), say = t => { msg.textContent = t; };
+  try {
+    let s = await api('update_state');
+    if (s.state === 'idle' && !s.found) { if (await api('update_check') === 'no_repo') return say('آدرس مخزن به‌روزرسانی وارد نشده است'); s = await api('update_state'); }
+    for (let i = 0; i < 40 && s.state === 'checking' && bg.isConnected; i++) { await new Promise(r => setTimeout(r, 500)); s = await api('update_state'); }
+    if (!bg.isConnected) return;
+    if (s.state === 'idle' && !s.found) return say(fa(`برنامه به‌روز است ✓ (نسخه ${s.current})`));
+    if (s.state.startsWith('error')) return say('اتصال به گیت‌هاب ممکن نشد: ' + s.state.slice(7));
+    if (s.state === 'checking') return say('گیت‌هاب جواب نداد؛ «بررسی به‌روزرسانی» را بزنید');
+    bg.remove();
+    if (s.state === 'ready') { updateLater = false; askInstall(s); } else watchUpdate(true);
+  } catch (e) { if (bg.isConnected) say('بررسی انجام نشد'); }
 }
 
 // watch_updates: every minute ask the exe (GitHub hourly, exe side). A download is never silent: a manual check shows a dialog,

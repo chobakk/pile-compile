@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.24";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.25";  // env: test-only, to exercise the updater
         public const string Schema = "0013";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -77,7 +77,17 @@ namespace PileCompile
                 int i = Array.IndexOf(args, "--db");
                 string db = i >= 0 && i + 1 < args.Length ? Path.GetFullPath(args[i + 1])
                           : Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "pile-compile.db");
-                if (!File.Exists(db)) return Fail("فایل اطلاعات پیدا نشد:\n" + db + "\n\nبرنامه را کنار pile-compile.db اجرا کنید.");
+                if (!File.Exists(db))
+                {
+                    // no DB = a new workplace (1.9.25): ask for its details, then build an empty DB beside the exe
+                    // --new-workplace <info.json>: test-only, builds it without the window (with --db)
+                    int wpArg = Array.IndexOf(args, "--new-workplace");
+                    var wpInfo = wpArg >= 0 ? ((Dictionary<string, object>)Api.Json.DeserializeObject(File.ReadAllText(args[wpArg + 1], Encoding.UTF8))).ToDictionary(kv => kv.Key, kv => Convert.ToString(kv.Value))
+                             : i < 0 ? Workplace.Ask(db) : null;
+                    if (wpInfo == null) return i < 0 ? 0 : Fail("فایل اطلاعات پیدا نشد:\n" + db);
+                    try { Workplace.Create(db, wpInfo); }
+                    catch (UnauthorizedAccessException) { return Fail("در این پوشه نمی‌شود فایل ساخت:\n" + Path.GetDirectoryName(db) + "\n\nبرنامه را در پوشه‌ای مثل D:\\PileCompile بگذارید و دوباره باز کنید."); }
+                }
                 // one startup at a time per DB: two copies opened together both upgraded and backed up the same file (1.9.6)
                 if (!StartupLock(db)) return Fail("برنامه Pile Compile در حال باز شدن است؛ چند لحظه صبر کنید و دوباره امتحان کنید.");
                 Api.Db = new Db(db);
@@ -339,7 +349,7 @@ namespace PileCompile
         public MainForm()
         {
             Instance = this;
-            Text = "PILE COMPILE — سامانه مدیریت تولید شمع بتنی";
+            Text = "PILE COMPILE — سامانه مدیریت تولید شمع بتنی" + (Workplace.Name(Api.Db) != null ? " — " + Workplace.Name(Api.Db) : "");
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")) Icon = new Icon(s);
             MinimumSize = new Size(1100, 700);
             Size = new Size(1440, 900);

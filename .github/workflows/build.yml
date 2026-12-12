@@ -49,6 +49,23 @@ jobs:
             if ($ms -gt 5000) { throw "no window within 5 s of starting the exe" }
           }
           Get-Content (Join-Path $env:PILECOMPILE_HOME 'logs\app.log') -ErrorAction SilentlyContinue
+      - name: New workplace check (no DB beside the exe -> fresh DB, then a normal reopen)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; New-Item -ItemType Directory -Force $d | Out-Null
+          $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          [IO.File]::WriteAllText("$d\info.json", '{"name":"Test site","c_main":"Contractor A","c_basket":"Contractor B","daily_target":"25"}')
+          function Run($a) {
+            $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "no exit: $a" }
+            if ($p.ExitCode) { throw "exit $($p.ExitCode): $a" }
+          }
+          Run @('--db', "$d\new.db", '--new-workplace', "$d\info.json", '--api', 'contractors', '{}', "$d\c1.json")
+          Run @('--db', "$d\new.db", '--api', 'contractors', '{}', "$d\c2.json")
+          Get-Content (Join-Path $env:PILECOMPILE_HOME 'logs\app.log') -ErrorAction SilentlyContinue
+          $c = Get-Content "$d\c2.json" -Raw -Encoding UTF8; $c
+          foreach ($n in 'Contractor A', 'Contractor B') { if ($c -notmatch $n) { throw "$n missing" } }
+          if (([regex]::Matches($c, '"label"')).Count -ne 3) { throw 'expected exactly 3 contractors after reopen' }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

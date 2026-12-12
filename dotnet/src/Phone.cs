@@ -90,6 +90,7 @@ namespace PileCompile
             if (kind == "rec") return Rec(key, set, seen, o.ContainsKey("del") && Equals(o["del"], true), ref tmp);
             if (kind == "call") return CallOp(S(o, "route"), o["args"] as Row ?? new Row());
             if (kind == "form") return Form(key, o["args"] as Row ?? new Row(), seen, ref tmp);
+            if (kind == "receipt") return Receipt(o["args"] as Row ?? new Row());
             if (key.ContainsKey("employee_id"))
             {
                 key["employee_id"] = Emp(key["employee_id"]);
@@ -254,7 +255,8 @@ namespace PileCompile
         }
 
         // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
-        static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back" };
+        static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back",
+            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save" };  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
         static object CallOp(string route, Row args)
         {
             if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
@@ -271,6 +273,18 @@ namespace PileCompile
             foreach (var k in new[] { "start", "end", "date" })
                 if (args.ContainsKey(k) && args[k] is string && ((string)args[k]).Contains("-")) args[k] = Jalali.FromIso(args[k]);
             Call(route, args);
+            return null;
+        }
+
+        // ---------------------------------------------------------------- "receipt": a photo for an expense/income/advance/payment/letter (1.9.27)
+        // args {owner, id (negative = made on the phone), name, data (base64)}
+        static object Receipt(Row a)
+        {
+            var id = Emp(a.ContainsKey("id") ? a["id"] : null);
+            if (id == null) return "ردیف این رسید روی رایانه اصلی ثبت نشده بود";
+            var data = S(a, "data");
+            if (data == null) return "فایل رسید خالی بود";
+            Fin.AddReceipt(S(a, "owner"), Money.L(id), S(a, "name") ?? "رسید گوشی.jpg", Convert.FromBase64String(data));
             return null;
         }
 

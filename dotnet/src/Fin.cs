@@ -149,10 +149,17 @@ namespace PileCompile
             if (Db.Scalar("SELECT 1 FROM " + OwnerTable[owner] + " WHERE id = ?", ownerId) == null) throw new ArgumentException("ردیف پیدا نشد");
             var fi = new FileInfo(path);
             if (fi.Length > MaxReceipt) throw new ArgumentException("فایل «" + fi.Name + "» بزرگ‌تر از ۳۰۰ مگابایت است");
-            var bytes = File.ReadAllBytes(path);
+            return AddReceipt(owner, ownerId, fi.Name, File.ReadAllBytes(path));
+        }
+
+        /// <summary>Also the phone's receipt photo (Phone.cs "receipt" op, 1.9.27).</summary>
+        public static long AddReceipt(string owner, long ownerId, string name, byte[] bytes)
+        {
+            if (!OwnerTable.ContainsKey(owner)) throw new ArgumentException("نوع نامعتبر");
+            if (Db.Scalar("SELECT 1 FROM " + OwnerTable[owner] + " WHERE id = ?", ownerId) == null) throw new ArgumentException("ردیف پیدا نشد");
             var id = Db.Insert("INSERT INTO receipt(owner, owner_id, file_name, data, size_bytes, created_at) VALUES(?,?,?,?,?,?)",
-                               owner, ownerId, fi.Name, Convert.ToBase64String(bytes), (long)bytes.Length, Entry.Now);
-            Api.AddAudit("create", "finance", "Receipt", id, null, null, null, "رسید " + fi.Name);
+                               owner, ownerId, name, Convert.ToBase64String(bytes), (long)bytes.Length, Entry.Now);
+            Api.AddAudit("create", "finance", "Receipt", id, null, null, null, "رسید " + name);
             return id;
         }
 

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $src = Join-Path $root 'src'
-$res = @("-resource:$src\icon.ico,icon.ico", "-resource:$src\icon.ico,web/icon.ico")
+$res = @("-resource:$src\icon.ico,icon.ico", "-resource:$src\icon.ico,web/icon.ico", "-resource:$src\fresh.sql,fresh.sql")
 Get-ChildItem "$src\web" -Recurse -File | ForEach-Object {
     $rel = $_.FullName.Substring($src.Length + 1).Replace('\', '/')
     $res += "-resource:$($_.FullName),$rel"

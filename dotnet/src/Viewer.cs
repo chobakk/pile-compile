@@ -25,7 +25,7 @@ namespace PileCompile
         /// (cheap: only the file time is read) and one as soon as Windows reports the network back.</summary>
         public static void Start()
         {
-            if (!IsMain || !Usage.On) return;
+            if (!IsMain || !Usage.On || Workplace.IsNew(Api.Db)) return;  // the phone shows the first workplace only
             timer = new Timer(_ => Tick(), null, 15000, 60000);
             System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (s, e) => { if (e.IsAvailable) timer.Change(5000, 60000); };
         }

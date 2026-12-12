@@ -375,10 +375,11 @@ namespace PileCompile
         {
             string now = Now;
             db.Exec("DELETE FROM attendance WHERE status <> 'present'");  // 1.9.5: only حاضر is stored, any other day is غایب
-            var have = new HashSet<string>(db.Query("SELECT name FROM contractor").Select(r => (string)r["name"]));
+            // by name or role label: a new workplace (Workplace.cs) renames these three, and the label is UNIQUE
+            var have = new HashSet<string>(db.Query("SELECT name, workshop_label FROM contractor").SelectMany(r => new[] { (string)r["name"], (string)r["workshop_label"] }).Where(x => x != null));
             foreach (var c in new[] { new[] { "محمودیان", "محمودیان", "پیمانکار اصلی تولید شمع بتنی و نظارت تولید" }, new[] { "خوشرو", "سبد باف", "ساخت سبد آرماتور (سبدبافی)" },
                                       new[] { "دورقی", "بتن ریز", "بتن‌ریزی، قالب‌بندی و درآوردن شمع" } })
-                if (!have.Contains(c[0])) db.Exec("INSERT INTO contractor(name, workshop_label, role, active, created_at, updated_at) VALUES(?,?,?,1,?,?)", c[0], c[1], c[2], now, now);
+                if (!have.Contains(c[0]) && !have.Contains(c[1])) db.Exec("INSERT INTO contractor(name, workshop_label, role, active, created_at, updated_at) VALUES(?,?,?,1,?,?)", c[0], c[1], c[2], now, now);
 
             foreach (var t in new[] { new[] { "pile_type", "پارت {0} - {1} متری" }, new[] { "basket_type", "سبد پارت {0} - {1} متری" } })
             {

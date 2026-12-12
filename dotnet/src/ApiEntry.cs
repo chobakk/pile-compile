@@ -254,10 +254,10 @@ namespace PileCompile
             int y, m, dd;
             Jalali.FromDate(DateTime.Parse(d), out y, out m, out dd);
             var r = Entry.AttendanceMonth(y, m, null);
-            var cs = Db.Query("SELECT id, name FROM contractor ORDER BY id");
+            var cs = Db.Query("SELECT id, name, workshop_label FROM contractor ORDER BY id");  // label: a new workplace renames them
             return new Row { { "date", d }, { "dateJ", Jalali.FromIso(d) }, { "rows", r["rows"] },
-                { "main", cs.Where(c => (string)c["name"] == "محمودیان").Select(c => c["id"]).FirstOrDefault() },
-                { "opt_in", cs.Where(c => (string)c["name"] == "خوشرو").Select(c => c["id"]).ToList() } };
+                { "main", cs.Where(c => (string)c["name"] == "محمودیان" || (string)c["workshop_label"] == "محمودیان").Select(c => c["id"]).FirstOrDefault() },
+                { "opt_in", cs.Where(c => (string)c["name"] == "خوشرو" || (string)c["workshop_label"] == "سبد باف").Select(c => c["id"]).ToList() } };
         }
 
         // ------------------------------------------------ کنترل پروژه

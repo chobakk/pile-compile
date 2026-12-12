@@ -31,11 +31,11 @@ namespace PileCompile
         IntPtr h;
         public readonly string Path;
 
-        public Db(string path, bool readOnly = false)
+        public Db(string path, bool readOnly = false, bool create = false)
         {
             Path = path;
-            // utf-8 path; READWRITE=2, READONLY=1 (never CREATE: a missing DB must not be made silently)
-            if (sqlite3_open_v2(System.Text.Encoding.UTF8.GetBytes(path + "\0"), out h, readOnly ? 1 : 2, IntPtr.Zero) != 0)
+            // utf-8 path; READWRITE=2, READONLY=1, CREATE=4 (only Workplace.Create asks for it: a missing DB is never made silently)
+            if (sqlite3_open_v2(System.Text.Encoding.UTF8.GetBytes(path + "\0"), out h, readOnly ? 1 : create ? 6 : 2, IntPtr.Zero) != 0)
                 throw new Exception("پایگاه داده باز نشد: " + path);
             sqlite3_busy_timeout(h, 5000);
             Exec("PRAGMA foreign_keys=ON");

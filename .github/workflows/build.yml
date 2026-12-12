@@ -66,6 +66,10 @@ jobs:
           $c = Get-Content "$d\c2.json" -Raw -Encoding UTF8; $c
           foreach ($n in 'Contractor A', 'Contractor B') { if ($c -notmatch $n) { throw "$n missing" } }
           if (([regex]::Matches($c, '"label"')).Count -ne 3) { throw 'expected exactly 3 contractors after reopen' }
+          [IO.File]::WriteAllText("$d\wp.json", '[["workplace_save", {"phone":"0611 123"}], ["workplace", {}]]')
+          Run @('--db', "$d\new.db", '--api-batch', "$d\wp.json", "$d\w.json")
+          $w = Get-Content "$d\w.json" -Raw -Encoding UTF8; $w
+          if ($w -notmatch 'Test site' -or $w -notmatch '0611 123') { throw 'workplace details not saved' }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

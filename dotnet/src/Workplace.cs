@@ -76,8 +76,8 @@ namespace PileCompile
             foreach (var fl in Fields) if (fl[2] == "1" && v[fl[0]] == "") return "«" + fl[1].TrimEnd(' ', '*') + "» را وارد کنید";
             var cs = Labels.Keys.Select(k => v[k]).Where(n => n != "").ToList();
             if (cs.Distinct().Count() != cs.Count) return "نام پیمانکارها باید با هم فرق داشته باشد";
-            long n;
-            if (v["daily_target"] != "" && (!long.TryParse(Jalali.En(v["daily_target"]), out n) || n < 0)) return "هدف روزانه باید یک عدد باشد";
+            long target;
+            if (v["daily_target"] != "" && (!long.TryParse(Jalali.En(v["daily_target"]), out target) || target < 0)) return "هدف روزانه باید یک عدد باشد";
             return null;
         }
 

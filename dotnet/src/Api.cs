@@ -40,7 +40,7 @@ namespace PileCompile
             { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete }, { "adv_delete", AdvDelete }, { "st_delete", StDelete },
             { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "audit_clear", AuditClear }, { "merge", MergeRoute }, { "period_delete", PeriodDelete }, { "clip", Clip },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
-            { "settings", SettingsRoute }, { "settings_save", SettingsSave }, { "update_check", UpdateCheck }, { "update_state", UpdateState }, { "update_install", UpdateInstall },
+            { "settings", SettingsRoute }, { "workplace", a => Workplace.Get() }, { "workplace_save", Workplace.Save }, { "settings_save", SettingsSave }, { "update_check", UpdateCheck }, { "update_state", UpdateState }, { "update_install", UpdateInstall },
             { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },
             { "receipts", ReceiptsRoute }, { "receipt_add", ReceiptAdd }, { "receipt_scan", ReceiptScan }, { "receipt_open", ReceiptOpen }, { "receipt_delete", ReceiptDelete },
             { "sync_status", SyncStatus }, { "sync_setup", SyncSetup }, { "sync_now", SyncNow }, { "sync_off", SyncOff },

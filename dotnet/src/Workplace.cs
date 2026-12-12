@@ -1,7 +1,7 @@
 // New workplace (1.9.25): the exe started with no pile-compile.db beside it = a new workplace. Instead of refusing, the app asks
 // for the workplace's details, then builds a fresh DB beside the exe: schema 0001 (fresh.sql, Alembic's own output) upgraded to
 // App.Schema, the standard master data (Migrate.Seed), and the details in app_setting "workplace".
-// A workplace DB never takes the company data package, never publishes to the phone (Viewer) and keeps its own contractor names.
+// Menu «اطلاعات کارگاه» (1.9.26) shows and edits the details on any DB. A workplace DB never takes the company data package, never publishes to the phone (Viewer) and keeps its own contractor names.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -24,12 +24,37 @@ namespace PileCompile
             new[] { "daily_target", "هدف روزانه تولید (تعداد شمع)", "" } };
         static readonly Dictionary<string, string> Labels = new Dictionary<string, string> { { "c_main", "محمودیان" }, { "c_basket", "سبد باف" }, { "c_concrete", "بتن ریز" } };
 
-        public static bool IsNew(Db db) { return db.Scalar("SELECT 1 FROM app_setting WHERE key='workplace'") != null; }
+        /// <summary>Built by Create (its data_pack mark), not the first workplace. Not the "workplace" key: the first workplace may fill
+        /// in its details too (menu «اطلاعات کارگاه», 1.9.26) and must keep its phone upload.</summary>
+        public static bool IsNew(Db db) { return db.Scalar("SELECT 1 FROM app_setting WHERE key='data_pack' AND value='\"new workplace\"'") != null; }
+
+        static Dictionary<string, object> Info(Db db)
+        {
+            var v = db.Scalar("SELECT value FROM app_setting WHERE key='workplace'") as string;
+            return (v == null ? null : Api.Json.DeserializeObject(v) as Dictionary<string, object>) ?? new Dictionary<string, object>();
+        }
 
         public static string Name(Db db)
         {
-            var w = IsNew(db) ? Api.Json.DeserializeObject((string)db.Scalar("SELECT value FROM app_setting WHERE key='workplace'")) as Dictionary<string, object> : null;
-            return w != null && w.ContainsKey("name") ? w["name"] as string : null;
+            var n = Info(db).ContainsKey("name") ? Info(db)["name"] as string : null;
+            return string.IsNullOrWhiteSpace(n) ? null : n;
+        }
+
+        /// <summary>Menu «اطلاعات کارگاه»: the details from the setup window (empty on the first workplace until filled in).</summary>
+        public static object Get()
+        {
+            var w = Info(Api.Db);
+            return Fields.Where(fl => !Labels.ContainsKey(fl[0]) && fl[0] != "daily_target")
+                         .Select(fl => new Dictionary<string, object> { { "key", fl[0] }, { "label", fl[1].TrimEnd(' ', '*') }, { "value", w.ContainsKey(fl[0]) ? w[fl[0]] : "" } }).ToList();
+        }
+
+        public static object Save(Dictionary<string, object> a)
+        {
+            var w = Info(Api.Db);
+            foreach (var fl in Fields.Where(x => !Labels.ContainsKey(x[0]) && x[0] != "daily_target"))
+                if (a.ContainsKey(fl[0])) w[fl[0]] = Regex.Replace(Convert.ToString(a[fl[0]]) ?? "", @"\s+", " ").Trim();
+            Ops.SetSetting("workplace", w);
+            return Get();
         }
 
         /// <summary>The setup window. null = the user closed it (nothing is created).</summary>

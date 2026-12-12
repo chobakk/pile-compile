@@ -4,7 +4,7 @@
 const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 0xf0141, image: 0xf02e9, 'view-dashboard-variant': 0xf0843, 'chart-timeline-variant': 0xf0e93, pillar: 0xf0702, 'calendar-check': 0xf00ef,
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
-  'backup-restore': 0xf006f, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
+  'backup-restore': 0xf006f, 'office-building': 0xf0991, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
   'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'arrow-expand-horizontal': 0xf084e, 'eye-off': 0xf0209, palette: 0xf03d8, 'content-copy': 0xf018f };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
 
@@ -1197,6 +1197,20 @@ ${names}
         toast(`حذف شد ✓  ${fa(n)} ردیف`, 5000); load();
       };
     } },
+  workplace: {
+    title: 'اطلاعات کارگاه', sub: 'نام، شرکت، نشانی، سرپرست و تلفن این کارگاه (پیمانکاران در صفحه «پیمانکاران»)',
+    async build(pg, t) {
+      const rows = await api('workplace');
+      if (!live(t)) return;
+      const c = card('مشخصات کارگاه');
+      rows.forEach(r => c.append($(`<label class="row">${esc(r.label)} <input name="${esc(r.key)}" value="${esc(r.value)}" style="width:360px"></label>`)));
+      const save = $(`<button class="primary">${icon('content-save')} ذخیره</button>`), bb = $(`<div class="bar"></div>`);
+      bb.append(save); c.append(bb); pg.append(c);
+      save.onclick = async () => {
+        await api('workplace_save', Object.fromEntries([...c.querySelectorAll('input')].map(i => [i.name, i.value])));
+        toast('اطلاعات کارگاه ذخیره شد ✓');
+      };
+    } },
   settings: {
     title: 'درباره', sub: 'نسخه برنامه، محل اطلاعات، همگام‌سازی و به‌روزرسانی',
     async build(pg, t) {
@@ -2286,7 +2300,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }

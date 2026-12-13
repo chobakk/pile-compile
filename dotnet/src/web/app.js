@@ -1654,8 +1654,22 @@ ${names}
         <span>وضعیت:</span><select id="es">${select([['فعال', 1], ['غیرفعال / تسویه', 0]], 'همه')}</select><span class="grow"></span></div>`);
       const toggle = $(`<button class="danger">${icon('account-off')} غیرفعال‌سازی</button>`), file = $(`<button>${icon('folder-account')} پرونده</button>`);
       const edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} پرسنل جدید</button>`);
-      bar.append(toggle, file, edit, add);
+      // اکسل / نمایش / PDF / چاپ: only active people (of the chosen contractor), whatever the وضعیت filter shows
+      const xlA = $(`<button>${icon('microsoft-excel')} اکسل فعال‌ها</button>`), pdfA = $(`<button>${icon('file-pdf-box')} PDF</button>`), prtA = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(xlA, viewBtn(pdfA), pdfA, prtA, toggle, file, edit, add);
       bar.querySelector('#es').value = '1';
+      const ACOLS = [{ key: 'row', title: 'ردیف', kind: 'num' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام و نام خانوادگی' },
+        { key: 'father', title: 'نام پدر' }, { key: 'personnel_no', title: 'ش. پرسنلی', kind: 'nid' }, { key: 'job', title: 'سمت' },
+        { key: 'contractor', title: 'کارگاه' }, { key: 'mobile', title: 'موبایل', kind: 'nid' }, { key: 'hire', title: 'استخدام', kind: 'date' }];
+      const activeList = async () => {
+        const ec = bar.querySelector('#ec'), rows = await api('employees', { contractor: ec.value || null, active: '1' });
+        const con = ec.value ? ec.selectedOptions[0].textContent : '';
+        return { title: `پرسنل فعال${con ? ' ' + con : ''}`, rows: rows.map((r, i) => ({ ...r, row: i + 1 })) };
+      };
+      xlA.onclick = async () => { const a = await activeList(); if (!a.rows.length) return toast('پرسنل فعالی نیست'); await exportXlsx(a.title, ACOLS, a.rows); };
+      pdfA.onclick = async () => { const a = await activeList(); if (!a.rows.length) return toast('پرسنل فعالی نیست');
+        return printPdf(a.title, true, gridHtml(`${a.title} – ${fa(BOOT.todayJ)}`, ACOLS, a.rows)); };
+      prtA.onclick = () => toPrinter(pdfA);
       const tb = table([{ key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام و نام خانوادگی' },
         { key: 'father', title: 'نام پدر' }, { key: 'personnel_no', title: 'ش. پرسنلی', kind: 'nid' }, { key: 'job', title: 'سمت' },
         { key: 'contractor', title: 'کارگاه' }, { key: 'mobile', title: 'موبایل', kind: 'nid' }, { key: 'hire', title: 'استخدام', kind: 'date' },

@@ -266,7 +266,7 @@ function reportForm(cid, cname, kind) {
 }
 function pieceForm(empId) {
   const items = q(`SELECT id, title, unit FROM work_item WHERE active = 1 AND per_person = 1 ORDER BY sort, id`);
-  const emps = q(`SELECT id, first_name || ' ' || last_name name FROM employee WHERE active = 1 ORDER BY last_name, first_name`);
+  const emps = q(`SELECT e.id, e.first_name || ' ' || e.last_name name FROM employee e JOIN contractor c ON c.id = e.contractor_id AND (c.workshop_label = 'محمودیان' OR c.name = 'محمودیان') WHERE e.active = 1 ORDER BY e.last_name, e.first_name`);
   const open = id => {
     const cur = id ? CUR.piece({ date: day, employee_id: id }) : {};
     const name = (emps.find(e => e.id == id) || {}).name || '';

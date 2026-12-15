@@ -433,7 +433,7 @@ async function reportDialog(id, cid, dateJ, kind, done) {
 }
 
 async function pieceDialog(empId, dateJ, done) {
-  const emps = await api('employees', {});
+  const emps = await api('employees', { workshop: 'محمودیان' });
   const f0 = await api('piece_form', { date: dateJ, employee_id: empId });
   const dlg = dialog('تولید پرسنل', [
     { key: 'date', label: 'تاریخ', type: 'date', value: dateJ },
@@ -2000,7 +2000,7 @@ ${names}
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
       bar.append(mp, $(`<span class="grow"></span>`), form, add);
       const c = card(); pg.append(bar, c);
-      let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ, people = await api('employees', { active: 1 });
+      let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ, people = await api('employees', { active: 1, workshop: 'محمودیان' });
       const load = async () => {
         const x = await api('piece_month', { month: mp.value() });
         if (!live(t)) return;
@@ -2037,7 +2037,7 @@ ${names}
       add.onclick = async () => {
         const i = tabsEl.index();
         if (sheets[i].title === 'کل') return toast('یکی از برگه‌های برش، خاموت، فول جوش یا مونتاژ را انتخاب کنید');
-        const emps = await api('employees', { active: 1 });
+        const emps = await api('employees', { active: 1, workshop: 'محمودیان' });
         const empOpts = () => emps.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]);
         const dlg = dialog('ردیف جدید', [{ key: 'date', label: 'تاریخ', type: 'date', value: lastDay },
           { key: 'employee_id', label: 'پرسنل', type: 'select', none: '', options: empOpts() }], async v => {
@@ -2053,9 +2053,9 @@ ${names}
         const plus = $(`<button type="button" class="plus" title="افزودن نفر جدید">${icon('plus')}</button>`);
         sel.replaceWith(pick); pick.append(sel, plus);
         plus.onclick = () => employeeDialog(null, async id => {
-          emps.splice(0, emps.length, ...await api('employees', { active: 1 }));
+          emps.splice(0, emps.length, ...await api('employees', { active: 1, workshop: 'محمودیان' }));
           sel.innerHTML = select(empOpts(), ''); sel.value = String(id);
-        });
+        }, emps[0] && emps[0].contractor_id);
       };
       load();
     } },

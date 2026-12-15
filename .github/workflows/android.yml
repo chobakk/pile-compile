@@ -1,0 +1,66 @@
+# Builds the phone app «ساخت شمع» (android/) on GitHub: no home PC needed (user, Dec 2026).
+# Every push to android/ builds and signs the APK (Actions > run > Artifacts). On main, a versionCode that is not yet published
+# goes to release «viewer-app» of the private usage repo as pile-viewer-<versionCode>.apk; phones install it at their next start.
+# To ship: raise versionCode (and versionName) in android/app/build.gradle.kts and merge.
+# Secrets: ANDROID_KEYSTORE (base64 of the one signing key: phones update in place only with the same key),
+#          VIEWER_KEY (the app's GitHub token: reads the data, uploads phone edits and APKs to the usage repo).
+name: android
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Signing key and token
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          VIEWER_KEY: ${{ secrets.VIEWER_KEY }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ] || [ -z "$VIEWER_KEY" ]; then echo "secrets ANDROID_KEYSTORE / VIEWER_KEY missing"; exit 1; fi
+          echo "$ANDROID_KEYSTORE" | base64 -d > viewer.jks
+          printf '%s' "$VIEWER_KEY" > viewer.key
+      - name: Android platform
+        run: |
+          sdk=$(sed -n 's/.*compileSdk *= *\([0-9]*\).*/\1/p' app/build.gradle.kts)
+          sm="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          pkg=$("$sm" --list 2>/dev/null | grep -oE "platforms;android-$sdk(\.[0-9]+)?" | sort -V | tail -1)
+          echo "installing ${pkg:-platforms;android-$sdk}"; "$sm" --list 2>/dev/null | grep -oE "platforms;android-[0-9.A-Za-z-]+" | sort -uV | tail -5
+          yes | "$sm" "${pkg:-platforms;android-$sdk}" > /dev/null
+      - name: Build
+        run: chmod +x gradlew && ./gradlew assembleRelease --console=plain --no-daemon
+      - name: Name
+        id: v
+        run: |
+          code=$(sed -n 's/.*versionCode *= *\([0-9]*\).*/\1/p' app/build.gradle.kts)
+          name=$(printf 'pile-viewer-%05d.apk' "$code")
+          cp app/build/outputs/apk/release/app-release.apk "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.v.outputs.name }}
+          path: android/${{ steps.v.outputs.name }}
+          retention-days: 7
+      - name: Publish to phones (main only, new versionCode only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          T: ${{ secrets.VIEWER_KEY }}
+          N: ${{ steps.v.outputs.name }}
+        run: |
+          api=https://api.github.com/repos/chobakk/pile-compile-usage
+          rel=$(curl -sf -H "Authorization: Bearer $T" "$api/releases/tags/viewer-app")
+          id=$(echo "$rel" | jq -r .id)
+          if echo "$rel" | jq -e --arg n "$N" '.assets[] | select(.name == $n)' > /dev/null; then echo "$N already published"; exit 0; fi
+          curl -sf -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @"$N" "https://uploads.github.com/repos/chobakk/pile-compile-usage/releases/$id/assets?name=$N" | jq -r .browser_download_url

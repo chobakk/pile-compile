@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PileCompileViewer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF141413</item>
+        <item name="android:statusBarColor">#FF141413</item>
+        <item name="android:navigationBarColor">#FF1E1E1C</item>
+    </style>
+</resources>

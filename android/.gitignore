@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# read-only GitHub token packed into the app at build time; never commit it
+viewer.key
+dist/
+.kotlin/
+viewer.jks

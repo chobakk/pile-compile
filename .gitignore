@@ -36,3 +36,6 @@ dotnet/usage.key
 
 # password for dotnet/templates.enc (GitHub secret TEMPLATES_PASS)
 dotnet/templates.pass
+
+# the phone app's source package (not company data)
+!android/app/src/main/java/com/pilecompile/viewer/data/

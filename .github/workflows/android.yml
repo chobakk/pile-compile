@@ -34,7 +34,10 @@ jobs:
       - name: Android platform
         run: |
           sdk=$(sed -n 's/.*compileSdk *= *\([0-9]*\).*/\1/p' app/build.gradle.kts)
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$sdk" > /dev/null
+          sm="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          pkg=$("$sm" --list 2>/dev/null | grep -oE "platforms;android-$sdk(\.[0-9]+)?" | sort -V | tail -1)
+          echo "installing ${pkg:-platforms;android-$sdk}"; "$sm" --list 2>/dev/null | grep -oE "platforms;android-[0-9.A-Za-z-]+" | sort -uV | tail -5
+          yes | "$sm" "${pkg:-platforms;android-$sdk}" > /dev/null
       - name: Build
         run: chmod +x gradlew && ./gradlew assembleRelease --console=plain --no-daemon
       - name: Name

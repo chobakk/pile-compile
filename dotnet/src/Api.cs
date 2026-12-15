@@ -269,9 +269,11 @@ namespace PileCompile
         static object Employees(Dictionary<string, object> a)
         {
             var act = S(a, "active");  // "1" | "0" | null = all
-            var cid = N(a, "contractor");
+            var ws = S(a, "workshop");  // e.g. محمودیان: matched by workshop label or name, as the setup may rename it
+            var cid = ws == null ? (object)N(a, "contractor")
+                : Db.Scalar("SELECT id FROM contractor WHERE workshop_label = ?1 OR name = ?1 ORDER BY workshop_label = ?1 DESC LIMIT 1", ws);
             var rows = Db.Query(@"SELECT e.id, e.national_id, e.first_name || ' ' || e.last_name AS name, e.father_name AS father,
-                    e.personnel_no, e.job_title AS job, c.name AS contractor, e.mobile, e.hire_date AS hire, e.active, e.name_key
+                    e.personnel_no, e.job_title AS job, c.name AS contractor, e.contractor_id, e.mobile, e.hire_date AS hire, e.active, e.name_key
                 FROM employee e LEFT JOIN contractor c ON c.id = e.contractor_id
                 WHERE (?1 IS NULL OR e.active = ?1) AND (?2 IS NULL OR e.contractor_id = ?2)
                 ORDER BY e.last_name, e.first_name", act == null ? null : (object)long.Parse(act), cid);

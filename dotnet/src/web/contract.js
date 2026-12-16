@@ -10,7 +10,7 @@ const cFold = s => s.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
 const cTidy = s => s.normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640\u200c\u200e\u200f\u202a-\u202e]/g, '').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim();
 
 const C_GROUPS = [
-  ['طرفین و موضوع', 'account-group', '#2F6FB0', /کارفرما|پیمانکار|طرف (اول|دوم)|طرفین|موضوع قرارداد|نماینده/],
+  ['طرفین و موضوع', 'account-group', '#2F6FB0', /طرف (اول|دوم)|طرفین|موضوع قرارداد|نماینده|(مشخصات|نشانی|اقامتگاه) (کارفرما|پیمانکار)|کارفرما:|پیمانکار:/],
   ['مبلغ و بها', 'cash-multiple', '#2F8A3E', /مبلغ|ریال|تومان|بهای|قیمت|فی واحد|ارزش (کل|قرارداد)|برآورد/],
   ['پرداخت و صورت‌وضعیت', 'cash-check', '#1F8A7A', /پرداخت|صورت ?وضعیت|پیش ?پرداخت|علی ?الحساب|تسویه|قسط/],
   ['مدت و زمان‌بندی', 'calendar-month', '#7A5AB5', /مدت|زمان ?بندی|مهلت|تاریخ (شروع|پایان|تحویل|انعقاد)|شروع کار|تحویل (موقت|قطعی)|تمدید/],
@@ -104,6 +104,27 @@ function cLines(items) {
   }).join('\n');
 }
 
+// Scans are often fed sideways. Try the turn that worked last first; when the OCR is unsure, try the other turns and keep the surest.
+let C_TURN = 0;
+const cTurn = (cv, deg) => {
+  if (!deg) return cv;
+  const r = document.createElement('canvas'), side = deg % 180;
+  r.width = side ? cv.height : cv.width; r.height = side ? cv.width : cv.height;
+  const g = r.getContext('2d'); g.translate(r.width / 2, r.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(cv, -cv.width / 2, -cv.height / 2);
+  return r;
+};
+async function cOcrPage(cv) {
+  const w = await cOcr();
+  let best = null;
+  for (const deg of [C_TURN, ...[0, 90, 270, 180].filter(d => d !== C_TURN)]) {
+    const d = (await w.recognize(cTurn(cv, deg))).data;
+    if (!best || d.confidence > best.confidence) best = { confidence: d.confidence, text: d.text, deg };
+    if (d.confidence >= 60) break;  // a sure read (a wrong turn scores ~25-45 on real scans)
+  }
+  C_TURN = best.deg;
+  return best.text;
+}
+
 /** Text of every page; a page with (almost) no text layer, or every page when ocrAll, is read by OCR. progress(i, n, ocr) */
 async function cRead(id, ocrAll, progress) {
   const lib = await cPdfjs();
@@ -118,7 +139,7 @@ async function cRead(id, ocrAll, progress) {
       const vp = page.getViewport({ scale: 2.4 }), cv = document.createElement('canvas');
       cv.width = vp.width; cv.height = vp.height;
       await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-      text = (await (await cOcr()).recognize(cv)).data.text;
+      text = await cOcrPage(cv);
     } else progress(i, doc.numPages, false);
     pages.push(cTidy(text));
     page.cleanup();

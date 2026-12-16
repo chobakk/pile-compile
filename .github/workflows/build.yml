@@ -70,6 +70,41 @@ jobs:
           Run @('--db', "$d\new.db", '--api-batch', "$d\wp.json", "$d\w.json")
           $w = Get-Content "$d\w.json" -Raw -Encoding UTF8; $w
           if ($w -notmatch 'Test site' -or $w -notmatch '0611 123') { throw 'workplace details not saved' }
+      - name: Delete check (report, piece rows, a day's attendance; phone report delete)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          $b = ((Get-Content "$d\c2.json" -Raw -Encoding UTF8 | ConvertFrom-Json).data | Where-Object { $_.name -eq 'Contractor B' }).id
+          if (-not $b) { throw 'Contractor B id not found' }
+          $calls = @(@('employee_save', @{ first_name = 'A'; last_name = 'B'; national_id = '1234567891' }),
+            @('set_attendance', @{ employee_id = 1; date = '2026-12-01'; status = 'present' }),
+            @('piece_cell', @{ date = '2026-12-01'; employee_id = 1; key = 'q_stirrup_8'; text = '5' }),
+            @('report_cell', @{ kind = 'basket'; contractor_id = $b; date = '2026-12-01'; key = 'headcount'; text = '7' }),
+            @('report_cell', @{ kind = 'basket'; contractor_id = $b; date = '2026-12-02'; key = 'headcount'; text = '7' }),
+            @('piece_delete', @{ date = '2026-12-01'; group = 'stirrup'; employee_id = 1 }),
+            @('att_clear', @{ date = '2026-12-01' }),
+            @('report_delete', @{ id = 1 }),
+            @('piece_form', @{ date = '2026-12-01'; employee_id = 1 }))
+          [IO.File]::WriteAllText("$d\del.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          function Run($a) {
+            $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "no exit: $a" }
+            if ($p.ExitCode) { throw "exit $($p.ExitCode): $a" }
+          }
+          Run @('--db', "$d\new.db", '--api-batch', "$d\del.json", "$d\del-out.json")
+          $raw = Get-Content "$d\del-out.json" -Raw -Encoding UTF8; $raw
+          $r = $raw | ConvertFrom-Json
+          for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed" } }
+          if ($r[5].data -ne 1 -or $r[6].data -ne 1 -or $r[7].data -ne $true) { throw 'delete counts wrong' }
+          if (@($r[8].data.values.PSObject.Properties).Count) { throw 'piece row still there' }
+          $op = @{ device = 'ci'; who = 'ci'; ops = @(@{ id = 'del1'; kind = 'report'; key = @{ date = '2026-12-02'; contractor_id = $b }; set = @{ headcount = $null }; seen = @{ headcount = 7 }; del = $true; title = 'x' }) }
+          [IO.File]::WriteAllText("$d\ops.json", (ConvertTo-Json $op -Depth 6 -Compress))
+          Run @('--db', "$d\new.db", '--phone-apply', "$d\ops.json", "$d\ops-out.json")
+          $o = Get-Content "$d\ops-out.json" -Raw -Encoding UTF8; $o
+          if (($o | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone report delete not applied' }
+          [IO.File]::WriteAllText("$d\left.json", '[["report_form", {"id": 2}]]')
+          Run @('--db', "$d\new.db", '--api-batch', "$d\left.json", "$d\left-out.json")
+          if (-not (Get-Content "$d\left-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].error) { throw 'phone-deleted report still there' }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

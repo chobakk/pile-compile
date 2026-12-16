@@ -119,6 +119,23 @@ namespace PileCompile
                                     notes == "" ? null : notes, problems == "" ? null : problems, lines, N(a, "id"));
         }
 
+        /// <summary>«حذف» on تولید پیمانکاری: the day's report and its lines (1.9.30).</summary>
+        static object ReportDelete(Dictionary<string, object> a)
+        {
+            var id = N(a, "id");
+            if (id == null) throw new ArgumentException("برای این روز گزارشی ثبت نشده");
+            InTx(() => Entry.DeleteReport(id.Value));
+            return true;
+        }
+
+        /// <summary>Several writes as one: all or nothing (route = one undo step anyway).</summary>
+        static void InTx(Action f)
+        {
+            Db.Exec("BEGIN");
+            try { f(); Db.Exec("COMMIT"); }
+            catch { Db.Exec("ROLLBACK"); throw; }
+        }
+
         // ------------------------------------------------ تولید پرسنل
         static object PieceMonth(Dictionary<string, object> a)
         {
@@ -171,6 +188,17 @@ namespace PileCompile
             return on;
         }
 
+        /// <summary>«حذف ردیف» / «حذف روز» on تولید پرسنل: one person's (employee_id) or everyone's rows of one sheet (group) on a date (1.9.30).</summary>
+        static object PieceDelete(Dictionary<string, object> a)
+        {
+            var date = Iso(a, "date");
+            var rows = Db.Query("SELECT employee_id, work_item_id FROM piecework_entry WHERE work_date=?1 AND (?2 IS NULL OR employee_id=?2) " +
+                                "AND work_item_id IN (SELECT id FROM work_item WHERE \"group\"=?3)", date, N(a, "employee_id"), S(a, "group"));
+            var byEmp = rows.GroupBy(r => Money.L(r["employee_id"])).ToList();
+            InTx(() => { foreach (var g in byEmp) Entry.SavePiecework(date, g.Key, g.ToDictionary(r => Money.L(r["work_item_id"]), r => (object)0L), null); });  // 0 = delete
+            return byEmp.Count;
+        }
+
         static object PieceForm(Dictionary<string, object> a)
         {
             var items = Money.Items().Values.Where(w => w.Active && w.PerPerson).OrderBy(w => w.Sort)
@@ -204,6 +232,16 @@ namespace PileCompile
         {
             Entry.SetAttendance(N(a, "employee_id").Value, S(a, "date"), S(a, "status"));
             return true;
+        }
+
+        /// <summary>Clicking a day's header on حضور و غیاب: every «حاضر» of that day (of the chosen contractor) cleared (1.9.30).</summary>
+        static object AttClear(Dictionary<string, object> a)
+        {
+            var date = Iso(a, "date");
+            var emps = Db.Query("SELECT a.employee_id FROM attendance a JOIN employee e ON e.id = a.employee_id WHERE a.work_date=?1 AND (?2 IS NULL OR e.contractor_id=?2)",
+                                date, N(a, "contractor_id")).Select(r => Money.L(r["employee_id"])).ToList();
+            InTx(() => { foreach (var e in emps) Entry.SetAttendance(e, date, null); });
+            return emps.Count;
         }
 
         static object SetLunchRoute(Dictionary<string, object> a)

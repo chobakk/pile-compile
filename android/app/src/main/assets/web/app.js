@@ -79,6 +79,7 @@ const PAGES = {
     rows.forEach(r => (groups[r.con] = groups[r.con] || []).push(r));
     let h = dayBar() + `<p class="msg">حاضر: ${num(rows.length)} نفر · غایب: ${num(absent.length)} نفر · برای تغییر حضور روی نام بزنید</p>`;
     if (!rows.length) h += '<div class="card"><div class="m">در این روز حضوری ثبت نشده</div></div>';
+    else h += '<div class="card actions"><button data-delatt>پاک کردن حضور همه در این روز</button></div>';
     Object.entries(groups).forEach(([con, list]) => {
       h += `<div class="card"><h2>${esc(con)} – ${num(list.length)} نفر</h2>${list.map(r => `<div class="row tap" data-att="${r.id}" data-st="present" data-name="${esc(r.name)}"><span>${esc(r.name)}</span><span class="m">${esc(r.job)} <span class="chip${r.lunch ? ' on' : ''}" data-lunch="${r.lunch ? 1 : 0}">ناهار</span></span></div>`).join('')}</div>`;
     });
@@ -104,7 +105,7 @@ const PAGES = {
                   WHERE p.work_date LIKE ? GROUP BY w.id ORDER BY w.sort, w.id`, [day + '%']);
     const per = q(`SELECT p.employee_id id, e.first_name || ' ' || e.last_name name, group_concat(w.title || ': ' || p.quantity, '، ') t FROM piecework_entry p
                    JOIN employee e ON e.id = p.employee_id JOIN work_item w ON w.id = p.work_item_id WHERE p.work_date LIKE ? GROUP BY p.employee_id ORDER BY e.last_name`, [day + '%']);
-    h += `<div class="card"><h2 class="hbar"><span>تولید پرسنل</span><button data-piece="">+ ثبت</button></h2>${pw.map(l => `<div class="row"><span>${esc(l.t)} <span class="tag">(${num(l.k)} نفر)</span></span><b>${num(l.n)} <span class="tag">${esc(l.u)}</span></b></div>`).join('')}
+    h += `<div class="card"><h2 class="hbar"><span>تولید پرسنل</span><span>${per.length ? '<button data-delpiece>حذف همه</button> ' : ''}<button data-piece="">+ ثبت</button></span></h2>${pw.map(l => `<div class="row"><span>${esc(l.t)} <span class="tag">(${num(l.k)} نفر)</span></span><b>${num(l.n)} <span class="tag">${esc(l.u)}</span></b></div>`).join('')}
       ${per.map(r => `<div class="row tap" data-piece="${r.id}"><span>${esc(r.name)}<br><span class="m">${esc(fa(String(r.t).replace(/\.0(?=،|$)/g, '')))}</span></span><span class="m">ویرایش</span></div>`).join('')}</div>`;
 
     return h;
@@ -169,7 +170,7 @@ window.onSync = (st, text) => {
 btn.onclick = sync;
 
 // About + «check for update» of the app itself (not the data): Main.checkApp asks the private repo, then Android's installer takes over
-const CHANGES = [['۱٫۲٫۰', 'از گوشی: عکس رسید برای مساعده، پرداخت، هزینه و درآمد؛ «حقوق» (روز کنتراتی، اضافه‌کار، کسر ساعتی، پاداش)؛ طب کار و کلاس ایمنی گیت پاس؛ اطلاعات کارگاه؛ اکسل و PDF پرسنل فعال. برنامه با هر بار باز شدن نسخه تازه را می‌گیرد'], ['۰٫۶٫۱', '«درباره» خودش نسخه جدید را بررسی می‌کند؛ دیگر لازم نیست دکمه را بزنید'], ['۰٫۶٫۰', 'صفحه «فرم‌ها»: نامه، ورود کالا، خروج موقت (با «عودت شد») و گیت پاس از گوشی'], ['۰٫۵٫۰', 'صفحه «مالی»: مساعده، پرداخت، هزینه و درآمد (ثبت، ویرایش، حذف)، قیمت کارها و حقوق پایه؛ پیمانکارها در «پرسنل»'], ['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
+const CHANGES = [['۱٫۲٫۲', 'حذف از گوشی: گزارش پیمانکار، تولید یک نفر یا همه تولید پرسنل یک روز، و پاک کردن حضور همه در یک روز (همه با پرسش «حذف شود؟»)'], ['۱٫۲٫۰', 'از گوشی: عکس رسید برای مساعده، پرداخت، هزینه و درآمد؛ «حقوق» (روز کنتراتی، اضافه‌کار، کسر ساعتی، پاداش)؛ طب کار و کلاس ایمنی گیت پاس؛ اطلاعات کارگاه؛ اکسل و PDF پرسنل فعال. برنامه با هر بار باز شدن نسخه تازه را می‌گیرد'], ['۰٫۶٫۱', '«درباره» خودش نسخه جدید را بررسی می‌کند؛ دیگر لازم نیست دکمه را بزنید'], ['۰٫۶٫۰', 'صفحه «فرم‌ها»: نامه، ورود کالا، خروج موقت (با «عودت شد») و گیت پاس از گوشی'], ['۰٫۵٫۰', 'صفحه «مالی»: مساعده، پرداخت، هزینه و درآمد (ثبت، ویرایش، حذف)، قیمت کارها و حقوق پایه؛ پیمانکارها در «پرسنل»'], ['۰٫۴٫۰', 'ویرایش از گوشی: حضور و ناهار، گزارش تولید پیمانکار، تولید پرسنل، پرسنل (جدید، ویرایش، فعال/غیرفعال). تغییرها وقتی برنامه روی رایانه اصلی باز باشد ثبت می‌شوند'], ['۰٫۳٫۰', 'اطلاعات خودکار تازه می‌شود: با هر بار باز کردن برنامه و هر ۲ دقیقه'], ['۰٫۲٫۰', 'دکمه «بررسی به‌روزرسانی» در «درباره»'], ['۰٫۱٫۰', 'نسخه اول: خلاصه، حضور، تولید و پرسنل']];
 function about() {
   const bg = document.createElement('div'); bg.className = 'modal';
   bg.innerHTML = `<div class="card"><h3>درباره Pile Compile (نسخه موبایل)</h3>

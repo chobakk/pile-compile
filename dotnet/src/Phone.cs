@@ -123,6 +123,11 @@ namespace PileCompile
                 }
                 case "report":
                 {
+                    if (o.ContainsKey("del") && Equals(o["del"], true))  // «حذف گزارش» on the phone (1.2.2); set = every field it showed
+                    {
+                        if (cur["id"] != null) Call("report_delete", new Row { { "id", cur["id"] } });
+                        return null;
+                    }
                     var m = new Row(cur);
                     foreach (var kv in set) m[kv.Key] = kv.Value;
                     var kindOf = Api.KindOf(Db.Scalar("SELECT workshop_label FROM contractor WHERE id=?", key["contractor_id"]));

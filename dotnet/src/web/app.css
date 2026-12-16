@@ -101,6 +101,8 @@ textarea { font: inherit; background: var(--input); color: var(--text); border: 
 .grid td.present { color: var(--good); background: color-mix(in srgb, var(--good) 18%, transparent); }
 .grid td.absent { color: var(--bad); background: color-mix(in srgb, var(--bad) 18%, transparent); }
 .grid td.name, .grid th.name { text-align: right; padding: 3px 8px; min-width: 160px; white-space: nowrap; }
+.grid th.dh { cursor: pointer; }
+.grid th.dh:hover { background: var(--bad); color: #fff; }
 .legend b { margin-inline-start: 10px; }
 .grid button.rm { border: none; background: transparent; padding: 0 4px; color: var(--muted); cursor: pointer; } .grid button.rm:hover { color: var(--bad); }
 .side { width: 250px; flex: none; display: flex; flex-direction: column; min-height: 0; }

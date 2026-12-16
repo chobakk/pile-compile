@@ -109,6 +109,14 @@ namespace PileCompile
             return id;
         }
 
+        public static void DeleteReport(long id)
+        {
+            var old = Snapshot(id);
+            Db.Exec("DELETE FROM daily_report_line WHERE report_id=?", id);
+            Db.Exec("DELETE FROM daily_report WHERE id=?", id);
+            AuditDiff("delete", "production", "DailyReport", id, old, null, "حذف گزارش روزانه " + old["report_date"]);
+        }
+
         /// <summary>ProductionPage: every day of the month, the report when there is one (contractor_sheet rows).</summary>
         public static object ProductionMonth(int y, int m)
         {

@@ -1965,7 +1965,8 @@ ${names}
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), edit = $(`<button>${icon('pencil')} ویرایش</button>`), add = $(`<button class="primary">${icon('plus')} گزارش جدید</button>`);
       const fill = $(`<button title="روزهایی که تعداد نفر ندارند از حاضرین همان پیمانکار در حضور غیاب پر می‌شوند؛ عددهای دستی دست نمی‌خورند">${icon('calendar-check')} تعداد نفر از حضور غیاب</button>`);
-      bar.append(mp, $(`<span class="grow"></span>`), fill, edit, add);
+      const del = $(`<button class="danger">${icon('delete')} حذف</button>`);
+      bar.append(mp, $(`<span class="grow"></span>`), fill, del, edit, add);
       const c = card(); pg.append(bar, c);
       let d, tb = {}, tabsEl;
       const kindNow = () => tabsEl.index() === 0 ? 'basket' : 'concrete';
@@ -1991,6 +1992,11 @@ ${names}
         load();
       };
       edit.onclick = () => { const r = tb[kindNow()].current(); if (!r) return toast('یک روز را انتخاب کنید'); reportDialog(r.id, r.contractor_id, r.date, kindNow(), load); };
+      del.onclick = async () => {
+        const r = tb[kindNow()].current(); if (!r || !r.id) return toast('روزی را که گزارش دارد انتخاب کنید');
+        if (!await confirmBox(fa(`گزارش ${r.date} (${kindNow() === 'basket' ? 'سبد بافی' : 'بتن ریزی'}) با همه عددهایش حذف شود؟`))) return;
+        await api('report_delete', { id: r.id }); toast('گزارش حذف شد ✓ (دکمه «برگرداندن» بالای صفحه برش می‌گرداند)'); load();
+      };
       load();
     } },
   piecework: {
@@ -1998,7 +2004,8 @@ ${names}
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
-      bar.append(mp, $(`<span class="grow"></span>`), form, add);
+      const delRow = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`), delDay = $(`<button class="danger">${icon('delete')} حذف روز</button>`);
+      bar.append(mp, $(`<span class="grow"></span>`), delRow, delDay, form, add);
       const c = card(); pg.append(bar, c);
       let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ, people = await api('employees', { active: 1, workshop: 'محمودیان' });
       const load = async () => {
@@ -2033,6 +2040,17 @@ ${names}
         }
         sheets.forEach((sh, i) => tbs[i].set(sh.rows));
       };
+      // «حذف ردیف»: the chosen person's numbers on this sheet that day; «حذف روز»: everyone's on this sheet that day
+      const delPiece = async whole => {
+        const sh = sheets[tabsEl.index()], r = tbs[tabsEl.index()].current();
+        if (sh.title === 'کل') return toast('یکی از برگه‌های برش، خاموت، فول جوش یا مونتاژ را انتخاب کنید');
+        if (!r) return toast('یک ردیف را انتخاب کنید');
+        const n = whole ? new Set(sh.rows.filter(x => en(x.date) === en(r.date)).map(x => x.employee_id)).size : 1;
+        if (!await confirmBox(fa(whole ? `همه ${sh.title} روز ${r.date} (${n} نفر) حذف شود؟` : `${sh.title} «${r.name}» در روز ${r.date} حذف شود؟`))) return;
+        await api('piece_delete', { date: r.date, group: sh.group, employee_id: whole ? null : r.employee_id });
+        toast('حذف شد ✓ (دکمه «برگرداندن» بالای صفحه برش می‌گرداند)'); load();
+      };
+      delRow.onclick = () => delPiece(false); delDay.onclick = () => delPiece(true);
       form.onclick = () => { const r = tbs[tabsEl.index()].current(); pieceDialog(r && r.employee_id, (r && r.date) || BOOT.todayJ, load); };
       add.onclick = async () => {
         const i = tabsEl.index();
@@ -2060,7 +2078,7 @@ ${names}
       load();
     } },
   attendance: {
-    title: 'حضور و غیاب', sub: 'کلیک: حاضر ⇄ غایب (روزی که حاضر نیست غایب است) · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، + نفر جدید · × کنار نام: حذف از لیست',
+    title: 'حضور و غیاب', sub: 'کلیک: حاضر ⇄ غایب (روزی که حاضر نیست غایب است) · صفحه‌کلید: جهت‌ها جابه‌جا، ۱ حاضر، ۰ غایب، + نفر جدید · × کنار نام: حذف از لیست · کلیک روی شماره روز: پاک کردن کل آن روز',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), cs = $(`<select>${select(BOOT.contractors.map(x => [x.name, x.id]), 'همه')}</select>`);
@@ -2076,7 +2094,7 @@ ${names}
       const title = () => { const [y, m] = mp.value().split('/'); return `آمار روزانه کلی ${cs.value ? cs.selectedOptions[0].text : 'همه'} ${MONTHS[m - 1]} ${y}`; };
       const total = r => Object.values(r.marks).filter(v => v === 'present').length;
       const draw = () => {
-        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th>${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
+        box.innerHTML = `<table class="grid"><thead><tr><th class="name">پرسنل</th><th>کد ملی</th>${d.days.map((x, i) => `<th class="dh" data-j="${i}" title="پاک کردن حضور همه در این روز">${fa(i + 1)}<br>${WD[x.wd][0]}</th>`).join('')}<th>جمع حضور</th><th class="plusth"><button type="button" class="primary plus" title="افزودن نفر">${icon('plus')}</button></th></tr></thead>
           <tbody>${d.rows.map((r, i) => `<tr data-i="${i}"><td class="name">${esc(r.name)}</td><td>${fa(r.national_id)}</td>${d.days.map((x, j) => {
             const s = markOf(r, x.iso); return `<td class="day ${s || (x.wd === 6 ? 'fri' : '')}" data-j="${j}">${s ? MARK[s] : ''}</td>`; }).join('')}<td class="tot">${fa(total(r))}</td><td><button type="button" class="rm" title="حذف از حضور و غیاب">${icon('close-circle')}</button></td></tr>`).join('')}</tbody></table>`;
         const p = d.rows.reduce((s, r) => s + total(r), 0);
@@ -2117,6 +2135,13 @@ ${names}
         if (e.target.closest('.plusth .plus')) return addP.onclick();
         const rm = e.target.closest('button.rm');
         if (rm) return removeRow(+rm.closest('tr').dataset.i);
+        const dh = e.target.closest('th.dh');
+        if (dh) {  // the whole day: every «حاضر» of the shown contractor that day
+          const x = d.days[+dh.dataset.j], n = d.rows.filter(r => r.marks[x.iso]).length;
+          if (!n) return toast('در این روز حضوری ثبت نشده');
+          if (!await confirmBox(fa(`حضور ${n} نفر در روز ${+dh.dataset.j + 1} پاک شود؟ (همه غایب می‌شوند)`))) return;
+          await api('att_clear', { date: x.iso, contractor_id: cs.value || null }); toast('حضور آن روز پاک شد ✓ (دکمه «برگرداندن» بالای صفحه برش می‌گرداند)'); return load();
+        }
         const td = e.target.closest('td.day'); if (!td) return;
         const i = +td.parentNode.dataset.i, j = +td.dataset.j;
         cur = { i, j }; markA(); box.focus({ preventScroll: true });

@@ -72,7 +72,12 @@ const LOCAL = {
       x(`INSERT OR IGNORE INTO piecework_entry(work_date, employee_id, work_item_id, quantity, notes, created_at, updated_at) VALUES(?, ?, ?, ?, NULL, ?, ?)`, [k.date, k.employee_id, +f.slice(1), +v, stampNow(), stampNow()]);
     }
   },
-  report(k, s) {
+  report(k, s, o) {
+    if (o && o.del) {  // «حذف گزارش» (1.2.2)
+      const r = q(`SELECT id FROM daily_report WHERE contractor_id = ? AND report_date LIKE ?`, [String(k.contractor_id), k.date + '%'])[0];
+      if (r) { x(`DELETE FROM daily_report_line WHERE report_id = ?`, [r.id]); x(`DELETE FROM daily_report WHERE id = ?`, [r.id]); }
+      return;
+    }
     x(`INSERT OR IGNORE INTO daily_report(report_date, contractor_id, headcount, transport_count, problems, notes, created_at, updated_at) VALUES(?, ?, NULL, NULL, NULL, NULL, ?, ?)`, [k.date, k.contractor_id, stampNow(), stampNow()]);
     const id = q(`SELECT id FROM daily_report WHERE contractor_id = ? AND report_date LIKE ?`, [String(k.contractor_id), k.date + '%'])[0].id;
     const col = { headcount: 'headcount', transport: 'transport_count', notes: 'notes', problems: 'problems' };
@@ -138,6 +143,18 @@ function delRec(t, id, title) {
   LOCAL.rec({ t, id }, {}, { del: true });
   queue({ kind: 'rec', key: { t, id }, set: {}, seen: cur, del: true, title });
 }
+/** Ask before a delete, in the app's own dialog; go runs on «حذف». */
+const sure = (text, go) => form(text, [], go, null, 'حذف');
+/** Every field of a report / piece / attendance set empty: that thing is deleted (a report with del, so the PC removes the row too). */
+const blank = cur => Object.fromEntries(Object.keys(cur).map(f => [f, null]));
+function delReport(k, title) {
+  const cur = CUR.report(k);
+  if (!Object.keys(cur).length) return;
+  const set = blank(cur);
+  LOCAL.report(k, set, { del: true });
+  queue({ kind: 'report', key: k, set, seen: cur, del: true, title });
+}
+const delPiece = (id, name) => edit('piece', { date: day, employee_id: id }, blank(CUR.piece({ date: day, employee_id: id })), `حذف تولید ${name} ${dayName(day)}`);
 /** A route call with no "before" (price_set, wage_set): last one applied wins, like typing it on the PC. */
 function queueCall(route, args, title) { queue({ kind: 'call', route, args, key: {}, set: {}, seen: {}, title }); }
 function queue(op) {
@@ -262,7 +279,8 @@ function reportForm(cid, cname, kind) {
     ...(kind === 'basket' ? [{ k: 'transport', label: 'سرویس ایاب‌وذهاب', type: 'num', value: cur.transport }] : []),
     ...items.map(i => ({ k: 'l' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['l' + i.id] })),
     { k: 'problems', label: 'مشکلات', type: 'area', value: cur.problems }, { k: 'notes', label: 'توضیحات', type: 'area', value: cur.notes }];
-  askWho(() => form(`گزارش ${cname} – ${dayName(day)}`, fields, v => edit('report', k, v, `گزارش ${cname} ${dayName(day)}`)));
+  const del = Object.keys(cur).length ? { text: 'حذف گزارش', onClick: () => sure(`گزارش ${cname} – ${dayName(day)} با همه عددهایش حذف شود؟`, () => delReport(k, `حذف گزارش ${cname} ${dayName(day)}`)) } : null;
+  askWho(() => form(`گزارش ${cname} – ${dayName(day)}`, fields, v => edit('report', k, v, `گزارش ${cname} ${dayName(day)}`), del));
 }
 function pieceForm(empId) {
   const items = q(`SELECT id, title, unit FROM work_item WHERE active = 1 AND per_person = 1 ORDER BY sort, id`);
@@ -275,7 +293,7 @@ function pieceForm(empId) {
         if (!v.emp) throw new Error('پرسنل را انتخاب کنید');
         const { emp, ...vals } = v;
         edit('piece', { date: day, employee_id: +emp }, vals, `تولید ${(emps.find(e => e.id == emp) || {}).name || name} ${dayName(day)}`);
-      });
+      }, id && Object.keys(cur).length ? { text: 'حذف', onClick: () => sure(`تولید ${name} در ${dayName(day)} حذف شود؟`, () => delPiece(id, name)) } : null);
     f.querySelector('[data-k=emp]').onchange = e => { f.remove(); open(e.target.value ? +e.target.value : null); };
   };
   askWho(() => open(empId));
@@ -310,6 +328,15 @@ function bindEdits(el) {
   }));
   el.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => reportForm(+b.dataset.rep, b.dataset.name, b.dataset.kind));
   el.querySelectorAll('[data-piece]').forEach(b => b.onclick = () => pieceForm(b.dataset.piece ? +b.dataset.piece : null));
+  // «حذف همه» of a day (1.2.2): every person's production, or every «حاضر»
+  el.querySelectorAll('[data-delpiece]').forEach(b => b.onclick = () => askWho(() => {
+    const per = q(`SELECT DISTINCT p.employee_id id, e.first_name || ' ' || e.last_name name FROM piecework_entry p JOIN employee e ON e.id = p.employee_id WHERE p.work_date LIKE ?`, [day + '%']);
+    sure(`تولید پرسنل ${dayName(day)} (${fa(per.length)} نفر) حذف شود؟`, () => per.forEach(r => delPiece(r.id, r.name)));
+  }));
+  el.querySelectorAll('[data-delatt]').forEach(b => b.onclick = () => askWho(() => {
+    const per = q(`SELECT a.employee_id id, e.first_name || ' ' || e.last_name name FROM attendance a JOIN employee e ON e.id = a.employee_id WHERE a.work_date LIKE ?`, [day + '%']);
+    sure(`حضور ${fa(per.length)} نفر در ${dayName(day)} پاک شود؟ (همه غایب می‌شوند)`, () => per.forEach(r => edit('att', { employee_id: r.id, date: day }, { status: null }, `غایب: ${r.name} ${dayName(day)}`)));
+  }));
   el.querySelectorAll('[data-emp]').forEach(b => b.onclick = () => empForm(b.dataset.emp === '' ? null : +b.dataset.emp));
   el.querySelectorAll('[data-con]').forEach(b => b.onclick = () => recForm('contractor', b.dataset.con === '' ? null : +b.dataset.con));
   bindFin(el); bindForms(el);

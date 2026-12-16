@@ -304,3 +304,12 @@ html.darkui { color-scheme: dark; }
 .cprog { margin: auto; text-align: center; display: flex; flex-direction: column; gap: 10px; width: 80%; }
 .cprog .pbar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; } .cprog .pbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .cprog small { color: var(--muted); }
+.csum { overflow: auto; gap: 8px; }
+.cfactsbox { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cfactsbox > div { padding: 8px 10px; border-radius: 8px; background: var(--card2); border: 1px solid var(--border); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.cfactsbox small { color: var(--muted); font-size: 11px; } .cfactsbox b { font-size: 13px; line-height: 1.7; }
+.cterm { position: relative; display: flex; gap: 10px; padding: 9px 12px 9px 44px; border: 1px solid var(--border); border-right: 4px solid var(--c); border-radius: 8px; cursor: pointer; background: var(--card); }
+.cterm:hover { background: var(--sel); } .cterm > .mdi { color: var(--c); font-size: 20px; }
+.cterm b { display: block; font-size: 13.5px; } .cterm b span { color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); padding: 0 8px; border-radius: 10px; margin-right: 6px; }
+.cterm small { display: block; color: var(--muted); font-size: 12px; line-height: 1.9; margin-top: 2px; }
+.cterm .cpg { position: absolute; left: 8px; top: 9px; font-size: 11px; color: var(--muted); }

@@ -21,7 +21,7 @@ namespace PileCompile
 
         static object ContractAdd(Dictionary<string, object> a)
         {
-            var files = App.OpenFiles("PDF (*.pdf)|*.pdf", true);
+            var files = MainForm.OpenFiles("PDF (*.pdf)|*.pdf", true);
             if (files == null) return ContractList(a);
             foreach (var f in files)
             {

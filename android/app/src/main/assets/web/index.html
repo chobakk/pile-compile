@@ -43,6 +43,8 @@
   .tap { cursor:pointer; } .tap:active { background:var(--line); }
   .chip { display:inline-block; font-size:11px; border:1px solid var(--line); border-radius:10px; padding:0 7px; margin-right:6px; }
   .chip.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .cview { align-items:stretch; } .cview .card { max-width:none; display:flex; flex-direction:column; overflow:hidden; }
+  .cview .cbody { overflow:auto; flex:1; } .cview .ctext { line-height:2; font-size:14px; } .cview mark { background:#e8920c; color:#141413; border-radius:3px; }
   .hbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .hbar button { font-size:13px; padding:4px 10px; }
   .actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
@@ -67,6 +69,7 @@
 <nav id="nav">
   <a data-p="sum" class="on">خلاصه</a><a data-p="att">حضور</a><a data-p="prod">تولید</a><a data-p="emp">پرسنل</a><a data-p="fin">مالی</a><a data-p="forms">فرم‌ها</a>
 </nav>
+<script src="contract.js"></script>
 <script src="edit.js"></script>
 <script src="app.js"></script>
 </body>

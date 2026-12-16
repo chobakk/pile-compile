@@ -164,8 +164,12 @@ async function cOcrPage(cv) {
     if (d.confidence >= 60) break;  // a sure read (a wrong turn scores ~25-45 on real scans)
   }
   C_TURN = best.deg;
-  return best.text;
+  return cPunct(best.text);
 }
+// Tesseract reads the Persian comma as » or a Latin comma; put it back (a » that closes a « on its line stays).
+const cPunct = t => t.split('\n').map(l => (/\u00AB/.test(l) ? l : l.replace(/(?<=[\u0621-\u064A\u067E-\u06CC])\s*\u00BB/g, '\u060C'))
+  .replace(/(?<=[\u0621-\u064A\u067E-\u06CC])\s*,(?=\s)/g, '\u060C')).join('\n');
+console.assert(cPunct('\u0647\u00BB \u062A, \u0648\n\u00AB\u0634\u0645\u0639\u00BB 1,200') === '\u0647\u060C \u062A\u060C \u0648\n\u00AB\u0634\u0645\u0639\u00BB 1,200', 'cPunct');
 
 /** Text of every page; a page with (almost) no text layer, or every page when ocrAll, is read by OCR. progress(i, n, ocr) */
 async function cRead(id, ocrAll, progress) {

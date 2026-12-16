@@ -1198,14 +1198,15 @@ ${names}
       };
     } },
   workplace: {
-    title: 'اطلاعات کارگاه', sub: 'نام، شرکت، نشانی، سرپرست و تلفن این کارگاه (پیمانکاران در صفحه «پیمانکاران»)',
+    title: 'اطلاعات کارگاه', sub: 'نام، شرکت، نشانی، سرپرست و تلفن این کارگاه، و قرارداد کارگاه (PDF قابل جستجو)',
     async build(pg, t) {
       const rows = await api('workplace');
       if (!live(t)) return;
       const c = card('مشخصات کارگاه');
       rows.forEach(r => c.append($(`<label class="row">${esc(r.label)} <input name="${esc(r.key)}" value="${esc(r.value)}" style="width:360px"></label>`)));
       const save = $(`<button class="primary">${icon('content-save')} ذخیره</button>`), bb = $(`<div class="bar"></div>`);
-      bb.append(save); c.append(bb); pg.append(c);
+      bb.append(save); c.append(bb);
+      pg.append(tabs([['مشخصات کارگاه', c], ['قرارداد کارگاه', contractsTab()]]));
       save.onclick = async () => {
         await api('workplace_save', Object.fromEntries([...c.querySelectorAll('input')].map(i => [i.name, i.value])));
         toast('اطلاعات کارگاه ذخیره شد ✓');

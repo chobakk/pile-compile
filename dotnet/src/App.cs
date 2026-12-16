@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.30";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.31";  // env: test-only, to exercise the updater
         public const string Schema = "0013";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -398,7 +398,8 @@ namespace PileCompile
 
         static readonly Dictionary<string, string> Types = new Dictionary<string, string> {
             { ".html", "text/html; charset=utf-8" }, { ".css", "text/css; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" },
-            { ".ttf", "font/ttf" }, { ".ico", "image/x-icon" }, { ".svg", "image/svg+xml" }, { ".jpg", "image/jpeg" }, { ".png", "image/png" } };
+            { ".ttf", "font/ttf" }, { ".ico", "image/x-icon" }, { ".svg", "image/svg+xml" }, { ".jpg", "image/jpeg" }, { ".png", "image/png" },
+            { ".mjs", "text/javascript; charset=utf-8" }, { ".gz", "application/octet-stream" } };
 
         /// <summary>The page has put the print HTML in #print (shown only by @media print); save it as a PDF.</summary>
         async System.Threading.Tasks.Task<string> PrintPdf(string body)
@@ -441,6 +442,14 @@ namespace PileCompile
                         "Content-Type: application/json; charset=utf-8\nCache-Control: no-store");
                     deferral.Complete();
                 }));
+                return;
+            }
+            if (path.StartsWith("doc/"))  // a contract PDF (ApiContract.cs)
+            {
+                long id; byte[] pdf;
+                e.Response = long.TryParse(Path.GetFileNameWithoutExtension(path), out id) && (pdf = Api.ContractPdf(id)) != null
+                    ? env.CreateWebResourceResponse(new MemoryStream(pdf), 200, "OK", "Content-Type: application/pdf\nCache-Control: no-store")
+                    : env.CreateWebResourceResponse(null, 404, "Not Found", "");
                 return;
             }
             var res = Assembly.GetExecutingAssembly().GetManifestResourceStream("web/" + path);

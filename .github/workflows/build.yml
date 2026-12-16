@@ -70,6 +70,20 @@ jobs:
           Run @('--db', "$d\new.db", '--api-batch', "$d\wp.json", "$d\w.json")
           $w = Get-Content "$d\w.json" -Raw -Encoding UTF8; $w
           if ($w -notmatch 'Test site' -or $w -notmatch '0611 123') { throw 'workplace details not saved' }
+      - name: Contract check (add a PDF, save its text, read it back, delete)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          [IO.File]::WriteAllText("$d\c.pdf", "%PDF-1.4`n%%EOF")
+          $env:PILECOMPILE_TEST_PICK = "$d\c.pdf"
+          [IO.File]::WriteAllText("$d\k1.json", '[["contract_add", {}]]')
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\k1.json", "$d\k1o.json") -PassThru; $p.WaitForExit(90000) | Out-Null
+          $k = Get-Content "$d\k1o.json" -Raw -Encoding UTF8; $k
+          $id = ([regex]::Match($k, '"id":(\d+)')).Groups[1].Value; if (-not $id) { throw 'contract not added' }
+          [IO.File]::WriteAllText("$d\k2.json", "[[`"contract_text_save`", {`"id`":$id, `"pages`":[`"page one`",`"page two`"]}], [`"contract_text`", {`"id`":$id}], [`"contract_list`", {}], [`"contract_delete`", {`"id`":$id}], [`"contract_text`", {`"id`":$id}]]")
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\k2.json", "$d\k2o.json") -PassThru; $p.WaitForExit(90000) | Out-Null
+          $k = Get-Content "$d\k2o.json" -Raw -Encoding UTF8; $k
+          if ($k -notmatch 'page two' -or $k -notmatch '"indexed":true') { throw 'contract text not kept' }
       - name: Delete check (report, piece rows, a day's attendance; phone report delete)
         shell: powershell
         run: |

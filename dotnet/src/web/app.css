@@ -269,3 +269,38 @@ html.darkui { color-scheme: dark; }
 .upcard { position: fixed; left: 20px; bottom: 20px; z-index: 9; width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
   padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
 .upcard .bar { margin: 0; } .upcard button { padding: 4px 12px; }
+
+/* «قرارداد کارگاه» (contract.js) */
+.clist { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; overflow: auto; }
+.citem { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card2); }
+.citem > .mdi { font-size: 30px; color: var(--bad); }
+.citem > div { flex: 1; display: flex; flex-direction: column; gap: 2px; } .citem small { color: var(--muted); }
+.cview { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: var(--bg); }
+.cview .vbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #2b2b2b; color: #fff; }
+.cview .vbar b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cview .vbar .mdi { color: #ff7b6b; font-size: 20px; }
+.cview .cinfo { font-size: 12px; opacity: .8; }
+.cbody { flex: 1; display: flex; min-height: 0; }
+.cside { width: 480px; display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 0; border-left: 1px solid var(--border); background: var(--panel); }
+.cpdf { flex: 1; border: 0; background: #525659; }
+.csearch { display: flex; align-items: center; gap: 8px; border: 2px solid var(--accent); border-radius: 10px; padding: 4px 10px; background: var(--input); }
+.csearch input { flex: 1; border: 0; outline: 0; background: none; font-size: 15px; padding: 6px 0; }
+.cside .tabbody > .col, .cfull { overflow: auto; min-height: 0; flex: 1; }
+.cchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.cchip { padding: 4px 10px; border-radius: 20px; font-size: 12.5px; border-color: color-mix(in srgb, var(--c) 40%, transparent); }
+.cchip .mdi { color: var(--c); } .cchip small { color: var(--muted); }
+.cchip.on { background: var(--c); color: #fff; border-color: var(--c); } .cchip.on .mdi, .cchip.on small { color: #fff; }
+.chead { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+.cres { display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.chit { position: relative; padding: 8px 12px 8px 46px; border: 1px solid var(--border); border-radius: 8px; line-height: 1.9; font-size: 13px; cursor: pointer; background: var(--card); }
+.chit:hover, .chit.on { border-color: var(--accent); background: var(--sel); }
+.chit .cpg { position: absolute; left: 8px; top: 8px; font-size: 11px; color: var(--muted); }
+.ctags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ctags i { font-style: normal; font-size: 10.5px; padding: 0 7px; border-radius: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.cview mark { background: #FFE08A; color: inherit; border-radius: 3px; padding: 0 1px; }
+.cfacts > div { margin-bottom: 12px; } .cfacts small { display: block; color: var(--muted); margin-bottom: 4px; }
+.cfact { padding: 3px 10px; margin: 0 0 4px 4px; font-size: 12.5px; border-radius: 6px; }
+.cpage { padding: 10px 12px; line-height: 2; font-size: 13px; border-bottom: 1px dashed var(--border); cursor: pointer; user-select: text; }
+.cpage h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+.cprog { margin: auto; text-align: center; display: flex; flex-direction: column; gap: 10px; width: 80%; }
+.cprog .pbar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; } .cprog .pbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.cprog small { color: var(--muted); }

@@ -1,4 +1,4 @@
-// «قرارداد کارگاه» on the phone (1.2.3): the contract's text as the PC read it (app_setting contract_text:<id>), with the PC's search,
+// «قرارداد کارگاه» on the phone (1.2.3; «خلاصه» 1.2.4): the contract's text as the PC read it (app_setting contract_text:<id>), with the PC's key terms, search,
 // topic groups and key figures. The PDF itself stays on the PC: the phone's copy of the data carries no file contents.
 // The text part below is a copy of dotnet/src/web/contract.js: change both together.
 'use strict';
@@ -57,6 +57,48 @@ function cMark(text, words) {
   return out + esc(text.slice(at));
 }
 
+// ---------------------------------------------------------------- خلاصه قرارداد: the key terms, found by their usual wording
+const C_NUMW = 'بیست و پنج|دوازده|یازده|پانزده|بیست|سی|چهل|پنجاه|شصت|نود|نیم|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده';
+const C_PCT = new RegExp(`(?:\\d+(?:\\.\\d+)?|(?:^|[\\s(])(?:${C_NUMW}))\\s*(?:\\(\\s*[^)]{0,8}\\)\\s*)?(?:%|٪|درصد)`);
+const C_DUR = new RegExp(`(?:\\d+|(?:^|[\\s(])(?:${C_NUMW}))\\s*(?:\\(\\s*[^)]{0,6}\\)\\s*)?(?:روز|ماه|سال|هفته)(?: کاری| تقویمی)?`);
+// [title, icon, colour, every one of these must be in the clause, value to show]
+const C_TERMS = [
+  ['پیش‌پرداخت', 'cash-fast', '#2F8A3E', [/پیش ?پرداخت/], C_PCT],
+  ['حسن انجام کار', 'shield-check', '#B7791F', [/حسن انجام کار/, /کسر|نگهداری/], C_PCT],
+  ['سپرده بیمه', 'shield-check', '#D0662C', [/بیمه/, /کسر|سپرده|ودیعه/], C_PCT],
+  ['تضمین انجام تعهدات', 'shield-check', '#7A5AB5', [/تضمین انجام تعهدات/, /چک|ضمانت ?نامه|سفته|معادل/], C_PCT],
+  ['جریمه تأخیر', 'alert', '#C2413A', [/تاخیر/, /هر روز|روزانه/], C_PCT],
+  ['دوره تضمین', 'calendar-check', '#2F6FB0', [/دوره تضمین/, /به مدت/], C_DUR],
+  ['پرداخت صورت‌وضعیت', 'cash-check', '#1F8A7A', [/صورت ?وضعیت/, /پرداخت/, /روز/], C_DUR],
+  ['تعدیل', 'scale-balance', '#6E6A63', [/تعدیل/], null],
+  ['فسخ', 'close-circle', '#9B2C2C', [/فسخ/, /کارفرما/], null],
+  ['حل اختلاف', 'scale-balance', '#44546A', [/اختلاف/, /طرفین|مراجع|داوری|دادگاه/], null],
+];
+
+/** facts: [[label, value, page]], terms: [{title, icon, colour, value, text, page}] */
+function cSummary(pages, cl) {
+  const all = pages.map(cTidy).join('\n\f\n'), fold = cFold(all);
+  const pageAt = i => all.slice(0, i).split('\f').length;
+  const pick = (re, g = 1) => { const m = re.exec(fold); return m ? [all.substr(m.index + m[0].indexOf(m[g]), m[g].length).trim(), pageAt(m.index)] : null; };
+  const facts = [];
+  const add = (label, hit) => hit && hit[0] && facts.push([label, hit[0].replace(/\s+/g, ' '), hit[1]]);
+  [['کارفرما', 'کارفرما'], ['پیمانکار', 'پیمانکار'], ['موضوع قرارداد', 'موضوع قرارداد'], ['پروژه', 'پروژه'], ['شماره قرارداد', 'شماره قرارداد']]
+    .forEach(([label, key]) => add(label, pick(new RegExp(`(?:^|\\n)\\s*${key}\\s*:\\s*([^\\n]{2,90})`))));
+  add('تاریخ قرارداد', pick(/تاریخ قرارداد\s*:\s*[^\n\d]{0,4}(1[34]\d\d\/\d{1,2}\/\d{1,2})/));
+  add('مبلغ قرارداد', pick(/مبلغ[^\n]{0,120}?به حروف\s*:?\s*([^)\n]{4,140}?(?:ریال|تومان))/) || pick(/مبلغ[^\n]{0,80}?(\d[\d,.\s]{3,}\s*(?:ریال|تومان))/));
+  add('مدت قرارداد', pick(new RegExp(`مدت (?:قرارداد|اجرای کار|انجام کار|پیمان|کار)[^.\\n]{0,40}?(${C_DUR.source})`)));
+  const terms = [];
+  C_TERMS.forEach(([title, icon, colour, need, val]) => {
+    const hits = cl.filter(c => need.every(r => r.test(c.fold)));
+    if (!hits.length) return;
+    const c = hits.find(h => val && val.test(h.fold)) || hits.find(h => h.text.length > 80) || hits[0];  // a bare heading says nothing
+    const m = val && val.exec(c.fold), k = need[0].exec(c.fold).index;
+    const from = Math.max(0, k - 40), text = (from ? '…' : '') + c.text.slice(from, from + 220).trim() + (c.text.length > from + 220 ? '…' : '');
+    terms.push({ title, icon, colour, value: m ? c.text.substr(m.index, m[0].length).replace(/^[\s(]+/, '').replace(/\s+/g, ' ') : '', text, page: c.page });
+  });
+  return { facts, terms };
+}
+
 // ---------------------------------------------------------------- phone UI
 function contractCard() {
   const rows = q(`SELECT r.id, r.file_name name, s.value txt FROM receipt r LEFT JOIN app_setting s ON s.key = 'contract_text:' || r.id WHERE r.owner = 'contract' ORDER BY r.id`);
@@ -73,16 +115,21 @@ function contractOpen(id) {
   const bg = document.createElement('div'); bg.className = 'modal cview';
   bg.innerHTML = `<div class="card"><h2 class="hbar"><span>${esc(r.name)}</span><button class="cx">بستن</button></h2>
     <input type="search" class="cq" placeholder="جستجو در متن قرارداد (مثلاً: پیش پرداخت، جریمه)">
-    <div class="actions ctabs"><button data-t="0" class="primary">دسته‌ها</button><button data-t="1">ارقام کلیدی</button><button data-t="2">متن کامل</button></div>
+    <div class="actions ctabs"><button data-t="3" class="primary">خلاصه</button><button data-t="0">دسته‌ها</button><button data-t="1">ارقام کلیدی</button><button data-t="2">متن کامل</button></div>
     <div class="cbody"></div></div>`;
   document.body.append(bg);
   const body = bg.querySelector('.cbody'), inp = bg.querySelector('.cq');
-  let tab = 0, group = -1;
+  let tab = 3, group = -1;
+  const sm = cSummary(pages, cl);
   const words = () => cFold(inp.value.replace(/‌/g, '')).trim().split(/\s+/).filter(Boolean);
   const show = () => {
     bg.querySelectorAll('.ctabs button').forEach(b => b.className = +b.dataset.t === tab ? 'primary' : '');
     const w = words();
-    if (tab === 1) {
+    if (tab === 3) {
+      body.innerHTML = (sm.facts.length ? `<div class="card">${sm.facts.map(([l, v, p]) => `<div class="row"><span class="m">${esc(l)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : '')
+        + sm.terms.map(t => `<div class="row"><span><b style="color:${t.colour}">${esc(t.title)}</b>${t.value ? ` · <b>${esc(t.value)}</b>` : ''}<br><span class="ctext m">${esc(t.text)}</span></span><span class="m">${fa(`ص ${t.page}`)}</span></div>`).join('')
+        || '<div class="m">بند شناخته‌شده‌ای پیدا نشد؛ «دسته‌ها» را ببینید</div>';
+    } else if (tab === 1) {
       body.innerHTML = C_FACTS.map(([t, re]) => {
         const seen = new Map();
         cl.forEach(c => { for (const m of c.fold.matchAll(re)) { const k = m[0].replace(/\s+/g, ' '); if (!seen.has(k)) seen.set(k, c.text.substr(m.index, m[0].length).replace(/\s+/g, ' ')); } });
@@ -102,6 +149,6 @@ function contractOpen(id) {
   };
   bg.querySelectorAll('.ctabs button').forEach(b => b.onclick = () => { tab = +b.dataset.t; show(); });
   bg.querySelector('.cx').onclick = () => bg.remove();
-  inp.oninput = show;
+  inp.oninput = () => { if (tab === 3) tab = 0; show(); };  // typing shows the hits
   show();
 }

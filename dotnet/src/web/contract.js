@@ -1,4 +1,4 @@
-// «قرارداد کارگاه» (1.9.31): contract PDFs of the workplace. Opening one shows the PDF beside a reader of its text: search, topic
+// «قرارداد کارگاه» (1.9.31; «خلاصه قرارداد» 1.9.32): contract PDFs of the workplace. Opening one shows the PDF beside a reader of its text: key terms, search, topic
 // groups (پرداخت، جریمه، فسخ…) and key figures (مبالغ، درصدها، تاریخ‌ها، مدت‌ها). The text is read here once (pdf.js; a page with
 // no text layer = a scan, read by Persian OCR with tesseract.js), then kept in the DB (contract_text_save). All libraries are in lib/.
 
@@ -54,6 +54,48 @@ function cMark(text, words) {
   let out = '', at = 0;
   spans.forEach(([a, b]) => { if (a < at) return; out += esc(text.slice(at, a)) + '<mark>' + esc(text.slice(a, b)) + '</mark>'; at = b; });
   return out + esc(text.slice(at));
+}
+
+// ---------------------------------------------------------------- خلاصه قرارداد: the key terms, found by their usual wording
+const C_NUMW = 'بیست و پنج|دوازده|یازده|پانزده|بیست|سی|چهل|پنجاه|شصت|نود|نیم|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده';
+const C_PCT = new RegExp(`(?:\\d+(?:\\.\\d+)?|(?:^|[\\s(])(?:${C_NUMW}))\\s*(?:\\(\\s*[^)]{0,8}\\)\\s*)?(?:%|٪|درصد)`);
+const C_DUR = new RegExp(`(?:\\d+|(?:^|[\\s(])(?:${C_NUMW}))\\s*(?:\\(\\s*[^)]{0,6}\\)\\s*)?(?:روز|ماه|سال|هفته)(?: کاری| تقویمی)?`);
+// [title, icon, colour, every one of these must be in the clause, value to show]
+const C_TERMS = [
+  ['پیش‌پرداخت', 'cash-fast', '#2F8A3E', [/پیش ?پرداخت/], C_PCT],
+  ['حسن انجام کار', 'shield-check', '#B7791F', [/حسن انجام کار/, /کسر|نگهداری/], C_PCT],
+  ['سپرده بیمه', 'shield-check', '#D0662C', [/بیمه/, /کسر|سپرده|ودیعه/], C_PCT],
+  ['تضمین انجام تعهدات', 'shield-check', '#7A5AB5', [/تضمین انجام تعهدات/, /چک|ضمانت ?نامه|سفته|معادل/], C_PCT],
+  ['جریمه تأخیر', 'alert', '#C2413A', [/تاخیر/, /هر روز|روزانه/], C_PCT],
+  ['دوره تضمین', 'calendar-check', '#2F6FB0', [/دوره تضمین/, /به مدت/], C_DUR],
+  ['پرداخت صورت‌وضعیت', 'cash-check', '#1F8A7A', [/صورت ?وضعیت/, /پرداخت/, /روز/], C_DUR],
+  ['تعدیل', 'scale-balance', '#6E6A63', [/تعدیل/], null],
+  ['فسخ', 'close-circle', '#9B2C2C', [/فسخ/, /کارفرما/], null],
+  ['حل اختلاف', 'scale-balance', '#44546A', [/اختلاف/, /طرفین|مراجع|داوری|دادگاه/], null],
+];
+
+/** facts: [[label, value, page]], terms: [{title, icon, colour, value, text, page}] */
+function cSummary(pages, cl) {
+  const all = pages.map(cTidy).join('\n\f\n'), fold = cFold(all);
+  const pageAt = i => all.slice(0, i).split('\f').length;
+  const pick = (re, g = 1) => { const m = re.exec(fold); return m ? [all.substr(m.index + m[0].indexOf(m[g]), m[g].length).trim(), pageAt(m.index)] : null; };
+  const facts = [];
+  const add = (label, hit) => hit && hit[0] && facts.push([label, hit[0].replace(/\s+/g, ' '), hit[1]]);
+  [['کارفرما', 'کارفرما'], ['پیمانکار', 'پیمانکار'], ['موضوع قرارداد', 'موضوع قرارداد'], ['پروژه', 'پروژه'], ['شماره قرارداد', 'شماره قرارداد']]
+    .forEach(([label, key]) => add(label, pick(new RegExp(`(?:^|\\n)\\s*${key}\\s*:\\s*([^\\n]{2,90})`))));
+  add('تاریخ قرارداد', pick(/تاریخ قرارداد\s*:\s*[^\n\d]{0,4}(1[34]\d\d\/\d{1,2}\/\d{1,2})/));
+  add('مبلغ قرارداد', pick(/مبلغ[^\n]{0,120}?به حروف\s*:?\s*([^)\n]{4,140}?(?:ریال|تومان))/) || pick(/مبلغ[^\n]{0,80}?(\d[\d,.\s]{3,}\s*(?:ریال|تومان))/));
+  add('مدت قرارداد', pick(new RegExp(`مدت (?:قرارداد|اجرای کار|انجام کار|پیمان|کار)[^.\\n]{0,40}?(${C_DUR.source})`)));
+  const terms = [];
+  C_TERMS.forEach(([title, icon, colour, need, val]) => {
+    const hits = cl.filter(c => need.every(r => r.test(c.fold)));
+    if (!hits.length) return;
+    const c = hits.find(h => val && val.test(h.fold)) || hits.find(h => h.text.length > 80) || hits[0];  // a bare heading says nothing
+    const m = val && val.exec(c.fold), k = need[0].exec(c.fold).index;
+    const from = Math.max(0, k - 40), text = (from ? '…' : '') + c.text.slice(from, from + 220).trim() + (c.text.length > from + 220 ? '…' : '');
+    terms.push({ title, icon, colour, value: m ? c.text.substr(m.index, m[0].length).replace(/^[\s(]+/, '').replace(/\s+/g, ' ') : '', text, page: c.page });
+  });
+  return { facts, terms };
 }
 
 // ---------------------------------------------------------------- reading the PDF
@@ -238,7 +280,16 @@ async function contractView(row, onClose) {
     let timer; inp.oninput = () => { clearTimeout(timer); timer = setTimeout(show, 150); };
     const find = $(`<div class="col"></div>`); find.append(chips, head, res);
     const keys = $(`<div class="col"></div>`); keys.append(facts.children.length ? facts : $(`<div class="muted">عدد، مبلغ یا تاریخی پیدا نشد</div>`));
-    side.append(q, tabs([['دسته‌ها و جستجو', find], ['ارقام کلیدی', keys], ['متن کامل', full]]));
+    // خلاصه: the contract at a glance, each line opens its page
+    const sm = cSummary(pages, cl), sum = $(`<div class="col csum"></div>`);
+    if (sm.facts.length) sum.append($(`<div class="cfactsbox">${sm.facts.map(([l, v, p]) => `<div data-p="${p}"><small>${esc(l)}</small><b>${esc(v)}</b></div>`).join('')}</div>`));
+    sm.terms.forEach(t => sum.append($(`<div class="cterm" data-p="${t.page}" style="--c:${t.colour}">${icon(t.icon)}<div><b>${esc(t.title)}${t.value ? ` <span>${esc(t.value)}</span>` : ''}</b>
+      <small>${esc(t.text)}</small></div><span class="cpg">${fa(`ص ${t.page}`)}</span></div>`)));
+    if (!sum.children.length) sum.append($(`<div class="muted">بند شناخته‌شده‌ای پیدا نشد؛ از «دسته‌ها و جستجو» استفاده کنید.</div>`));
+    sum.onclick = e => { const x = e.target.closest('[data-p]'); if (x) goPage(x.dataset.p); };
+    const tb = tabs([['خلاصه قرارداد', sum], ['دسته‌ها و جستجو', find], ['ارقام کلیدی', keys], ['متن کامل', full]]);
+    side.append(q, tb);
+    inp.addEventListener('input', () => { if (tb.index() === 0) tb.querySelectorAll('.tab')[1].click(); });  // typing shows the hits
     show(); inp.focus();
   };
 

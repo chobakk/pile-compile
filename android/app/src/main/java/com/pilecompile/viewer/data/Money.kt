@@ -122,6 +122,9 @@ object Money {
             kr["q_" + x.w.group] = (kr["q_" + x.w.group]?.num() ?: 0.0) + (x.qty ?: 0.0)
             kr["total"] = l(kr["total"]) + money
         }
+        // «با هم کار کرد با»: the others in his برش group that day, by name (no group numbers on screen)
+        val cut = rows.filterKeys { it.first == "rebar_cut" }.values
+        cut.filter { it["crew"] != null }.forEach { r -> r["mates"] = cut.filter { it !== r && it["crew"] == r["crew"] && it["date"] == r["date"] }.joinToString("، ") { it["name"] as String } }
         val sheets = LinkedHashMap<String, List<MRow>>()
         PERSON_SHEETS.forEach { (t, g) -> sheets[t] = rows.filterKeys { it.first == g }.values.toList() }
         sheets["کل"] = kol.values.sortedBy { -l(it["total"]) }

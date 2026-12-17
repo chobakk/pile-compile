@@ -14,8 +14,8 @@ android {
         applicationId = "com.pilecompile.viewer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.2.5"
+        versionCode = 16
+        versionName = "1.2.6"
         buildConfigField("String", "VIEWER_TOKEN", "\"$viewerToken\"")
     }
 

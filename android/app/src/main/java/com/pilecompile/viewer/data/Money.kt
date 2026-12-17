@@ -54,32 +54,38 @@ object Money {
     // ---------------------------------------------------------------- personnel piecework (ShareCut / PersonnelSheets)
     val PERSON_SHEETS = listOf("برش" to "rebar_cut", "خاموت" to "stirrup", "فول جوش" to "box_weld", "مونتاژ" to "box_assembly")
     private class Emp(val id: Long, val first: String?, val last: String?, val nid: String?) { val name get() = "${first ?: ""} ${last ?: ""}".trim() }
-    private class Entry(val w: Item, val e: Emp, val d: String, val qty: Double?, val notes: String?, var payQty: Double = 0.0, var solo: Boolean = false)
+    private class Entry(val w: Item, val e: Emp, val d: String, val qty: Double?, val notes: String?, var payQty: Double = 0.0, var solo: Boolean = false, var crew: Long = 0)
 
     private fun shareCut(all: List<Entry>): List<Entry> {
         val out = ArrayList<Entry>()
         val solo = all.filter { it.w.group == "rebar_cut" && it.solo }.map { it.d + "|" + it.e.id }.toSet()
         all.filter { it.w.group == "rebar_cut" && (it.d + "|" + it.e.id) in solo }.forEach { it.solo = true; it.payQty = it.qty ?: 0.0; out += it }
         val entries = all.filterNot { it.w.group == "rebar_cut" && (it.d + "|" + it.e.id) in solo }
+        // «گروه» (PC 1.9.35): same number that day = cut together, shared only among them; no number = the day's main crew
+        val crewNo = entries.filter { it.crew > 0 }.groupBy { it.d + "|" + it.e.id }.mapValues { (_, v) -> v.maxOf { it.crew } }
+        val crewKey = { x: Entry -> x.d + "|" + (crewNo[x.d + "|" + x.e.id] ?: 0L) }
         val totKeys = ArrayList<Pair<String, Item>>()
         val tot = HashMap<Pair<String, Long>, Double>()
         val own = HashMap<Triple<String, Long, Long>, Entry>()
         val crew = HashMap<String, MutableList<Emp>>()
         for (x in entries) {
             if (x.w.group != "rebar_cut") { x.payQty = x.qty ?: 0.0; out += x; continue }
-            val k = x.d to x.w.id
-            if (k !in tot) { tot[k] = 0.0; totKeys += x.d to x.w }
+            val ck = crewKey(x)
+            val k = ck to x.w.id
+            if (k !in tot) { tot[k] = 0.0; totKeys += ck to x.w }
             tot[k] = tot[k]!! + (x.qty ?: 0.0)
             own[Triple(x.d, x.w.id, x.e.id)] = x
-            val c = crew.getOrPut(x.d) { ArrayList() }
+            val c = crew.getOrPut(ck) { ArrayList() }
             if (c.none { it.id == x.e.id }) c += x.e
         }
-        for ((d, w) in totKeys) {
-            val t = tot[d to w.id]!!
-            val c = crew[d]!!
+        for ((ck, w) in totKeys) {
+            val t = tot[ck to w.id]!!
+            val c = crew[ck]!!
+            val d = ck.substringBefore('|')
+            val g = ck.substringAfter('|').toLong()
             for (e in c) {
                 val o = own[Triple(d, w.id, e.id)]
-                out += Entry(w, e, d, if (o != null) o.qty else 0.0, o?.notes, payQty = t / c.size)
+                out += Entry(w, e, d, if (o != null) o.qty else 0.0, o?.notes, payQty = t / c.size, crew = g)
             }
         }
         return out.sortedWith(compareBy<Entry> { it.d }.thenBy { it.e.last ?: "" })
@@ -88,12 +94,13 @@ object Money {
     fun personnelSheets(db: SQLiteDatabase, start: String, end: String): Map<String, List<MRow>> {
         val tab = prices(db)
         val items = items(db).values.filter { it.perPerson }.associateBy { it.id }
-        val entries = db.rows("""SELECT p.work_item_id, p.work_date, p.quantity, p.notes, p.solo, e.id, e.first_name, e.last_name, e.national_id
+        val hasCrew = db.rows("PRAGMA table_info(piecework_entry)").any { it["name"] == "crew" }  // a copy from a PC before 1.9.35 has no «گروه»
+        val entries = db.rows("""SELECT p.work_item_id, p.work_date, p.quantity, p.notes, p.solo, ${if (hasCrew) "p.crew" else "NULL AS crew"}, e.id, e.first_name, e.last_name, e.national_id
                 FROM piecework_entry p JOIN employee e ON e.id = p.employee_id WHERE p.work_date BETWEEN ? AND ? ORDER BY p.work_date, e.last_name""", start, end)
             .mapNotNull { p ->
                 val w = items[l(p["work_item_id"])] ?: return@mapNotNull null
                 Entry(w, Emp(l(p["id"]), p["first_name"] as String?, p["last_name"] as String?, p["national_id"] as String?), p["work_date"] as String,
-                    p["quantity"]?.num(), p["notes"] as String?, solo = truthy(p["solo"]))
+                    p["quantity"]?.num(), p["notes"] as String?, solo = truthy(p["solo"]), crew = l(p["crew"]))
             }
         val rows = LinkedHashMap<Triple<String, Long, String>, MRow>()
         val kol = LinkedHashMap<Long, MRow>()
@@ -107,6 +114,7 @@ object Money {
             r["total"] = l(r["total"]) + money
             if (r["notes"] == null) r["notes"] = x.notes
             if (x.solo) r["solo"] = 1L
+            if (x.crew > 0) r["crew"] = x.crew
             val kr = kol.getOrPut(x.e.id) {
                 mutableMapOf<String, Any?>("name" to x.e.name, "national_id" to x.e.nid, "total" to 0L).also { m -> PERSON_SHEETS.forEach { m[it.second] = 0L } }
             }

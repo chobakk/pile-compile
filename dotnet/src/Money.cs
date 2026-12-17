@@ -89,11 +89,12 @@ namespace PileCompile
         public static readonly string[][] PersonSheets = { new[] { "برش", "rebar_cut" }, new[] { "خاموت", "stirrup" }, new[] { "فول جوش", "box_weld" }, new[] { "مونتاژ", "box_assembly" } };
 
         class Emp { public long Id; public string First, Last, Nid; public string Name { get { return (First + " " + Last).Trim(); } } }
-        class Entry { public Item W; public Emp E; public string D; public double? Qty; public string Notes; public double PayQty; public bool Solo, DayWage; }
+        class Entry { public Item W; public Emp E; public string D; public double? Qty; public string Notes; public double PayQty; public bool Solo, DayWage; public long Crew; }
 
         /// <summary>برش is paid per day as a crew: each item's bundles of the day are shared equally by everyone who cut that day.
         /// «تکی» (any task) that day: he worked alone, gets his own quantity and, for برش, is not in that day's crew.
         /// «روز مزد» does not change the piece money (user 2026-12-11: he gets both); it only makes that day a day-wage day in کارکرد و حقوق.
+        /// «گروه» (برش, 1.9.35): people with the same number that day cut together; each group shares only its own bundles; no number = the day's main crew.
         /// A flag on any of his rows of that task and day covers all of them.</summary>
         static List<Entry> ShareCut(List<Entry> entries)
         {
@@ -102,6 +103,8 @@ namespace PileCompile
             var solo = new HashSet<string>(entries.Where(x => x.Solo).Select(key));
             var wage = new HashSet<string>(entries.Where(x => x.DayWage).Select(key));
             foreach (var x in entries) x.DayWage = wage.Contains(key(x));
+            var crewNo = entries.Where(x => x.Crew > 0).GroupBy(key).ToDictionary(g => g.Key, g => g.Max(x => x.Crew));
+            Func<Entry, string> crewKey = x => { long n; return x.D + "|" + (crewNo.TryGetValue(key(x), out n) ? n : 0); };
             foreach (var x in entries.Where(x => solo.Contains(key(x)))) { x.Solo = true; x.PayQty = x.Qty ?? 0; outl.Add(x); }
             entries = entries.Where(x => !solo.Contains(key(x))).ToList();
             var totKeys = new List<Tuple<string, Item>>();
@@ -111,23 +114,26 @@ namespace PileCompile
             foreach (var x in entries)
             {
                 if (x.W.Group != "rebar_cut") { x.PayQty = x.Qty ?? 0; outl.Add(x); continue; }
-                var k = Tuple.Create(x.D, x.W.Id);
-                if (!tot.ContainsKey(k)) { tot[k] = 0; totKeys.Add(Tuple.Create(x.D, x.W)); }
+                var ck = crewKey(x);  // day|group
+                var k = Tuple.Create(ck, x.W.Id);
+                if (!tot.ContainsKey(k)) { tot[k] = 0; totKeys.Add(Tuple.Create(ck, x.W)); }
                 tot[k] += x.Qty ?? 0;
                 own[Tuple.Create(x.D, x.W.Id, x.E.Id)] = x;
                 List<Emp> c;
-                if (!crew.TryGetValue(x.D, out c)) crew[x.D] = c = new List<Emp>();
+                if (!crew.TryGetValue(ck, out c)) crew[ck] = c = new List<Emp>();
                 if (!c.Any(e => e.Id == x.E.Id)) c.Add(x.E);
             }
             foreach (var k in totKeys)
             {
                 double t = tot[Tuple.Create(k.Item1, k.Item2.Id)];
+                var d = k.Item1.Substring(0, k.Item1.IndexOf('|'));
+                long g = long.Parse(k.Item1.Substring(d.Length + 1));
                 foreach (var e in crew[k.Item1])
                 {
                     Entry o;
-                    own.TryGetValue(Tuple.Create(k.Item1, k.Item2.Id, e.Id), out o);
-                    outl.Add(new Entry { W = k.Item2, E = e, D = k.Item1, Qty = o != null ? o.Qty : 0, Notes = o != null ? o.Notes : null, PayQty = t / crew[k.Item1].Count,
-                        DayWage = wage.Contains(k.Item1 + "|" + e.Id + "|" + k.Item2.Group) });
+                    own.TryGetValue(Tuple.Create(d, k.Item2.Id, e.Id), out o);
+                    outl.Add(new Entry { W = k.Item2, E = e, D = d, Qty = o != null ? o.Qty : 0, Notes = o != null ? o.Notes : null, PayQty = t / crew[k.Item1].Count,
+                        DayWage = wage.Contains(d + "|" + e.Id + "|" + k.Item2.Group), Crew = g });
                 }
             }
             return outl.OrderBy(x => x.D, StringComparer.Ordinal).ThenBy(x => x.E.Last ?? "", StringComparer.Ordinal).ToList();
@@ -139,13 +145,13 @@ namespace PileCompile
             var tab = PriceTable();
             var items = Items().Values.Where(w => w.PerPerson).ToDictionary(w => w.Id);
             var entries = new List<Entry>();
-            foreach (var p in Db.Query(@"SELECT p.work_item_id, p.work_date, p.quantity, p.notes, p.solo, p.day_wage, e.id, e.first_name, e.last_name, e.national_id
+            foreach (var p in Db.Query(@"SELECT p.work_item_id, p.work_date, p.quantity, p.notes, p.solo, p.day_wage, p.crew, e.id, e.first_name, e.last_name, e.national_id
                     FROM piecework_entry p JOIN employee e ON e.id = p.employee_id WHERE p.work_date BETWEEN ? AND ?
                     ORDER BY p.work_date, e.last_name", start, end))
             {
                 Item w;
                 if (!items.TryGetValue(L(p["work_item_id"]), out w)) continue;
-                entries.Add(new Entry { W = w, D = (string)p["work_date"], Qty = p["quantity"] == null ? (double?)null : D(p["quantity"]), Notes = (string)p["notes"], Solo = Truthy(p["solo"]), DayWage = Truthy(p["day_wage"]),
+                entries.Add(new Entry { W = w, D = (string)p["work_date"], Qty = p["quantity"] == null ? (double?)null : D(p["quantity"]), Notes = (string)p["notes"], Solo = Truthy(p["solo"]), DayWage = Truthy(p["day_wage"]), Crew = L(p["crew"]),
                     E = new Emp { Id = L(p["id"]), First = (string)p["first_name"], Last = (string)p["last_name"], Nid = (string)p["national_id"] } });
             }
             var rowKeys = new List<Tuple<string, long, string>>();
@@ -168,6 +174,7 @@ namespace PileCompile
                 r["notes"] = r["notes"] ?? x.Notes;
                 if (x.Solo) r["solo"] = true;
                 if (x.DayWage) r["day_wage"] = true;
+                if (x.Crew > 0) r["crew"] = x.Crew;
                 Row kr;
                 if (!kol.TryGetValue(x.E.Id, out kr))
                 {

@@ -178,6 +178,7 @@ namespace PileCompile
             var group = S(a, "group");
             var sheet = Money.PersonSheets.FirstOrDefault(g => g[1] == group);
             if (sheet == null) throw new ArgumentException("برگه نامعتبر");
+            if (S(a, "flag") == "crew") return PieceCrew(date, emp, group, sheet[0], S(a, "on"));
             bool wage = S(a, "flag") == "day_wage", on = !string.IsNullOrEmpty(S(a, "on"));
             Db.Exec("UPDATE piecework_entry SET " + (wage ? "day_wage" : "solo") + "=?" +
                     ", updated_at=? WHERE work_date=? AND employee_id=? AND work_item_id IN (SELECT id FROM work_item WHERE \"group\"=?)",
@@ -186,6 +187,21 @@ namespace PileCompile
                      sheet[0] + " " + Jalali.FromIso(date) + " – " + Db.Scalar("SELECT first_name || ' ' || last_name FROM employee WHERE id=?", emp) +
                      ": " + (wage ? "روز مزد " : "تکی ") + (on ? "روشن" : "خاموش"));
             return on;
+        }
+
+        /// <summary>«گروه» on برش (1.9.35): same number = cut together that day and share only their own bundles; empty = the day's main crew.</summary>
+        static object PieceCrew(string date, long emp, string group, string title, string text)
+        {
+            if (group != "rebar_cut") throw new ArgumentException("گروه فقط برای برش است");
+            var v = ParseNum(text);
+            if (v is double) throw new ArgumentException("شماره گروه باید عدد صحیح باشد");
+            long n = Money.L(v);
+            Db.Exec("UPDATE piecework_entry SET crew=?, updated_at=? WHERE work_date=? AND employee_id=? AND work_item_id IN (SELECT id FROM work_item WHERE \"group\"=?)",
+                    n > 0 ? (object)n : null, Entry.Now, date, emp, group);
+            AddAudit("update", "piecework", "PieceworkEntry", null, null, null, null,
+                     title + " " + Jalali.FromIso(date) + " – " + Db.Scalar("SELECT first_name || ' ' || last_name FROM employee WHERE id=?", emp) +
+                     ": گروه " + (n > 0 ? n.ToString() : "خالی"));
+            return n > 0 ? (object)n : null;
         }
 
         /// <summary>«حذف ردیف» / «حذف روز» on تولید پرسنل: one person's (employee_id) or everyone's rows of one sheet (group) on a date (1.9.30).</summary>

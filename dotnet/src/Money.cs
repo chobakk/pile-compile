@@ -436,6 +436,10 @@ namespace PileCompile
             var mr = MonthRange(year, month);
             var adv = AdvanceTotals(mr[0], mr[1]);
             var debt = CarriedDebt(year, month);
+            // «روز مزد» days with no حاضر mark in حضور و غیاب (they still pay, see ComputePayroll; the user fixes حضور by hand)
+            var dwNoAtt = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ? AND p.day_wage = 1
+                    AND NOT EXISTS (SELECT 1 FROM attendance t WHERE t.employee_id = p.employee_id AND t.work_date = p.work_date AND t.status = 'present')
+                    GROUP BY p.employee_id", mr[0], mr[1]).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
             var outl = new List<Row>();
             foreach (var p in Db.Query(@"SELECT p.*, e.id AS eid, e.first_name, e.last_name, e.national_id, e.job_title FROM payroll_record p
                     JOIN employee e ON e.id = p.employee_id WHERE p.year=? AND p.month=? AND " + NoMoney + " ORDER BY e.last_name", year, month))
@@ -454,6 +458,8 @@ namespace PileCompile
                 else if ((p["notes"] as string) == ManualCdays) row["_tip"] = "روز کنتراتی دستی وارد شده؛ برای شمارش خودکار خانه را خالی کنید";
                 if (p["contract_days"] != null && p["attendance_days"] != null && Convert.ToDouble(p["contract_days"]) > Convert.ToDouble(p["attendance_days"]))
                 { row["_color"] = "warn"; row["_tip"] = "روز کنتراتی از روز حضور بیشتر است؛ حضور این نفر کامل ثبت نشده (از حضور و غیاب درست کنید)"; row["att_short"] = true; }
+                if (dwNoAtt.ContainsKey(eid))
+                { row["_color"] = "warn"; row["_tip"] = dwNoAtt[eid] + " روز «روز مزد» در تولید پرسنل بدون حضور در حضور و غیاب"; row["dw_no_att"] = dwNoAtt[eid]; }
                 outl.Add(row);
             }
             return outl;

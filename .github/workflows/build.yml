@@ -171,6 +171,7 @@ jobs:
           $s = $r[6].data.staff | Where-Object { $_.employee_id -eq $id }; $s | Format-List
           # 12-08 is «روز مزد» with no حضور mark: it adds a present (day-wage) day, not a contract day
           if ($s.attendance_days -ne 3 -or $s.contract_days -ne 2) { throw "expected 3 present / 2 contract days, got $($s.attendance_days) / $($s.contract_days)" }
+          if ($s.dw_no_att -ne 1) { throw "expected the «روز مزد» day without حضور to be flagged, got $($s.dw_no_att)" }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

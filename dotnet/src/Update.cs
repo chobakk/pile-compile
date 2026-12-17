@@ -101,9 +101,21 @@ namespace PileCompile
         }
 
         /// <summary>Background: check, then download; the page installs it when no dialog is open (watch_updates).</summary>
+        // this version runs, so the update files behind it are no longer needed (user, 2026-12-18: remove old updates);
+        // .tried stays only while it names a newer version, so a failed install still isn't retried in a loop
+        static bool cleaned;
+        static void Cleanup()
+        {
+            var t = File.Exists(TriedFile) ? File.ReadAllText(TriedFile).Trim() : null;
+            var gone = new List<string> { Exe + ".old", Staged(".new.exe"), Staged(".new.version"), Staged(".download"), Staged(".bad-download"), Staged("-update.bat") };
+            if (t != null && Cmp(Ver(t), Ver(App.Version)) <= 0) gone.Add(TriedFile);
+            foreach (var f in gone) if (File.Exists(f)) try { File.Delete(f); Log.Write("update leftover removed: " + f); } catch (Exception e) { Log.Write("update leftover kept: " + f + " " + e.Message); }
+        }
+
         public static void CheckAndFetchAsync()
         {
             if (State == "checking" || State == "downloading" || Pending() != null) return;
+            if (!cleaned) { cleaned = true; Cleanup(); }  // first check of this run, a few seconds after the window opened fine
             State = "checking";
             var repo = Repo;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>

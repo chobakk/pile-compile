@@ -232,14 +232,15 @@ object Money {
         if (l(db.scalar("SELECT COUNT(*) FROM payroll_record WHERE year=? AND month=? AND source='import'", year, month)) > 0) return
         val kol = personnelSheets(db, a, b)["کل"]!!.associate { it["national_id"] as String? to l(it["total"]) }
         val mah = db.scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'")
-        val present = db.rows("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
+        // same as PC Money.ComputePayroll: a تولید پرسنل day counts as present; a «روز مزد» day is not a contract day
+        val present = db.rows("""SELECT employee_id, COUNT(*) AS n FROM (SELECT employee_id, work_date FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present'
+                UNION SELECT employee_id, work_date FROM piecework_entry WHERE work_date BETWEEN ? AND ?) GROUP BY employee_id""", a, b, a, b)
             .associate { l(it["employee_id"]) to l(it["n"]) }
-        val pdays = db.rows("""SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p JOIN attendance t
-                ON t.employee_id = p.employee_id AND t.work_date = p.work_date AND t.status = 'present'
-                WHERE p.work_date BETWEEN ? AND ? GROUP BY p.employee_id""", a, b).associate { l(it["employee_id"]) to l(it["n"]) }.toMutableMap()
-        db.rows("SELECT employee_id FROM piecework_entry WHERE work_date BETWEEN ? AND ?", a, b).forEach { pdays.putIfAbsent(l(it["employee_id"]), 0L) }
+        val pdays = db.rows("""SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id AND q.work_date = p.work_date AND q.day_wage = 1)
+                GROUP BY p.employee_id""", a, b).associate { l(it["employee_id"]) to l(it["n"]) }
         val have = db.rows("SELECT * FROM payroll_record WHERE year=? AND month=?", year, month).associateBy { l(it["employee_id"]) }
-        val ids = present.keys + pdays.keys + have.keys
+        val ids = present.keys + have.keys
         val now = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) + ".000000"
         val emps = if (mah == null) db.rows("SELECT id, national_id FROM employee WHERE contractor_id IS NULL ORDER BY id")
                    else db.rows("SELECT id, national_id FROM employee WHERE contractor_id = ? ORDER BY id", mah)

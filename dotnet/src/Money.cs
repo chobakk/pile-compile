@@ -363,17 +363,16 @@ namespace PileCompile
             var kol = new Dictionary<string, long>();
             foreach (var r in PersonnelSheets(a, b)["کل"]) kol[(string)r["national_id"]] = L(r["total"]);
             var mah = Db.Scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'");
-            var present = Db.Query("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
+            // a day with a تولید پرسنل row counts as present even when حضور و غیاب missed it (it used to drop out of روز کنتراتی)
+            var present = Db.Query(@"SELECT employee_id, COUNT(*) AS n FROM (SELECT employee_id, work_date FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present'
+                    UNION SELECT employee_id, work_date FROM piecework_entry WHERE work_date BETWEEN ? AND ?) GROUP BY employee_id", a, b, a, b)
                 .ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
-            // روز کنتراتی = present days with piece work; a day with «روز مزد» on any of his rows doesn't count (it is paid as day wage too)
-            var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p JOIN attendance t
-                    ON t.employee_id = p.employee_id AND t.work_date = p.work_date AND t.status = 'present'
-                    WHERE p.work_date BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id
-                    AND q.work_date = p.work_date AND q.day_wage = 1) GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
-            foreach (var r in Db.Query("SELECT employee_id FROM piecework_entry WHERE work_date BETWEEN ? AND ?", a, b))
-                if (!pdays.ContainsKey(L(r["employee_id"]))) pdays[L(r["employee_id"])] = 0;
+            // روز کنتراتی = days with piece work; a day with «روز مزد» on any of his rows doesn't count (it is paid as day wage too)
+            var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ?
+                    AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id AND q.work_date = p.work_date AND q.day_wage = 1)
+                    GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
             var have = Db.Query("SELECT * FROM payroll_record WHERE year=? AND month=?", year, month).ToDictionary(r => L(r["employee_id"]));
-            var ids = new HashSet<long>(present.Keys.Concat(pdays.Keys).Concat(have.Keys));
+            var ids = new HashSet<long>(present.Keys.Concat(have.Keys));
             string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ".000000";
             foreach (var e in Db.Query("SELECT id, national_id FROM employee WHERE contractor_id IS ? ORDER BY id", mah))
             {

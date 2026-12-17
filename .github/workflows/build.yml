@@ -132,7 +132,7 @@ jobs:
             @('piece_cell', @{ date = '2026-12-03'; employee_id = 4; key = 'q_rebar_cut_8'; text = '2' }),
             @('piece_cell', @{ date = '2026-12-03'; employee_id = 5; key = 'q_rebar_cut_10'; text = '1' }),
             @('piece_flag', @{ date = '2026-12-03'; employee_id = 2; group = 'rebar_cut'; flag = 'crew'; on = '1' }),
-            @('piece_flag', @{ date = '2026-12-03'; employee_id = 3; group = 'rebar_cut'; flag = 'crew'; on = '۱' }),
+            @('piece_flag', @{ date = '2026-12-03'; employee_id = 3; group = 'rebar_cut'; flag = 'crew'; on = [string][char]0x06F1 }),
             @('piece_month', @{ month = '1405/09' }))
           [IO.File]::WriteAllText("$d\crew.json", (ConvertTo-Json $calls -Depth 5 -Compress))
           $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\crew.json", "$d\crew-out.json") -PassThru

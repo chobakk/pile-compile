@@ -371,7 +371,9 @@ namespace PileCompile
             var kol = new Dictionary<string, long>();
             foreach (var r in PersonnelSheets(a, b)["کل"]) kol[(string)r["national_id"]] = L(r["total"]);
             var mah = Db.Scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'");
-            var present = Db.Query("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
+            // a «روز مزد» day pays the day wage even when حضور wasn't marked that day (user 2026-12-17)
+            var present = Db.Query(@"SELECT employee_id, COUNT(*) AS n FROM (SELECT employee_id, work_date FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present'
+                    UNION SELECT employee_id, work_date FROM piecework_entry WHERE work_date BETWEEN ? AND ? AND day_wage = 1) GROUP BY employee_id", a, b, a, b)
                 .ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
             // روز کنتراتی = his تولید پرسنل days in the month, not matched to حضور day by day (user 2026-12-17); a «روز مزد» day doesn't count
             var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ?

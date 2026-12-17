@@ -149,7 +149,7 @@ jobs:
           if ($m['G1 A'] -le $m['M C']) { throw 'group 1 should earn more than the main crew' }
           $cut = @(($r[10].data | Where-Object { $_.group -eq 'rebar_cut' }).rows)
           if (@($cut | Where-Object { $_.crew -eq 1 }).Count -ne 2) { throw 'crew 1 not shown on its two people' }
-      - name: Payroll check (روز کنتراتی = تولید پرسنل days, not matched to attendance)
+      - name: Payroll check (روز کنتراتی = تولید پرسنل days; a «روز مزد» day pays day wage)
         shell: powershell
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
@@ -161,13 +161,16 @@ jobs:
             @('set_attendance', @{ employee_id = $id; date = '2026-12-06'; status = 'present' }),
             @('piece_cell', @{ date = '2026-12-05'; employee_id = $id; key = 'q_stirrup_8'; text = '5' }),
             @('piece_cell', @{ date = '2026-12-07'; employee_id = $id; key = 'q_stirrup_8'; text = '5' }),
+            @('piece_cell', @{ date = '2026-12-08'; employee_id = $id; key = 'q_stirrup_8'; text = '5' }),
+            @('piece_flag', @{ date = '2026-12-08'; employee_id = $id; group = 'stirrup'; flag = 'day_wage'; on = '1' }),
             @('payroll', @{ month = '1405/9' }))
           [IO.File]::WriteAllText("$d\pay.json", (ConvertTo-Json $calls -Depth 5 -Compress))
           $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\pay.json", "$d\pay-out.json") -PassThru; $p.WaitForExit(90000) | Out-Null
           $r = Get-Content "$d\pay-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json
           for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed: $($r[$i].error)" } }
-          $s = $r[4].data.staff | Where-Object { $_.employee_id -eq $id }; $s | Format-List
-          if ($s.attendance_days -ne 2 -or $s.contract_days -ne 2) { throw "expected 2 present / 2 contract days, got $($s.attendance_days) / $($s.contract_days)" }
+          $s = $r[6].data.staff | Where-Object { $_.employee_id -eq $id }; $s | Format-List
+          # 12-08 is «روز مزد» with no حضور mark: it adds a present (day-wage) day, not a contract day
+          if ($s.attendance_days -ne 3 -or $s.contract_days -ne 2) { throw "expected 3 present / 2 contract days, got $($s.attendance_days) / $($s.contract_days)" }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

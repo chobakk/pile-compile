@@ -98,6 +98,8 @@ namespace PileCompile
             return p;
         }
 
+        static object TmBackup(Dictionary<string, object> a) { TmOnly(); return Tamin.Backup(); }
+
         static object TmWrite(Dictionary<string, object> a)
         {
             if (!Tamin.Available) throw new InvalidOperationException("دیتابیس بیمه روی این کامپیوتر نیست");
@@ -154,7 +156,7 @@ namespace PileCompile
             long f = tT * 20 / 100, u = tT * 3 / 100;
             sql.Add("UPDATE Kar_Mon SET Mon_Bimeh = " + n + ", Mon_Tdd = " + tDays + ", Mon_TMah = " + tW + ", Mon_TMaz = " + tZ + ", Mon_TMash = " + tT + ", Mon_TTotl = " + tT
                 + ", Mon_TRooz = " + tWage + ", Mon_BimK = " + tK + ", Mon_BimF = " + f + ", Mon_BimB = " + u + ", Mon_Bimh = 0, Mon_INC = 0, Mon_SPOUSE = 0, Mon_DSK_INC = 0 WHERE ID = " + monId);
-            var bak = Tamin.Exec(sql);
+            var bak = Tamin.Exec(sql, S(a, "backup") == null || S(a, "backup") != Tamin.LastBackup);  // tm_backup's copy, made a moment ago as its own step
             Log.Write("tm_write: list " + monId + (made ? " (new)" : "") + ", " + n + " people, " + added + " new in Bim_Spec");
             return new Row { { "month_id", monId }, { "month_made", made }, { "added", added }, { "people", n }, { "days", tDays }, { "wage", tW }, { "maz", tZ },
                 { "total", tT }, { "bimk", tK }, { "bimf", f }, { "bimb", u }, { "backup", bak } };

@@ -1065,16 +1065,29 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
       + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
       + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
+    // user 2026-12-18: show the steps and tick them one by one; the four write lines are one transaction, ticked together when it commits
+    const steps = ['بسته بودن برنامه بیمه و پشتیبان از دیتابیس بیمه', fresh ? fa(`افزودن ${fresh} نفر جدید به افراد بیمه`) : null,
+      d.month_id ? (d.existing ? fa(`پاک کردن ${d.existing} ردیف قبلی ماه`) : null) : fa(`ساختن ماه ${v('#tm')} در بیمه`),
+      fa(`نوشتن ${picked.length} ردیف`), 'جمع‌های ماه', 'بازخوانی لیست از بیمه'].filter(Boolean);
+    res.style.display = ''; res.innerHTML = `<h3>در حال ثبت در بیمه…</h3><div class="steps">${steps.map(s => `<div><b>○</b> ${esc(s)}</div>`).join('')}</div><div class="sum"></div>`;
+    const line = res.querySelectorAll('.steps > div'), mark = (i, m) => { line[i].firstChild.textContent = m; line[i].className = m === '✓' ? '' : 'muted'; };
+    const tick = async (from, to) => { for (let i = from; i < to; i++) { mark(i, '✓'); await new Promise(z => setTimeout(z, 120)); } };
     const label = save.innerHTML; save.disabled = true; save.textContent = 'در حال ثبت در بیمه…';
-    let x; try { x = await api('tm_write', { ...(hand ? {} : { contractor_id: v('#tc') }), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) }); }
-    catch (e) { return toast('ثبت در بیمه انجام نشد:\n' + ((e && e.message) || e), 8000); }
-    finally { save.disabled = false; save.innerHTML = label; }
-    if (!x) return toast('ثبت در بیمه انجام نشد', 6000);
-    res.style.display = '';
-    res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
+    let x, at = 0;
+    try {
+      mark(0, '…'); const backup = await api('tm_backup', {}); await tick(0, 1); at = 1;
+      mark(1, '…'); x = await api('tm_write', { ...(hand ? {} : { contractor_id: v('#tc') }), month: v('#tm'), replace: !!d.existing, backup, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) });
+      if (!x) throw new Error('جوابی نیامد');
+      await tick(1, steps.length - 1); at = steps.length - 1;
+    } catch (e) {
+      mark(at, '✗'); res.querySelector('h3').textContent = 'ثبت در بیمه انجام نشد' + (at ? ' (چیزی در بیمه نوشته نشد)' : '');
+      return toast('ثبت در بیمه انجام نشد:\n' + ((e && e.message) || e), 8000);
+    } finally { save.disabled = false; save.innerHTML = label; }
+    res.querySelector('h3').textContent = fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`);
+    res.querySelector('.sum').innerHTML = `${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
       ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]
-        .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span></div>`;
-    toast('در بیمه ثبت شد ✓'); load();
+        .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span>`;
+    toast('در بیمه ثبت شد ✓'); mark(steps.length - 1, '…'); await load(); mark(steps.length - 1, '✓');
   };
   bar.addEventListener('change', e => e.target.matches('#tc,#tm') && load());
   if (hand) {

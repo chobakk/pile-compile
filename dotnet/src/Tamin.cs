@@ -73,14 +73,22 @@ try {
         // all statements in one transaction, after a full copy of the .mdb beside it; returns the backup's path
         public static string Exec(List<string> sqls, bool fresh = true)
         {
+            var bak = Backup(fresh);
+            Run(new Dictionary<string, object> { { "db", Mdb }, { "exec", sqls } });
+            return bak;
+        }
+
+        // checks the Tamin program is closed, then copies the .mdb (or, fresh false, reuses the last copy); its own step on «ثبت در بیمه»
+        public static string Backup(bool fresh = true)
+        {
             var ldb = Path.ChangeExtension(Mdb, ".ldb");
             if (File.Exists(ldb)) try { using (File.Open(ldb, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
                 catch (IOException) { throw new InvalidOperationException("برنامه بیمه باز است: آن را ببندید و دوباره بزنید"); }
             var bak = !fresh && backup != null ? backup : Path.Combine(Path.GetDirectoryName(Mdb), "Manufactory2-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".mdb");
             if (bak != backup) { File.Copy(Mdb, bak); backup = bak; }
-            Run(new Dictionary<string, object> { { "db", Mdb }, { "exec", sqls } });
             return bak;
         }
+        public static string LastBackup { get { return backup; } }
 
         // Jet SQL literal: values come from this app's own database, quotes doubled; text cut to the column's size
         public static string Lit(object v, int size = 0)

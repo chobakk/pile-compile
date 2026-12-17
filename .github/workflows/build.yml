@@ -140,7 +140,7 @@ jobs:
           $raw = Get-Content "$d\crew-out.json" -Raw -Encoding UTF8; $raw
           $r = $raw | ConvertFrom-Json
           for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed" } }
-          $kol = @(($r[10].data | Where-Object { $_.title -eq 'کل' }).rows)
+          $kol = @(($r[10].data | Where-Object { $null -eq $_.group }).rows)  # «کل»
           $m = @{}; foreach ($x in $kol) { $m[$x.name] = [double]$x.rebar_cut }
           $m | Out-String
           # group 1 (A, B) shares 6 bundles of 8: 3 each; C and D share 2 of 8 + 1 of 10: 1 + 0.5 each

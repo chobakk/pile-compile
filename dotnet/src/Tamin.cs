@@ -15,7 +15,6 @@ namespace PileCompile
 
     public static class Tamin
     {
-        // the 32-bit Tamin program writes under Program Files (x86), which Windows redirects here
         // the 32-bit Tamin program writes under Program Files (x86), which Windows redirects here; «انتخاب فایل» can point elsewhere (tamin-mdb.txt, per PC)
         static string PickedFile { get { return Path.Combine(App.Work, "tamin-mdb.txt"); } }
         public static string Mdb { get {

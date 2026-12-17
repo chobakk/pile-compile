@@ -65,14 +65,15 @@ try {
             return r == null ? new List<Row>() : r.Cast<Row>().ToList();
         }
 
+        static string backup;  // the last copy: a single-cell edit (fresh false) reuses it instead of copying 17 MB each time
         // all statements in one transaction, after a full copy of the .mdb beside it; returns the backup's path
-        public static string Exec(List<string> sqls)
+        public static string Exec(List<string> sqls, bool fresh = true)
         {
             var ldb = Path.ChangeExtension(Mdb, ".ldb");
             if (File.Exists(ldb)) try { using (File.Open(ldb, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
                 catch (IOException) { throw new InvalidOperationException("برنامه بیمه باز است: آن را ببندید و دوباره بزنید"); }
-            var bak = Path.Combine(Path.GetDirectoryName(Mdb), "Manufactory2-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".mdb");
-            File.Copy(Mdb, bak);
+            var bak = !fresh && backup != null ? backup : Path.Combine(Path.GetDirectoryName(Mdb), "Manufactory2-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".mdb");
+            if (bak != backup) { File.Copy(Mdb, bak); backup = bak; }
             Run(new Dictionary<string, object> { { "db", Mdb }, { "exec", sqls } });
             return bak;
         }

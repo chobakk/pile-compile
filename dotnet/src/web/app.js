@@ -1513,6 +1513,39 @@ ${names}
       bar.addEventListener('change', e => e.target.matches('#tc,#tm') && load());
       load();
     } },
+  tampeople: {
+    title: 'افراد بیمه', sub: 'همه افراد در برنامه بیمه (Bim_Spec) · روی هر خانه دوبار کلیک کنید و درست کنید، مستقیم در بیمه ذخیره می‌شود · جنسیت: ۱ مرد، ۲ زن · نفرات جدید از «لیست بیمه» اضافه می‌شوند',
+    async build(pg, t) {
+      const tb = table([{ key: 'Per_ID', title: 'کد در بیمه', kind: 'nid' }, ...[['Per_FName', 'نام'], ['Per_LName', 'نام خانوادگی'], ['Per_DName', 'نام پدر'], ['Per_NatCod', 'کد ملی', 'nid'],
+          ['Per_Bim', 'شماره بیمه', 'nid'], ['Per_IdNo', 'شماره شناسنامه', 'nid'], ['Per_IdPl1', 'محل صدور'], ['Per_BDate', 'تاریخ تولد', 'date'], ['Per_Sex', 'جنسیت', 'nid'],
+          ['Per_Job', 'کد شغل', 'nid'], ['Per_JobName', 'شغل']].map(([key, title, kind]) => ({ key, title, kind, edit: 1 }))],
+        { title: 'افراد بیمه', onEdit: (r, key, value) => api('tm_person_set', { per_id: r.Per_ID, key, value }) });
+      const c = card(); c.append(tb); pg.append(c);
+      const rows = await api('tm_people');
+      if (live(t)) tb.set(rows);
+    } },
+  tammonths: {
+    title: 'لیست‌های ماهانه بیمه', sub: 'همه لیست‌های ماهانه در برنامه بیمه با جمع‌ها · دوبار کلیک روی یک ماه: ردیف‌هایش پایین می‌آید · «حذف لیست» ماه انتخاب‌شده را با ردیف‌هایش پاک می‌کند (قبلش پشتیبان)',
+    async build(pg, t) {
+      const del = $(`<button class="danger">${icon('delete')} حذف لیست</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(del);
+      let pick = null;
+      const tb = table([{ key: 'ID', title: 'شماره لیست', kind: 'nid' }, { key: 'month', title: 'ماه' }, { key: 'Mon_Bimeh', title: 'نفر', kind: 'num' }, { key: 'Mon_Tdd', title: 'روز', kind: 'num' },
+        { key: 'Mon_TMah', title: 'جمع دستمزد', kind: 'money' }, { key: 'Mon_TMaz', title: 'جمع مزایا', kind: 'money' }, { key: 'Mon_TTotl', title: 'جمع کل', kind: 'money' },
+        { key: 'Mon_BimK', title: 'سهم بیمه شده ۷٪', kind: 'money' }, { key: 'Mon_BimF', title: 'سهم کارفرما ۲۰٪', kind: 'money' }, { key: 'Mon_BimB', title: 'بیکاری ۳٪', kind: 'money' }],
+        { title: 'لیست‌های ماهانه بیمه', search: false, onPick: r => pick = r, onOpen: async r => { pick = r; rt.set(await api('tm_month_rows', { id: r.ID })); c2.querySelector('h3').textContent = fa(`ردیف‌های لیست ${r.ID} · ${r.month}`); } });
+      const rt = table([{ key: 'Wor_Radif', title: 'ردیف', kind: 'num' }, { key: 'Per_ID', title: 'کد در بیمه', kind: 'nid' }, { key: 'Per_FName', title: 'نام' }, { key: 'Per_LName', title: 'نام خانوادگی' },
+        { key: 'Per_NatCod', title: 'کد ملی', kind: 'nid' }, { key: 'Per_Bim', title: 'شماره بیمه', kind: 'nid' }, { key: 'wor_JobName', title: 'شغل' }, { key: 'Wor_Days', title: 'روز', kind: 'num', total: 1 },
+        { key: 'Wor_TotW', title: 'دستمزد', kind: 'money', total: 1 }, { key: 'Wor_RMaz', title: 'مزایا', kind: 'money', total: 1 }, { key: 'Wor_TotH', title: 'جمع', kind: 'money', total: 1 },
+        { key: 'Wor_BimK', title: 'سهم ۷٪', kind: 'money', total: 1 }], { title: 'ردیف‌های لیست', empty: ['table-off', 'یک ماه را بالا دوبار کلیک کنید', ''] });
+      const c1 = card(), c2 = card('ردیف‌های لیست'); c1.append(tb); c2.append(rt); pg.append(bar, c1, c2);
+      async function load() { const ms = await api('tm_months'); if (live(t)) tb.set(ms.map(m => ({ ...m, month: fa(`۱۴${m.Mon_YY}/${m.Mon_MM}`) }))); }
+      del.onclick = async () => {
+        if (!pick) return toast('اول یک ماه را انتخاب کنید');
+        if (!await confirmBox(fa(`لیست ${pick.ID} (${pick.month}) با ${pick.Mon_Bimeh || 0} ردیف از برنامه بیمه حذف شود؟\n\nقبل از حذف پشتیبان گرفته می‌شود.`))) return;
+        await api('tm_month_delete', { id: pick.ID }); toast('حذف شد'); pick = null; rt.set([]); load();
+      };
+      load();
+    } },
   gatepass: {
     title: 'لیست اصلی گیت پاس', sub: 'چند روز از گیت پاس هر نفر مانده و کی پاس جدیدش را چاپ کنیم (۷ روز قبل از تمام شدن) · قرمز = تمام شده، نارنجی = وقت چاپ · تمدید و نفر جدید با «سفارش گیت پاس»',
     build(pg, t) { gpListPage(pg, t, 'staff'); } },
@@ -2422,7 +2455,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
@@ -2568,7 +2601,7 @@ function navOrder() {
 }
 const FIN = new Set((navDefault().find(x => x[0] === 'مالی') || ['', []])[1]);
 const finOn = () => localStorage.getItem('fin') === '1';
-const finShown = id => (id !== 'tamin' || BOOT.tamin) && (finOn() || !FIN.has(id));  // tamin: only on the insurance PC
+const finShown = id => (!id.startsWith('tam') || BOOT.tamin) && (finOn() || !FIN.has(id));  // tam*: the بیمه pages, only on the insurance PC
 function drawNav() {
   const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
   const icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));

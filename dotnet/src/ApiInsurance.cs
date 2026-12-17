@@ -144,5 +144,47 @@ namespace PileCompile
             return new Row { { "month_id", monId }, { "month_made", made }, { "added", added }, { "people", n }, { "days", tDays }, { "wage", tW }, { "maz", tZ },
                 { "total", tT }, { "bimk", tK }, { "bimf", f }, { "bimb", u }, { "backup", bak } };
         }
+            // ---- افراد بیمه and لیست‌های ماهانه: the Tamin program's own screens, so it need not be opened (user, 2026-12-17)
+        static readonly Dictionary<string, int> TmPersonCols = new Dictionary<string, int> { { "Per_Bim", 10 }, { "Per_IdNo", 15 }, { "Per_IdPl1", 30 }, { "Per_BDate", 10 },
+            { "Per_Sex", 1 }, { "Per_Job", 6 }, { "Per_JobName", 40 }, { "Per_NatCod", 10 }, { "Per_LName", 40 }, { "Per_FName", 40 }, { "Per_DName", 40 } };
+        static void TmOnly() { if (!Tamin.Available) throw new InvalidOperationException("دیتابیس بیمه روی این کامپیوتر نیست"); }
+
+        static object TmPeople(Dictionary<string, object> a)
+        {
+            TmOnly();
+            return Tamin.Query("SELECT Per_ID, " + string.Join(", ", TmPersonCols.Keys) + " FROM Bim_Spec ORDER BY Per_ID");
+        }
+
+        static object TmPersonSet(Dictionary<string, object> a)
+        {
+            TmOnly();
+            string k = S(a, "key"); int size;
+            if (k == null || !TmPersonCols.TryGetValue(k, out size)) throw new ArgumentException("این ستون قابل ویرایش نیست");
+            var v = T(S(a, "value"));
+            if (k == "Per_NatCod" && v != null) v = NatKey(v);
+            if (k == "Per_Sex" && v != null && v != "1" && v != "2") throw new ArgumentException("جنسیت: ۱ مرد، ۲ زن");
+            Tamin.Exec(new List<string> { "UPDATE Bim_Spec SET " + k + " = " + Tamin.Lit(v, size) + " WHERE Per_ID = " + N(a, "per_id").Value }, false);
+            return new Row { { k, v } };
+        }
+
+        static object TmMonths(Dictionary<string, object> a)
+        {
+            TmOnly();
+            return Tamin.Query("SELECT ID, Mon_YY, Mon_MM, Mon_Bimeh, Mon_Tdd, Mon_TMah, Mon_TMaz, Mon_TTotl, Mon_BimK, Mon_BimF, Mon_BimB FROM Kar_Mon ORDER BY ID DESC");
+        }
+
+        static object TmMonthRows(Dictionary<string, object> a)
+        {
+            TmOnly();
+            return Tamin.Query("SELECT w.Wor_Radif, w.Per_ID, b.Per_FName, b.Per_LName, b.Per_NatCod, b.Per_Bim, w.Wor_Jobcod, w.wor_JobName, w.Wor_Days, w.Wor_TotW, w.Wor_RMaz, w.Wor_TotH, w.Wor_BimK"
+                + " FROM Kar_Work w LEFT JOIN Bim_Spec b ON b.Per_ID = w.Per_ID WHERE w.ID = " + N(a, "id").Value + " ORDER BY w.Wor_Radif");
+        }
+
+        static object TmMonthDelete(Dictionary<string, object> a)
+        {
+            TmOnly();
+            var id = N(a, "id").Value;
+            return Tamin.Exec(new List<string> { "DELETE FROM Kar_Work WHERE ID = " + id, "DELETE FROM Kar_Mon WHERE ID = " + id });
+        }
     }
 }

@@ -152,9 +152,6 @@ namespace PileCompile
             return safety;
         }
 
-        /// <summary>One automatic backup per day, on startup.</summary>
-        public static string AutoIfDue() { return IfDue("auto"); }
-
         /// <summary>A backup of this kind unless one was made today ("phone": before the first phone edit of the day).</summary>
         public static string IfDue(string kind)
         {

@@ -1,5 +1,5 @@
 // update_service.py: a newer GitHub Release's .exe is downloaded to %LOCALAPPDATA%\PileCompile\PileCompile.new.exe,
-// then a batch file swaps it in after this process exits and starts it. The DB beside the exe is backed up first, never touched.
+// then a batch file swaps it in after this process exits and starts it. The DB beside the exe is never touched (no backup: user 2026-12-17, it cost ~50 s per update).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -92,7 +92,6 @@ namespace PileCompile
             var n = Pending();
             if (n == null) throw new InvalidOperationException("نسخه جدیدی برای نصب نیست");
             File.WriteAllText(TriedFile, File.ReadAllText(Staged(".new.version")).Trim());
-            Backup.Create("pre_update");
             // old copy stays beside the exe (a same-drive rename, not a move to C:); a failed swap drops .new.version so the next start opens instead of looping
             var bat = Staged("-update.bat"); var old = Exe + ".old";
             File.WriteAllText(bat, "@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n" +

@@ -2005,11 +2005,11 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · گروه (برش): کسانی که آن روز با هم کار کرده‌اند را در «انتخاب» تیک بزنید و «با هم کار کردند» را بزنید؛ پول هر گروه فقط بین خودشان تقسیم می‌شود، بقیه با هم حساب می‌شوند · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · گروه (برش): کسانی که آن روز با هم کار کرده‌اند را در «انتخاب» تیک بزنید و «گروه‌بندی» را بزنید؛ پول هر گروه فقط بین خودشان تقسیم می‌شود، بقیه با هم حساب می‌شوند · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
-      const together = $(`<button>${icon('account-group')} با هم کار کردند</button>`), apart = $(`<button>${icon('account-off')} جدا کن</button>`);
+      const together = $(`<button>${icon('account-group')} گروه‌بندی</button>`), apart = $(`<button>${icon('account-off')} جدا کن</button>`);
       const delRow = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`), delDay = $(`<button class="danger">${icon('delete')} حذف روز</button>`);
       bar.append(mp, $(`<span class="grow"></span>`), together, apart, delRow, delDay, form, add);
       const c = card(); pg.append(bar, c);
@@ -2061,7 +2061,7 @@ ${names}
         toast('حذف شد ✓ (دکمه «برگرداندن» بالای صفحه برش می‌گرداند)'); load();
       };
       delRow.onclick = () => delPiece(false); delDay.onclick = () => delPiece(true);
-      // برش «گروه» (1.9.37): tick «انتخاب» on the people who cut together that day, then «با هم کار کردند»; their bundles are shared only among them
+      // برش «گروه» (1.9.37): tick «انتخاب» on the people who cut together that day, then «گروه‌بندی»; their bundles are shared only among them
       const crewSet = async join => {
         const i = tabsEl.index(), sh = sheets[i];
         if (sh.group !== 'rebar_cut') return toast('در برگه «برش» ردیف‌ها را انتخاب کنید');

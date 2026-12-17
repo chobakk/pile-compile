@@ -14,7 +14,7 @@ namespace PileCompile
     public static class Update
     {
         public const string DefaultRepo = "chobakk/pile-compile";
-        public const string CheckerVersion = "1.2";  // shown in About; bump when this updater changes
+        public const string CheckerVersion = "1.3";  // shown in About; bump when this updater changes
         public static long Done, Total;  // download progress, read by the page
         public static string State = "idle";  // idle | checking | downloading | ready | error: <text>
         public static Dictionary<string, object> Found;
@@ -88,10 +88,10 @@ namespace PileCompile
             var n = Pending();
             if (n == null) throw new InvalidOperationException("نسخه جدیدی برای نصب نیست");
             Backup.Create("pre_update");
-            var bat = Staged("-update.bat");
+            var bat = Staged("-update.bat");  // a failed swap drops .new.version, so the old exe opens instead of reinstalling on every start
             File.WriteAllText(bat, "@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n" +
                 "move /y \"" + Exe + "\" \"" + Staged(".old.exe") + "\" >nul 2>&1 || goto wait\r\n" +
-                "move /y \"" + n + "\" \"" + Exe + "\" >nul || move /y \"" + Staged(".old.exe") + "\" \"" + Exe + "\" >nul\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
+                "move /y \"" + n + "\" \"" + Exe + "\" >nul || (move /y \"" + Staged(".old.exe") + "\" \"" + Exe + "\" >nul & del /q \"" + Staged(".new.version") + "\")\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
             Process.Start(new ProcessStartInfo("cmd", "/c \"" + bat + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = App.Work });
         }
 

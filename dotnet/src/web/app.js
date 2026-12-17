@@ -1,7 +1,7 @@
 'use strict';
 // One page at a time; every page = one api() call. Dates arrive as Jalali text ('1405/02/01'), money in whole rials.
 
-const MDI = { 'form-select': 0xf1401, 'chevron-right': 0xf0142, 'chevron-left': 0xf0141, image: 0xf02e9, 'view-dashboard-variant': 0xf0843, 'chart-timeline-variant': 0xf0e93, pillar: 0xf0702, 'calendar-check': 0xf00ef,
+const MDI = { 'form-select': 0xf1401, 'format-list-checks': 0xf0756, 'chevron-right': 0xf0142, 'chevron-left': 0xf0141, image: 0xf02e9, 'view-dashboard-variant': 0xf0843, 'chart-timeline-variant': 0xf0e93, pillar: 0xf0702, 'calendar-check': 0xf00ef,
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
   'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, 'office-building': 0xf0991, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
@@ -2782,6 +2782,14 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
       [icon('arrow-expand-horizontal') + ' اندازه این ستون به اندازه متن', () => { fit(tb, i); done(); }],
       [icon('arrow-expand-horizontal') + ' همه ستون‌ها به اندازه متن', () => { [...th.parentNode.cells].forEach(c => saved[tb.dataset.cw + '#' + (c.cellIndex + 1)] !== 0 && fit(tb, c.cellIndex + 1)); done(); }],
       [icon('eye-off') + ' پنهان کردن این ستون', () => { saved[k] = 0; done(); }],
+      [icon('format-list-checks') + ' انتخاب ستون‌ها…', () => {  // tick list of every column: ticked = shown (hidden ones keep their header text in textContent)
+        const cs = [...th.parentNode.cells].filter(c => c.textContent.trim()), at = c => tb.dataset.cw + '#' + (c.cellIndex + 1);
+        dialog('انتخاب ستون‌ها', cs.map(c => ({ key: 'c' + c.cellIndex, type: 'check', text: c.textContent.replace(/[▲▼]/g, '').trim(), value: saved[at(c)] !== 0 })), v => {
+          if (!cs.some(c => v['c' + c.cellIndex])) { toast('دست‌کم یک ستون را نگه دارید'); throw 0; }
+          cs.forEach(c => { if (!v['c' + c.cellIndex]) saved[at(c)] = 0; else if (saved[at(c)] === 0) delete saved[at(c)]; });
+          done();
+        }, { ok: 'نمایش' });
+      }],
       ...(mine.some(x => saved[x] === 0) ? [[icon('eye') + ' نمایش ستون‌های پنهان', () => { mine.filter(x => saved[x] === 0).forEach(x => delete saved[x]); done(); }]] : []),
       [icon('refresh') + ' اندازه پیش‌فرض این ستون', () => { delete saved[k]; done(); }],
       ...(mine.length ? [[icon('refresh') + ' همه ستون‌ها پیش‌فرض', () => { mine.forEach(x => delete saved[x]); done(); }]] : [])];

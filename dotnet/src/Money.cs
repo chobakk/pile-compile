@@ -354,7 +354,8 @@ namespace PileCompile
         {
             Func<string, double> g = k => D(r[k]);
             // کسر انضباطی removed from کارکرد و حقوق (user 2026-12-08): no longer deducted, column hidden
-            double hours = (g("attendance_days") - g("contract_days")) * 10 - g("hourly_deduction_h") + g("incentive_ot_h") + g("hourly_ot_h");
+            double hours = Math.Max(0, g("attendance_days") - g("contract_days")) * 10 -  // more contract days than حضور must not eat his piece money
+                   g("hourly_deduction_h") + g("incentive_ot_h") + g("hourly_ot_h");
             r["final_hours"] = hours;
             if (FixedPay.ContainsKey(nid)) r["final_pay"] = FixedPay[nid] + L(r["bonus"]);
             else r["final_pay"] = Truthy(r["daily_wage"]) ? (object)(Round(hours * L(r["daily_wage"]) / 10) + L(r["piecework_amount"]) + L(r["bonus"])) : null;
@@ -372,13 +373,10 @@ namespace PileCompile
             var mah = Db.Scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'");
             var present = Db.Query("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
                 .ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
-            // روز کنتراتی = present days with piece work; a day with «روز مزد» on any of his rows doesn't count (it is paid as day wage too)
-            var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p JOIN attendance t
-                    ON t.employee_id = p.employee_id AND t.work_date = p.work_date AND t.status = 'present'
-                    WHERE p.work_date BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id
-                    AND q.work_date = p.work_date AND q.day_wage = 1) GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
-            foreach (var r in Db.Query("SELECT employee_id FROM piecework_entry WHERE work_date BETWEEN ? AND ?", a, b))
-                if (!pdays.ContainsKey(L(r["employee_id"]))) pdays[L(r["employee_id"])] = 0;
+            // روز کنتراتی = his تولید پرسنل days in the month, not matched to حضور day by day (user 2026-12-17); a «روز مزد» day doesn't count
+            var pdays = Db.Query(@"SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ?
+                    AND NOT EXISTS (SELECT 1 FROM piecework_entry q WHERE q.employee_id = p.employee_id AND q.work_date = p.work_date AND q.day_wage = 1)
+                    GROUP BY p.employee_id", a, b).ToDictionary(r => L(r["employee_id"]), r => L(r["n"]));
             var have = Db.Query("SELECT * FROM payroll_record WHERE year=? AND month=?", year, month).ToDictionary(r => L(r["employee_id"]));
             var ids = new HashSet<long>(present.Keys.Concat(pdays.Keys).Concat(have.Keys));
             string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ".000000";
@@ -452,6 +450,8 @@ namespace PileCompile
                 row["_color"] = net < 0 ? "bad" : null;
                 if ((string)p["source"] == "app" && p["final_pay"] == null) { row["_color"] = "warn"; row["_tip"] = "مزد روزانه این نفر ثبت نشده؛ حقوق حساب نشد (از صفحه مزد وارد کنید)"; }
                 else if ((p["notes"] as string) == ManualCdays) row["_tip"] = "روز کنتراتی دستی وارد شده؛ برای شمارش خودکار خانه را خالی کنید";
+                if (p["contract_days"] != null && p["attendance_days"] != null && Convert.ToDouble(p["contract_days"]) > Convert.ToDouble(p["attendance_days"]))
+                { row["_color"] = "warn"; row["_tip"] = "روز کنتراتی از روز حضور بیشتر است؛ حضور این نفر کامل ثبت نشده (از حضور و غیاب درست کنید)"; row["att_short"] = true; }
                 outl.Add(row);
             }
             return outl;

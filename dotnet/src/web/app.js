@@ -1767,7 +1767,8 @@ ${names}
         { key: 'net_pay', title: 'خالص پرداختی', kind: 'money', total: 1 }],
         { empty: ['cash-multiple', 'حضور یا تولیدی برای این ماه ثبت نشده', ''], title: 'کارکرد و حقوق',
           onEdit: (r, k, v) => api('set_payroll_input', { employee_id: r.employee_id, month: mp.value(), key: k, value: v }) });
-      const sw = $(`<div class="col"></div>`); sw.append(note, staff);
+      const attWarn = $(`<p class="note" style="color: var(--warn)" hidden></p>`);
+      const sw = $(`<div class="col"></div>`); sw.append(note, attWarn, staff);
       const contractor = () => {
         const w = $(`<div class="col"></div>`);
         w.sum = table([{ key: 'label', title: '' }], { search: false });
@@ -1795,6 +1796,9 @@ ${names}
       };
       const show = (d) => {
         staff.set(d.staff.map(r => ({ ...r, _editable: r.source === 'app' })));
+        const short = d.staff.filter(r => r.att_short).map(r => r.name);
+        attWarn.hidden = !short.length;
+        attWarn.textContent = `حضور ناقص: روز کنتراتی این افراد از روز حضورشان بیشتر است؛ حضورشان را در «حضور و غیاب» کامل کنید: ${short.join('، ')}`;
         fill(kb, d.basket, d.basket.name, d.month); fill(kc, d.concrete, d.concrete.name, d.month);
         piece.set(d.piece);
       };

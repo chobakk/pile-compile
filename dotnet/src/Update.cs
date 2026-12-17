@@ -88,10 +88,11 @@ namespace PileCompile
             var n = Pending();
             if (n == null) throw new InvalidOperationException("نسخه جدیدی برای نصب نیست");
             Backup.Create("pre_update");
-            var bat = Staged("-update.bat");  // a failed swap drops .new.version, so the old exe opens instead of reinstalling on every start
+            // old copy stays beside the exe (a same-drive rename, not a move to C:); a failed swap drops .new.version so the next start opens instead of looping
+            var bat = Staged("-update.bat"); var old = Exe + ".old";
             File.WriteAllText(bat, "@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n" +
-                "move /y \"" + Exe + "\" \"" + Staged(".old.exe") + "\" >nul 2>&1 || goto wait\r\n" +
-                "move /y \"" + n + "\" \"" + Exe + "\" >nul || (move /y \"" + Staged(".old.exe") + "\" \"" + Exe + "\" >nul & del /q \"" + Staged(".new.version") + "\")\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
+                "move /y \"" + Exe + "\" \"" + old + "\" >nul 2>&1 || goto wait\r\n" +
+                "move /y \"" + n + "\" \"" + Exe + "\" >nul || (move /y \"" + old + "\" \"" + Exe + "\" >nul & del /q \"" + Staged(".new.version") + "\")\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
             Process.Start(new ProcessStartInfo("cmd", "/c \"" + bat + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = App.Work });
         }
 

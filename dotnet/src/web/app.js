@@ -2005,12 +2005,13 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «گروه» (برش) = کسانی که آن روز با هم کار کرده‌اند یک شماره بگیرند (۱، ۲، ...)؛ پول هر گروه فقط بین خودشان تقسیم می‌شود، بقیه با هم حساب می‌شوند · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · گروه (برش): کسانی که آن روز با هم کار کرده‌اند را در «انتخاب» تیک بزنید و «با هم کار کردند» را بزنید؛ پول هر گروه فقط بین خودشان تقسیم می‌شود، بقیه با هم حساب می‌شوند · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
+      const together = $(`<button>${icon('account-group')} با هم کار کردند</button>`), apart = $(`<button>${icon('account-off')} جدا کن</button>`);
       const delRow = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`), delDay = $(`<button class="danger">${icon('delete')} حذف روز</button>`);
-      bar.append(mp, $(`<span class="grow"></span>`), delRow, delDay, form, add);
+      bar.append(mp, $(`<span class="grow"></span>`), together, apart, delRow, delDay, form, add);
       const c = card(); pg.append(bar, c);
       let sheets, tbs = [], tabsEl, lastDay = BOOT.todayJ, people = await api('employees', { active: 1, workshop: 'محمودیان' });
       const load = async () => {
@@ -2024,12 +2025,12 @@ ${names}
                 { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
                 ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 },
-                ...(sh.group === 'rebar_cut' ? [{ key: 'crew', title: 'گروه', kind: 'num', edit: 1 }] : []),
+                ...(sh.group === 'rebar_cut' ? [{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, { key: 'crew', title: 'گروه', kind: 'num' }] : []),
                 { key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }, { key: 'day_wage', title: 'روز مزد', kind: 'tick', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
                   // «تکی»: he worked alone that day: paid his own quantity only (برش: not pooled with that day's crew)
                   // «روز مزد»: that day is also paid as a day-wage day in کارکرد و حقوق; piece money stays. The two ticks are independent.
-                  onEdit: (r, k, v) => k === 'crew' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v }).then(n => (load(), { crew: n })) :
+                  onEdit: (r, k, v) => k === 'pick' ? { pick: !!v } :
                     k === 'solo' || k === 'day_wage' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v ? '1' : '' }).then(() => (load(), { [k]: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
                   onOpen: r => pieceDialog(r.employee_id, r.date, load),
@@ -2058,6 +2059,20 @@ ${names}
         toast('حذف شد ✓ (دکمه «برگرداندن» بالای صفحه برش می‌گرداند)'); load();
       };
       delRow.onclick = () => delPiece(false); delDay.onclick = () => delPiece(true);
+      // برش «گروه» (1.9.37): tick «انتخاب» on the people who cut together that day, then «با هم کار کردند»; their bundles are shared only among them
+      const crewSet = async join => {
+        const i = tabsEl.index(), sh = sheets[i];
+        if (sh.group !== 'rebar_cut') return toast('در برگه «برش» ردیف‌ها را انتخاب کنید');
+        const rs = tbs[i].rows().filter(x => x.pick);
+        if (!rs.length) return toast('ستون «انتخاب» را برای کسانی که با هم کار کرده‌اند تیک بزنید');
+        const day = en(rs[0].date);
+        if (rs.some(x => en(x.date) !== day)) return toast('همه انتخاب‌ها باید از یک روز باشند');
+        if (join && rs.length < 2) return toast('حداقل دو نفر را انتخاب کنید');
+        const n = join ? Math.max(0, ...sh.rows.filter(x => en(x.date) === day).map(x => +x.crew || 0)) + 1 : '';
+        for (const r of rs) await api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: 'crew', on: String(n) });
+        toast(join ? fa(`${rs.length} نفر گروه ${n} شدند ✓`) : 'از گروه جدا شدند ✓'); load();
+      };
+      together.onclick = () => crewSet(true); apart.onclick = () => crewSet(false);
       form.onclick = () => { const r = tbs[tabsEl.index()].current(); pieceDialog(r && r.employee_id, (r && r.date) || BOOT.todayJ, load); };
       add.onclick = async () => {
         const i = tabsEl.index();

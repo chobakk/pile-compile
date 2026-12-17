@@ -2486,7 +2486,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
@@ -2623,9 +2623,10 @@ function navOrder() {
   let g; try { g = JSON.parse(localStorage.getItem('navorder')); } catch { }
   if (!Array.isArray(g)) return def;
   const titles = new Set(def.map(x => x[0])), seen = new Set();
-  g = g.filter(x => titles.has(x[0])).map(([t, ids]) => [t, ids.filter(id => icons[id] && !seen.has(id) && seen.add(id))]);
-  def.forEach(([t, ids]) => {  // sections and pages added in a later version go to their default section, right after the page before them there
-    let s = g.find(x => x[0] === t); if (!s) g.push(s = [t, []]);
+  const claimed = new Set(def.filter(x => !g.some(y => y[0] === x[0])).flatMap(x => x[1]));  // a new section takes its pages from wherever they were saved
+  g = g.filter(x => titles.has(x[0])).map(([t, ids]) => [t, ids.filter(id => icons[id] && !claimed.has(id) && !seen.has(id) && seen.add(id))]);
+  def.forEach(([t, ids], k) => {  // sections and pages added in a later version go to their default place, right after the one before them there
+    let s = g.find(x => x[0] === t); if (!s) { const at = k ? g.findIndex(x => x[0] === def[k - 1][0]) : -1; g.splice(at + 1, 0, s = [t, []]); }
     ids.forEach((id, i) => { if (seen.has(id)) return; seen.add(id); const at = i ? s[1].indexOf(ids[i - 1]) : -1; s[1].splice(at < 0 ? s[1].length : at + 1, 0, id); });
   });
   return g;

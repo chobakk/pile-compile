@@ -119,7 +119,7 @@ jobs:
           [IO.File]::WriteAllText("$d\left.json", '[["report_form", {"id": 2}]]')
           Run @('--db', "$d\new.db", '--api-batch', "$d\left.json", "$d\left-out.json")
           if (-not (Get-Content "$d\left-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].error) { throw 'phone-deleted report still there' }
-      - name: Crew check (برش «گروه»: each group shares only its own bundles)
+      - name: Crew check (برش «گروه», each group shares only its own bundles)
         shell: powershell
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'

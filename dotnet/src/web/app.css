@@ -313,3 +313,5 @@ html.darkui { color-scheme: dark; }
 .cterm b { display: block; font-size: 13.5px; } .cterm b span { color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); padding: 0 8px; border-radius: 10px; margin-right: 6px; }
 .cterm small { display: block; color: var(--muted); font-size: 12px; line-height: 1.9; margin-top: 2px; }
 .cterm .cpg { position: absolute; left: 8px; top: 9px; font-size: 11px; color: var(--muted); }
+.tmsteps { list-style: none; padding: 0; margin: 6px 0 10px; } .tmsteps li { padding: 3px 0; } .tmsteps i { display: inline-block; width: 1.4em; font-style: normal; font-weight: bold; }
+.tmsteps .ok i { color: #1a7f37; } .tmsteps .bad, .tmsteps .bad i { color: #c62828; } .tmsteps .run i, .tmsteps .skip { color: var(--muted, #888); }

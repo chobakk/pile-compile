@@ -1,4 +1,4 @@
-// The Tamin (بیمه تامین اجتماعی) program's Access database, read and written in place. Only on the PC where that program is
+// The Tamin (بیمه تامین اجتماعی) program's Access database, read and written in place. Only works on the PC where that program is
 // installed (user, 2026-12-17: insurance is done on one PC only); everywhere else Available is false and nothing is touched.
 // Jet 4.0 is 32-bit only and this exe is x64, so every call runs in the 32-bit Windows PowerShell with System.Data.OleDb.
 using System;

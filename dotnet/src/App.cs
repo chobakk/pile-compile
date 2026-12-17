@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.48";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.49";  // env: test-only, to exercise the updater
         public const string Schema = "0014";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -244,7 +244,7 @@ namespace PileCompile
                     try
                     {
                         found = Update.Check(15000, repo);
-                        if (found != null)
+                        if (found != null && !Update.Tried((string)found["version"]))  // a version whose install already failed: open as is
                         {
                             f.BeginInvoke((Action)(() => lbl.Text = "نسخه جدید " + found["version"] + " در حال دریافت…"));
                             Update.Download((string)found["url"], (string)found["version"]);

@@ -27,5 +27,122 @@ namespace PileCompile
                     { "start", Jalali.FromIso(e["hire_date"]) }, { "end", Jalali.FromIso(e["termination_date"]) }, { "days", e["days"] } };
             }).ToList();
         }
+            // ---- لیست بیمه: the same people, written straight into the Tamin program's database (Tamin.cs) for one month:
+        //      new people into Bim_Spec (found by کد ملی), the month row in Kar_Mon (made if missing), one Kar_Work row each, and the month's totals.
+        // shortcut: 1405 rates (user's Excel «بانک اطلاعات پرسنلی»); change these three when the new year's rates come
+        const long TmWage = 5541850, TmMazMarried = 1900000, TmMazSingle = 1733333;
+        public static long[] TmCalc(long days, bool married)  // wage, مزایا, total, worker's 7%
+        {
+            long w = days * TmWage, z = days * (married ? TmMazMarried : TmMazSingle), t = w + z;
+            return new[] { w, z, t, t * 7 / 100 };
+        }
+        static long L(object v) { return Money.L(v); }
+        static string NatKey(object v) { var s = T(v); return s == null ? null : s.PadLeft(10, '0'); }
+
+        // everything both routes need: present people with their Tamin Per_ID (or null = new), last month's order and job, and the month row
+        static Row TmPlan(Dictionary<string, object> a)
+        {
+            var ym = Ym(a, "month"); int y = ym[0], m = ym[1];
+            string yy = (y % 100).ToString("00"), mm = m.ToString("00");
+            var people = (List<Row>)InsList(new Dictionary<string, object> { { "contractor_id", S(a, "contractor_id") },
+                { "from", y + "/" + mm + "/01" }, { "to", y + "/" + mm + "/" + Jalali.MonthDays(y, m) } });
+            var emp = Db.Query("SELECT * FROM employee WHERE contractor_id = ?", N(a, "contractor_id")).ToDictionary(e => L(e["id"]));
+            var bim = Tamin.Query("SELECT Per_ID, Per_NatCod, Per_Job, Per_JobName FROM Bim_Spec");
+            var byNat = bim.Where(b => NatKey(b["Per_NatCod"]) != null).GroupBy(b => NatKey(b["Per_NatCod"])).ToDictionary(g => g.Key, g => g.First());
+            var kar = Tamin.Query("SELECT TOP 1 Kar_ID FROM Kar_Spec");
+            if (kar.Count == 0) throw new InvalidOperationException("در دیتابیس بیمه کارگاهی (Kar_Spec) نیست");
+            long karId = L(kar[0]["Kar_ID"]);
+            var mons = Tamin.Query("SELECT ID, Mon_YY, Mon_MM FROM Kar_Mon WHERE Mon_Kar_ID = " + karId);
+            var key = yy + mm;
+            var cur = mons.FirstOrDefault(r => T(r["Mon_YY"]) + T(r["Mon_MM"]) == key);
+            var prev = mons.Where(r => string.CompareOrdinal(T(r["Mon_YY"]) + T(r["Mon_MM"]), key) < 0).OrderByDescending(r => L(r["ID"])).FirstOrDefault();
+            long? curId = cur == null ? (long?)null : L(cur["ID"]), prevId = prev == null ? (long?)null : L(prev["ID"]);
+            var ids = new[] { curId, prevId }.Where(i => i != null).ToList();
+            var work = ids.Count == 0 ? new List<Row>() : Tamin.Query("SELECT ID, Per_ID, Wor_Radif, Wor_Jobcod, wor_JobName FROM Kar_Work WHERE ID IN (" + string.Join(",", ids) + ")");
+            var last = work.Where(w => L(w["ID"]) == prevId).GroupBy(w => L(w["Per_ID"])).ToDictionary(g => g.Key, g => g.First());
+            int days = Jalali.MonthDays(y, m);
+            var rows = people.Select(p => {
+                Row b; byNat.TryGetValue(NatKey(p["national_id"]) ?? "", out b);
+                var e = emp[L(p["employee_id"])];
+                long? per = b == null ? (long?)null : L(b["Per_ID"]);
+                Row w = null; if (per != null) last.TryGetValue(per.Value, out w);
+                var ms = T(e["marital_status"]) ?? "";
+                return new Row { { "employee_id", p["employee_id"] }, { "name", p["name"] }, { "national_id", p["national_id"] }, { "per_id", per },
+                    { "job_code", T(w != null ? w["Wor_Jobcod"] : null) ?? T(b != null ? b["Per_Job"] : null) ?? T(e["job_code"]) },
+                    { "job_name", T(w != null ? w["wor_JobName"] : null) ?? T(b != null ? b["Per_JobName"] : null) ?? T(e["job_code_title"]) ?? T(e["job_title"]) },
+                    { "married", !ms.Contains("مجرد") }, { "days", days }, { "present", p["days"] }, { "pick", w != null },
+                    { "order", w != null ? L(w["Wor_Radif"]) : long.MaxValue } };
+            }).OrderBy(r => (long)r["order"]).ThenBy(r => (string)r["name"]).ToList();
+            return new Row { { "available", true }, { "rows", rows }, { "emp", emp }, { "kar_id", karId }, { "month_id", curId }, { "yy", yy }, { "mm", mm },
+                { "existing", work.Count(w => L(w["ID"]) == curId) }, { "max_per", bim.Count == 0 ? 0L : bim.Max(b => L(b["Per_ID"])) },
+                { "max_mon", mons.Count == 0 ? 0L : mons.Max(r => L(r["ID"])) } };
+        }
+
+        static object TmLoad(Dictionary<string, object> a)
+        {
+            if (!Tamin.Available) return new Row { { "available", false } };
+            var p = TmPlan(a); p.Remove("emp");
+            p["rates"] = new[] { TmWage, TmMazMarried, TmMazSingle };
+            return p;
+        }
+
+        static object TmWrite(Dictionary<string, object> a)
+        {
+            if (!Tamin.Available) throw new InvalidOperationException("دیتابیس بیمه روی این کامپیوتر نیست");
+            var p = TmPlan(a);
+            var pick = ((System.Collections.IEnumerable)a["rows"]).Cast<Dictionary<string, object>>().ToDictionary(r => L(r["employee_id"]));
+            var rows = ((List<Row>)p["rows"]).Where(r => pick.ContainsKey(L(r["employee_id"]))).ToList();
+            if (rows.Count == 0) throw new ArgumentException("کسی انتخاب نشده");
+            var emp = (Dictionary<long, Row>)p["emp"];
+            var sql = new List<string>();
+            long nextPer = (long)p["max_per"], added = 0;
+            foreach (var r in rows.Where(r => r["per_id"] == null))
+            {
+                var e = emp[L(r["employee_id"])];
+                Dictionary<string, object> x = null; object idNo = null;
+                if (e["extra"] != null) try { x = (Dictionary<string, object>)Json.DeserializeObject((string)e["extra"]); } catch { }
+                if (x != null) x.TryGetValue("ش ش", out idNo);
+                r["per_id"] = ++nextPer; added++;
+                var ins = T(e["insurance_no"]);
+                sql.Add("INSERT INTO Bim_Spec (Per_ID, Per_Bim, Per_Pers, Per_IdNo, Per_IdPl1, Per_BDate, Per_Sex, Per_Nat, Per_Job, Per_JobName, Per_NatCod, Per_LName, Per_FName, Per_DName) VALUES ("
+                    + string.Join(", ", new[] { Tamin.Lit(nextPer), Tamin.Lit(ins, 10), Tamin.Lit(ins, 10), Tamin.Lit(T(idNo), 15), Tamin.Lit(T(e["birth_place"]), 30),
+                        Tamin.Lit(Jalali.FromIso(e["birth_date"]), 10), Tamin.Lit((T(e["gender"]) ?? "").Contains("زن") ? "2" : "1"), Tamin.Lit("1"),
+                        Tamin.Lit((string)r["job_code"], 6), Tamin.Lit((string)r["job_name"], 40), Tamin.Lit(NatKey(e["national_id"]), 10),
+                        Tamin.Lit(T(e["last_name"]), 40), Tamin.Lit(T(e["first_name"]), 40), Tamin.Lit(T(e["father_name"]), 40) }) + ")");
+            }
+            long monId; var made = p["month_id"] == null;
+            if (made)
+            {
+                monId = (long)p["max_mon"] + 1;
+                sql.Add("INSERT INTO Kar_Mon (ID, Mon_YY, Mon_MM, Mon_Kar_ID, Mon_Seq, MonPym, Mon_LType, Mon_Disk) VALUES (" + monId + ", " + Tamin.Lit((string)p["yy"]) + ", "
+                    + Tamin.Lit((string)p["mm"]) + ", " + p["kar_id"] + ", '01', '001', '2', 0)");
+            }
+            else
+            {
+                monId = (long)p["month_id"];
+                if ((int)p["existing"] > 0)
+                {
+                    if (!Equals(a.ContainsKey("replace") ? a["replace"] : null, true)) throw new ArgumentException("این ماه در بیمه ردیف دارد");
+                    sql.Add("DELETE FROM Kar_Work WHERE ID = " + monId);
+                }
+            }
+            long n = 0, tDays = 0, tW = 0, tZ = 0, tT = 0, tK = 0, tWage = 0;
+            foreach (var r in rows)
+            {
+                var q = pick[L(r["employee_id"])];
+                long d = Math.Max(0, Math.Min(31, L(q["days"]))); bool married = Equals(q["married"], true);
+                var c = TmCalc(d, married);
+                n++; tDays += d; tW += c[0]; tZ += c[1]; tT += c[2]; tK += c[3]; tWage += TmWage;
+                sql.Add("INSERT INTO Kar_Work (ID, Per_ID, Wor_Pym, Wor_Days, Wor_Wage, Wor_BimK, Wor_Radif, Wor_Jobcod, wor_JobName, Wor_TotW, Wor_RMaz, Wor_TotM, Wor_TotH, Wor_TotE, Wor_INC, Wor_SPOUSE, Wor_INC_DD) VALUES ("
+                    + string.Join(", ", new[] { Tamin.Lit(monId), Tamin.Lit(r["per_id"]), "'001'", Tamin.Lit(d), Tamin.Lit(TmWage), Tamin.Lit(c[3]), Tamin.Lit(n),
+                        Tamin.Lit((string)r["job_code"], 6), Tamin.Lit((string)r["job_name"], 40), Tamin.Lit(c[0]), Tamin.Lit(c[1]), Tamin.Lit(c[2]), Tamin.Lit(c[2]), "0", "0", "0", "0" }) + ")");
+            }
+            long f = tT * 20 / 100, u = tT * 3 / 100;
+            sql.Add("UPDATE Kar_Mon SET Mon_Bimeh = " + n + ", Mon_Tdd = " + tDays + ", Mon_TMah = " + tW + ", Mon_TMaz = " + tZ + ", Mon_TMash = " + tT + ", Mon_TTotl = " + tT
+                + ", Mon_TRooz = " + tWage + ", Mon_BimK = " + tK + ", Mon_BimF = " + f + ", Mon_BimB = " + u + ", Mon_Bimh = 0, Mon_INC = 0, Mon_SPOUSE = 0, Mon_DSK_INC = 0 WHERE ID = " + monId);
+            var bak = Tamin.Exec(sql);
+            return new Row { { "month_id", monId }, { "month_made", made }, { "added", added }, { "people", n }, { "days", tDays }, { "wage", tW }, { "maz", tZ },
+                { "total", tT }, { "bimk", tK }, { "bimf", f }, { "bimb", u }, { "backup", bak } };
+        }
     }
 }

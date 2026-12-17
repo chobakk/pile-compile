@@ -36,7 +36,7 @@ namespace PileCompile
             { "gp_list", GpList }, { "gp_save", GpSave }, { "gp_delete", GpDelete }, { "gp_move", GpMove }, { "gp_doc_list", GpDocList }, { "gp_doc_save", GpDocSave },
             { "gp_order", GpOrder }, { "gp_requests", GpRequests }, { "gp_request", GpRequest }, { "gp_xlsx", GpXlsx }, { "gp_import", GpImport },
             { "letter_list", LetterList }, { "letter_get", LetterGet }, { "letter_save", LetterSave }, { "letter_docx", LetterDocx }, { "letter_import", LetterImport },
-            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList }, { "rep_mandays", RepMandays },
+            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList }, { "tm_load", TmLoad }, { "tm_write", TmWrite }, { "rep_mandays", RepMandays },
             { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete }, { "adv_delete", AdvDelete }, { "st_delete", StDelete },
             { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "audit_clear", AuditClear }, { "merge", MergeRoute }, { "period_delete", PeriodDelete }, { "clip", Clip },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
@@ -211,6 +211,7 @@ namespace PileCompile
                 month = Ymd(Money.LatestMonth() ?? Money.TodayYM()),
                 dark = Setting("ui_dark") is bool && (bool)Setting("ui_dark"),
                 db = Db.Path,
+                tamin = Tamin.Available,  // «لیست بیمه» shows only where the Tamin program is
                 contractors = Db.Query("SELECT id, name FROM contractor ORDER BY id"),
             };
         }

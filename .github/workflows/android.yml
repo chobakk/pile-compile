@@ -58,9 +58,10 @@ jobs:
           T: ${{ secrets.VIEWER_KEY }}
           N: ${{ steps.v.outputs.name }}
         run: |
+          set -o pipefail  # a failed upload must fail the step (it hid an expired/read-only VIEWER_KEY until Dec 17)
           api=https://api.github.com/repos/chobakk/pile-compile-usage
-          rel=$(curl -sf -H "Authorization: Bearer $T" "$api/releases/tags/viewer-app")
+          rel=$(curl -sSf -H "Authorization: Bearer $T" "$api/releases/tags/viewer-app")
           id=$(echo "$rel" | jq -r .id)
           if echo "$rel" | jq -e --arg n "$N" '.assets[] | select(.name == $n)' > /dev/null; then echo "$N already published"; exit 0; fi
-          curl -sf -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/vnd.android.package-archive" \
+          curl -sSf -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/vnd.android.package-archive" \
             --data-binary @"$N" "https://uploads.github.com/repos/chobakk/pile-compile-usage/releases/$id/assets?name=$N" | jq -r .browser_download_url

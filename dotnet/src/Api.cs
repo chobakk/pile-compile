@@ -211,7 +211,6 @@ namespace PileCompile
                 month = Ymd(Money.LatestMonth() ?? Money.TodayYM()),
                 dark = Setting("ui_dark") is bool && (bool)Setting("ui_dark"),
                 db = Db.Path,
-                tamin = Tamin.Available,  // «لیست بیمه» shows only where the Tamin program is
                 contractors = Db.Query("SELECT id, name FROM contractor ORDER BY id"),
             };
         }

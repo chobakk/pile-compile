@@ -2632,7 +2632,7 @@ function navOrder() {
 }
 const FIN = new Set((navDefault().find(x => x[0] === 'مالی') || ['', []])[1]);
 const finOn = () => localStorage.getItem('fin') === '1';
-const finShown = id => (!id.startsWith('tam') || BOOT.tamin) && (finOn() || !FIN.has(id));  // tam*: the بیمه pages, only on the insurance PC
+const finShown = id => finOn() || !FIN.has(id);  // بیمه pages show on every PC; without the Tamin DB they say so (user, 2026-12-17)
 function drawNav() {
   const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
   const icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));

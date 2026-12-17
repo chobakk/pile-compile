@@ -45,13 +45,19 @@ namespace PileCompile
             var ym = Ym(a, "month"); int y = ym[0], m = ym[1];
             string yy = (y % 100).ToString("00"), mm = m.ToString("00");
             // people: present in حضور و غیاب for a contractor (لیست بیمه), or a list typed / taken from Excel (پرداخت بیمه: [{national_id, name}])
+            var bim = Tamin.Query("SELECT Per_ID, Per_NatCod, Per_Job, Per_JobName, Per_FName, Per_LName FROM Bim_Spec");
+            var byPer = bim.GroupBy(b => L(b["Per_ID"])).ToDictionary(g => g.Key, g => g.First());
+            var badPer = new List<long>();  // pasted کد بیمه (Per_ID) with no person in Bim_Spec
+            Func<Dictionary<string, object>, string> nat = x => {
+                if (!x.ContainsKey("per_id") || x["per_id"] == null) return NatKey(x["national_id"]);
+                Row b; if (byPer.TryGetValue(L(x["per_id"]), out b)) return NatKey(b["Per_NatCod"]);
+                badPer.Add(L(x["per_id"])); return null; };
             var people = a.ContainsKey("people") && a["people"] != null
-                ? ((System.Collections.IEnumerable)a["people"]).Cast<Dictionary<string, object>>().Select(x => new Row { { "national_id", NatKey(x["national_id"]) }, { "name", T(x.ContainsKey("name") ? x["name"] : null) }, { "days", null } })
+                ? ((System.Collections.IEnumerable)a["people"]).Cast<Dictionary<string, object>>().Select(x => new Row { { "national_id", nat(x) }, { "name", T(x.ContainsKey("name") ? x["name"] : null) }, { "days", null } })
                     .Where(x => x["national_id"] != null).GroupBy(x => (string)x["national_id"]).Select(g => g.First()).ToList()
                 : (List<Row>)InsList(new Dictionary<string, object> { { "contractor_id", S(a, "contractor_id") },
                     { "from", y + "/" + mm + "/01" }, { "to", y + "/" + mm + "/" + Jalali.MonthDays(y, m) } });
             var emp = Db.Query("SELECT * FROM employee").Where(e => NatKey(e["national_id"]) != null).GroupBy(e => NatKey(e["national_id"])).ToDictionary(g => g.Key, g => g.First());
-            var bim = Tamin.Query("SELECT Per_ID, Per_NatCod, Per_Job, Per_JobName, Per_FName, Per_LName FROM Bim_Spec");
             var byNat = bim.Where(b => NatKey(b["Per_NatCod"]) != null).GroupBy(b => NatKey(b["Per_NatCod"])).ToDictionary(g => g.Key, g => g.First());
             var kar = Tamin.Query("SELECT TOP 1 Kar_ID FROM Kar_Spec");
             if (kar.Count == 0) throw new InvalidOperationException("در دیتابیس بیمه کارگاهی (Kar_Spec) نیست");
@@ -81,7 +87,7 @@ namespace PileCompile
             }).OrderBy(r => (long)r["order"]).ThenBy(r => (string)r["name"]).ToList();
             return new Row { { "available", true }, { "rows", rows }, { "emp", emp }, { "kar_id", karId }, { "month_id", curId }, { "yy", yy }, { "mm", mm },
                 { "existing", work.Count(w => L(w["ID"]) == curId) }, { "max_per", bim.Count == 0 ? 0L : bim.Max(b => L(b["Per_ID"])) },
-                { "max_mon", mons.Count == 0 ? 0L : mons.Max(r => L(r["ID"])) } };
+                { "max_mon", mons.Count == 0 ? 0L : mons.Max(r => L(r["ID"])) }, { "bad_per", badPer } };
         }
 
         static object TmLoad(Dictionary<string, object> a)
@@ -195,6 +201,13 @@ namespace PileCompile
             return Tamin.Exec(new List<string> { "DELETE FROM Kar_Work WHERE ID = " + id, "DELETE FROM Kar_Mon WHERE ID = " + id });
         }
             // پرداخت بیمه: people from an Excel file; each row's کد ملی is the first cell that is a valid national ID, its name the text cells before it
+        static object TmPickMdb(Dictionary<string, object> a)
+        {
+            var f = MainForm.OpenFiles("دیتابیس بیمه (*.mdb)|*.mdb", false);
+            if (f != null) Tamin.Pick(f[0]);
+            return Tamin.Available;
+        }
+
         static object TmXlsx(Dictionary<string, object> a)
         {
             var f = S(a, "path") != null ? new[] { S(a, "path") } : MainForm.OpenFiles("اکسل (*.xlsx)|*.xlsx", false);

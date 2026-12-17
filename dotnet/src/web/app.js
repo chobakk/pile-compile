@@ -1022,7 +1022,7 @@ async function inbForm(id, onDone) {
 function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was present) and پرداخت بیمه (hand: people typed or from Excel)
   const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
   const cons = BOOT.contractors || [];
-  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="نام یا کد ملی و Enter، یا ستون کد ملی را از اکسل paste کنید"><datalist id="tw-list"></datalist>`
+  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="نام، کد ملی یا کد بیمه و Enter"><datalist id="tw-list"></datalist>`
     : `<span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>`}
     <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
   const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`), xl = $(`<button>${icon('microsoft-excel')} از اکسل</button>`),
@@ -1034,7 +1034,7 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     { key: 'present', title: 'روز حاضر', kind: 'num' }, { key: 'days', title: 'روز بیمه', kind: 'num', edit: 1, total: 1 },
     { key: 'tot', title: 'جمع دستمزد و مزایا', kind: 'money', total: 1 }, { key: 'bimk', title: 'سهم بیمه شده ۷٪', kind: 'money', total: 1 }],
     { title: hand ? 'پرداخت بیمه' : 'لیست بیمه', search: false, onPick: r => sel = r,
-      empty: hand ? ['account-plus', 'هنوز کسی اضافه نشده', 'نام یا کد ملی را بالا بنویسید یا «از اکسل» بزنید'] : ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
+      empty: hand ? ['content-paste', 'لیست خالی است', 'یک ستون کد ملی یا کد بیمه را از اکسل کپی کنید و همین‌جا Ctrl+V بزنید'] : ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
       onEdit: async (r, k, v) => calc({ ...r, [k]: k === 'days' ? Math.min(31, Math.max(0, +v || 0)) : !!v }) });
   const res = card(), c = card(); c.append(tb); pg.append(bar, res, c); res.style.display = 'none';
   const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
@@ -1045,10 +1045,14 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
   };
   async function load() {
     ts.textContent = 'در حال خواندن دیتابیس بیمه…';
-    if (hand && !people.length) { ts.textContent = ''; d = { rates: [0, 0, 0] }; tb.set([]); return; }
     try { d = await api('tm_load', hand ? { month: v('#tm'), people } : { contractor_id: v('#tc'), month: v('#tm') }); } catch { ts.textContent = ''; return; }
     if (!live(t)) return;
-    if (!d.available) { ts.textContent = 'برنامه بیمه روی این کامپیوتر نیست: این صفحه فقط روی کامپیوتر بیمه کار می‌کند'; save.disabled = true; tb.set([]); return; }
+    if (!d.available) {  // not in the usual place: let the user point at the .mdb (remembered on this PC)
+      ts.innerHTML = `دیتابیس بیمه پیدا نشد <button class="pickdb">${icon('folder-open')} انتخاب فایل دیتابیس بیمه</button>`;
+      ts.querySelector('.pickdb').onclick = async () => { if (await api('tm_pick_mdb', {})) { save.disabled = false; load(); } else toast('فایل دیتابیس بیمه انتخاب نشد'); };
+      save.disabled = true; tb.set([]); return;
+    }
+    if (d.bad_per && d.bad_per.length) toast(fa(`این کدهای بیمه در بانک افراد بیمه نیستند: ${d.bad_per.join('، ')}`), 6000);
     ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
     tb.set(d.rows.map(calc));
   }
@@ -1071,11 +1075,14 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
   if (hand) {
     const tw = bar.querySelector('#tw');
     api('employees', { active: 1 }).then(es => { bar.querySelector('#tw-list').innerHTML = es.map(r => `<option value="${esc(`${r.name} – ${r.national_id}`)}">`).join(''); });
-    const add = list => { const have = new Set(people.map(x => x.national_id)); list.forEach(x => have.has(x.national_id) || (have.add(x.national_id), people.push(x))); load(); };
-    const ids = text => (en(text).match(/\d{8,10}/g) || []).map(n => ({ national_id: n.padStart(10, '0'), name: null }));
-    tw.addEventListener('paste', e => {  // a column of کد ملی copied from Excel: every ID in it at once
-      const got = ids(e.clipboardData.getData('text')); if (got.length < 2) return;
-      e.preventDefault(); toast(fa(`${got.length} کد ملی اضافه شد`)); add(got);
+    const key = x => x.per_id != null ? `p${x.per_id}` : x.national_id;
+    const add = list => { const have = new Set(people.map(key)); list.forEach(x => have.has(key(x)) || (have.add(key(x)), people.push(x))); load(); };
+    // 8-10 digits = کد ملی, up to 7 digits = کد بیمه (Per_ID); user 2026-12-17: paste either into an empty list
+    const ids = text => (en(text).match(/\d+/g) || []).filter(n => n.length <= 10).map(n => n.length >= 8 ? { national_id: n.padStart(10, '0'), name: null } : { per_id: +n, name: null });
+    document.addEventListener('paste', e => {  // a column copied from Excel, pasted anywhere on this page (not into another box)
+      if (!live(t) || (e.target.matches('input,textarea,select') && e.target !== tw)) return;
+      const got = ids(e.clipboardData.getData('text')); if (!got.length || (e.target === tw && got.length < 2)) return;
+      e.preventDefault(); toast(fa(`${got.length} نفر اضافه شد`)); add(got);
     });
     tw.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
@@ -1085,7 +1092,7 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
       add(got); tw.value = '';
     });
     xl.onclick = async () => { const r = await api('tm_xlsx', {}); if (r) { toast(fa(`${r.length} نفر از اکسل`)); add(r); } };
-    rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.national_id !== sel.national_id); sel = null; load(); };
+    rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.per_id != null ? x.per_id !== sel.per_id : x.national_id !== sel.national_id); sel = null; load(); };
   }
   load();
 }

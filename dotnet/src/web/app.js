@@ -2794,12 +2794,14 @@ async function autoUpdate() {
   try {
     let s = await api('update_state', { auto: 'True' });
     for (let i = 0; i < 40 && s.state === 'checking' && !updateUi; i++) { await new Promise(r => setTimeout(r, 1000)); s = await api('update_state'); }  // GitHub answers within 30 s
-    if (updateUi) return;
-    if (s.state === 'downloading') watchUpdate(false);
-    else if (s.state === 'ready' && !updateLater && !document.querySelector('.modal')) askInstall(s);
+    if (updateUi || s.state !== 'ready' || document.querySelector('.upready')) return;  // checks and downloads silently (user, 2026-12-17)
+    const c = $(`<div class="upcard upready"><b>${icon('check-circle')} ${fa(`نسخه ${s.found ? s.found.version : 'جدید'} آماده است`)}</b>
+      <div class="bar"><span class="grow"></span><button class="primary">راه‌اندازی مجدد</button></div></div>`);
+    c.querySelector('button').onclick = () => { c.querySelector('button').disabled = true; api('update_install'); };
+    document.body.append(c);
   } catch { }
 }
-setInterval(autoUpdate, 60000);
+setInterval(autoUpdate, 60000); setTimeout(autoUpdate, 5000);
 
 
 // ---- Jalali date picker: any <input data-date> opens a month calendar; typing by hand still works

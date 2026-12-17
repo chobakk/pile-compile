@@ -2624,9 +2624,9 @@ function navOrder() {
   if (!Array.isArray(g)) return def;
   const titles = new Set(def.map(x => x[0])), seen = new Set();
   g = g.filter(x => titles.has(x[0])).map(([t, ids]) => [t, ids.filter(id => icons[id] && !seen.has(id) && seen.add(id))]);
-  def.forEach(([t, ids]) => {  // sections and pages added in a later version go to their default section
+  def.forEach(([t, ids]) => {  // sections and pages added in a later version go to their default section, right after the page before them there
     let s = g.find(x => x[0] === t); if (!s) g.push(s = [t, []]);
-    ids.forEach(id => seen.has(id) || s[1].push(id));
+    ids.forEach((id, i) => { if (seen.has(id)) return; seen.add(id); const at = i ? s[1].indexOf(ids[i - 1]) : -1; s[1].splice(at < 0 ? s[1].length : at + 1, 0, id); });
   });
   return g;
 }

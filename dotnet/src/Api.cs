@@ -28,7 +28,7 @@ namespace PileCompile
             { "piece_month", PieceMonth }, { "piece_cell", PieceCell }, { "piece_form", PieceForm }, { "piece_save", PieceSave }, { "piece_flag", PieceFlag }, { "piece_delete", PieceDelete },
             { "attendance", AttendanceRoute }, { "set_attendance", SetAttendanceRoute }, { "att_clear", AttClear }, { "set_lunch", SetLunchRoute }, { "attendance_xlsx", AttendanceXlsx },
             { "daily_form", DailyForm }, { "project_day", ProjectDayRoute }, { "save_day", SaveDayRoute }, { "project_days", ProjectDays }, { "pick_logo", PickLogo }, { "day_step", DayStep },
-            { "imp_files", ImpFiles }, { "imp_folder", ImpFolder }, { "imp_list", ImpList }, { "imp_rows", ImpRows }, { "imp_select", ImpSelect },
+            { "imp_files", ImpFiles }, { "imp_folder", ImpFolder }, { "imp_list", ImpList }, { "imp_rows", ImpRows }, { "imp_select", ImpSelect }, { "imp_keep", ImpKeep },
             { "imp_replan", ImpReplan }, { "imp_commit", ImpCommit }, { "imp_dump", ImpDump },
             { "dashboard", DashboardRoute }, { "employee_get", EmployeeGet }, { "employee_save", EmployeeSave }, { "employee_active", EmployeeActive },
             { "contractor_save", ContractorSave }, { "person", PersonRoute }, { "person_jobs", PersonJobs }, { "exit_list", ExitList }, { "exit_get", ExitGet }, { "exit_save", ExitSave }, { "exit_import", ExitImport }, { "exit_back", ExitBack },

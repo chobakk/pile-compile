@@ -450,6 +450,8 @@ namespace PileCompile
                 row["_color"] = net < 0 ? "bad" : null;
                 if ((string)p["source"] == "app" && p["final_pay"] == null) { row["_color"] = "warn"; row["_tip"] = "مزد روزانه این نفر ثبت نشده؛ حقوق حساب نشد (از صفحه مزد وارد کنید)"; }
                 else if ((p["notes"] as string) == ManualCdays) row["_tip"] = "روز کنتراتی دستی وارد شده؛ برای شمارش خودکار خانه را خالی کنید";
+                if (p["contract_days"] != null && p["attendance_days"] != null && Convert.ToDouble(p["contract_days"]) > Convert.ToDouble(p["attendance_days"]))
+                { row["_color"] = "warn"; row["_tip"] = "روز کنتراتی از روز حضور بیشتر است؛ حضور این نفر کامل ثبت نشده (از حضور و غیاب درست کنید)"; row["att_short"] = true; }
                 outl.Add(row);
             }
             return outl;

@@ -2025,7 +2025,7 @@ ${names}
                 { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
                 ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 },
-                ...(sh.group === 'rebar_cut' ? [{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, { key: 'crew', title: 'گروه', kind: 'num' }] : []),
+                ...(sh.group === 'rebar_cut' ? [{ key: 'pick', title: 'انتخاب', kind: 'tick', edit: 1 }, { key: 'mates', title: 'با هم کار کرد با' }] : []),
                 { key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }, { key: 'day_wage', title: 'روز مزد', kind: 'tick', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
                   // «تکی»: he worked alone that day: paid his own quantity only (برش: not pooled with that day's crew)
@@ -2046,6 +2046,8 @@ ${names}
                     } } }));
           tabsEl = tabs(sheets.map((sh, i) => [sh.title, tbs[i]])); c.append(tabsEl);
         }
+        // «با هم کار کرد با»: the others in his برش group that day, by name (the group number stays hidden)
+        sheets.forEach(sh => sh.rows.forEach(r => { if (r.crew) r.mates = sh.rows.filter(o => o !== r && o.crew === r.crew && o.date === r.date).map(o => o.name).join('، '); }));
         sheets.forEach((sh, i) => tbs[i].set(sh.rows));
       };
       // «حذف ردیف»: the chosen person's numbers on this sheet that day; «حذف روز»: everyone's on this sheet that day
@@ -2070,7 +2072,7 @@ ${names}
         if (join && rs.length < 2) return toast('حداقل دو نفر را انتخاب کنید');
         const n = join ? Math.max(0, ...sh.rows.filter(x => en(x.date) === day).map(x => +x.crew || 0)) + 1 : '';
         for (const r of rs) await api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: 'crew', on: String(n) });
-        toast(join ? fa(`${rs.length} نفر گروه ${n} شدند ✓`) : 'از گروه جدا شدند ✓'); load();
+        toast(join ? fa(`${rs.length} نفر با هم ثبت شدند ✓`) : 'جدا شدند ✓'); load();
       };
       together.onclick = () => crewSet(true); apart.onclick = () => crewSet(false);
       form.onclick = () => { const r = tbs[tabsEl.index()].current(); pieceDialog(r && r.employee_id, (r && r.date) || BOOT.todayJ, load); };

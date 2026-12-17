@@ -119,6 +119,36 @@ jobs:
           [IO.File]::WriteAllText("$d\left.json", '[["report_form", {"id": 2}]]')
           Run @('--db', "$d\new.db", '--api-batch', "$d\left.json", "$d\left-out.json")
           if (-not (Get-Content "$d\left-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].error) { throw 'phone-deleted report still there' }
+      - name: Crew check (برش «گروه», each group shares only its own bundles)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          $calls = @(@('employee_save', @{ first_name = 'G1'; last_name = 'A'; national_id = '0012345679' }),
+            @('employee_save', @{ first_name = 'G1'; last_name = 'B'; national_id = '0023456787' }),
+            @('employee_save', @{ first_name = 'M'; last_name = 'C'; national_id = '0034567895' }),
+            @('employee_save', @{ first_name = 'M'; last_name = 'D'; national_id = '0045678911' }),
+            @('piece_cell', @{ date = '2026-12-03'; employee_id = 2; key = 'q_rebar_cut_8'; text = '4' }),
+            @('piece_cell', @{ date = '2026-12-03'; employee_id = 3; key = 'q_rebar_cut_8'; text = '2' }),
+            @('piece_cell', @{ date = '2026-12-03'; employee_id = 4; key = 'q_rebar_cut_8'; text = '2' }),
+            @('piece_cell', @{ date = '2026-12-03'; employee_id = 5; key = 'q_rebar_cut_10'; text = '1' }),
+            @('piece_flag', @{ date = '2026-12-03'; employee_id = 2; group = 'rebar_cut'; flag = 'crew'; on = '1' }),
+            @('piece_flag', @{ date = '2026-12-03'; employee_id = 3; group = 'rebar_cut'; flag = 'crew'; on = [string][char]0x06F1 }),
+            @('piece_month', @{ month = '1405/09' }))
+          [IO.File]::WriteAllText("$d\crew.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\crew.json", "$d\crew-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $raw = Get-Content "$d\crew-out.json" -Raw -Encoding UTF8; $raw
+          $r = $raw | ConvertFrom-Json
+          for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed" } }
+          $kol = @(($r[10].data | Where-Object { $null -eq $_.group }).rows)  # «کل»
+          $m = @{}; foreach ($x in $kol) { $m[$x.name] = [double]$x.rebar_cut }
+          $m | Out-String
+          # group 1 (A, B) shares 6 bundles of 8: 3 each; C and D share 2 of 8 + 1 of 10: 1 + 0.5 each
+          if ($m['G1 A'] -le 0 -or $m['G1 A'] -ne $m['G1 B']) { throw 'group 1 not shared equally' }
+          if ($m['M C'] -le 0 -or $m['M C'] -ne $m['M D']) { throw 'main crew not shared equally' }
+          if ($m['G1 A'] -le $m['M C']) { throw 'group 1 should earn more than the main crew' }
+          $cut = @(($r[10].data | Where-Object { $_.group -eq 'rebar_cut' }).rows)
+          if (@($cut | Where-Object { $_.crew -eq 1 }).Count -ne 2) { throw 'crew 1 not shown on its two people' }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

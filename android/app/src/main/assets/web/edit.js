@@ -288,11 +288,23 @@ function pieceForm(empId) {
   const open = id => {
     const cur = id ? CUR.piece({ date: day, employee_id: id }) : {};
     const name = (emps.find(e => e.id == id) || {}).name || '';
+    // «گروه برش» (PC 1.9.35): same number that day = cut together; their برش money is shared only among them
+    const hasCrew = colsOf('piecework_entry').some(c => c.name === 'crew');
+    const cutIn = `SELECT id FROM work_item WHERE "group" = 'rebar_cut'`;
+    const crew0 = id && hasCrew ? (q(`SELECT MAX(crew) c FROM piecework_entry WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (${cutIn})`, [String(id), day + '%'])[0] || {}).c : null;
     const f = form(`تولید پرسنل – ${dayName(day)}`, [{ k: 'emp', label: 'پرسنل', type: 'select', value: id ?? '', options: [['— انتخاب کنید —', ''], ...emps.map(e => [e.name, e.id])] },
-      ...items.map(i => ({ k: 'q' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['q' + i.id] }))], v => {
+      ...items.map(i => ({ k: 'q' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['q' + i.id] })),
+      ...(hasCrew ? [{ k: 'crew', label: 'گروه برش (هم‌گروهی‌های آن روز یک شماره)', type: 'num', value: crew0 }] : [])], v => {
         if (!v.emp) throw new Error('پرسنل را انتخاب کنید');
-        const { emp, ...vals } = v;
-        edit('piece', { date: day, employee_id: +emp }, vals, `تولید ${(emps.find(e => e.id == emp) || {}).name || name} ${dayName(day)}`);
+        const { emp, crew, ...vals } = v;
+        const pname = (emps.find(e => e.id == emp) || {}).name || name;
+        const n = norm(en(crew));
+        if (n != null && !(Number.isInteger(n) && n > 0)) throw new Error('شماره گروه باید عدد صحیح باشد');
+        edit('piece', { date: day, employee_id: +emp }, vals, `تولید ${pname} ${dayName(day)}`);
+        if (hasCrew && !same(n, crew0)) {
+          x(`UPDATE piecework_entry SET crew = ? WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (${cutIn})`, [n, +emp, day + '%']);
+          queueCall('piece_flag', { date: day, employee_id: +emp, group: 'rebar_cut', flag: 'crew', on: n == null ? '' : String(n) }, `گروه برش ${pname} ${dayName(day)}: ${n == null ? '—' : fa(n)}`);
+        }
       }, id && Object.keys(cur).length ? { text: 'حذف', onClick: () => sure(`تولید ${name} در ${dayName(day)} حذف شود؟`, () => delPiece(id, name)) } : null);
     f.querySelector('[data-k=emp]').onchange = e => { f.remove(); open(e.target.value ? +e.target.value : null); };
   };

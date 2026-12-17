@@ -1467,6 +1467,52 @@ ${names}
         bar.querySelector('#ic').addEventListener('change', () => { const g = cs.find(x => String(x.id) === v('#ic')); bar.querySelector('#ia').value = g ? g.label || '' : ''; }); });
       load();
     } },
+  tamin: {
+    title: 'لیست بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه و پیمانکار: حاضرین آن ماه می‌آیند، کسانی که بیمه می‌شوند را تیک بزنید · «ثبت در بیمه» نفرات جدید، ماه و ردیف‌ها را مستقیم در برنامه بیمه می‌نویسد (قبلش از دیتابیس بیمه پشتیبان گرفته می‌شود)',
+    build(pg, t) {
+      const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+      const cons = BOOT.contractors || [];
+      const bar = $(`<div class="bar"><span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>
+        <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
+      const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`); bar.append(save);
+      const tb = table([{ key: 'pick', title: 'بیمه شود', kind: 'tick', edit: 1 }, { key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
+        { key: 'per', title: 'کد در بیمه', kind: 'nid' }, { key: 'job_name', title: 'شغل' }, { key: 'married', title: 'متأهل', kind: 'tick', edit: 1 },
+        { key: 'present', title: 'روز حاضر', kind: 'num' }, { key: 'days', title: 'روز بیمه', kind: 'num', edit: 1, total: 1 },
+        { key: 'tot', title: 'جمع دستمزد و مزایا', kind: 'money', total: 1 }, { key: 'bimk', title: 'سهم بیمه شده ۷٪', kind: 'money', total: 1 }],
+        { title: 'لیست بیمه', search: false, empty: ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
+          onEdit: async (r, k, v) => calc({ ...r, [k]: k === 'days' ? Math.min(31, Math.max(0, +v || 0)) : !!v }) });
+      const res = card(), c = card(); c.append(tb); pg.append(bar, res, c); res.style.display = 'none';
+      const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
+      let d = null;
+      const calc = r => {  // same rule as TmCalc in ApiInsurance.cs: days × wage + days × مزایا (married / single), worker's share 7%
+        const [w, a, b] = d.rates, tot = r.days * w + r.days * (r.married ? a : b);
+        return { ...r, per: r.per_id ?? 'جدید', _color: r.per_id ? '' : 'warn', tot: r.pick ? tot : null, bimk: r.pick ? Math.floor(tot * 7 / 100) : null };
+      };
+      async function load() {
+        ts.textContent = 'در حال خواندن دیتابیس بیمه…';
+        try { d = await api('tm_load', { contractor_id: v('#tc'), month: v('#tm') }); } catch { ts.textContent = ''; return; }
+        if (!live(t)) return;
+        if (!d.available) { ts.textContent = 'برنامه بیمه روی این کامپیوتر نیست: این صفحه فقط روی کامپیوتر بیمه کار می‌کند'; save.disabled = true; tb.set([]); return; }
+        ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
+        tb.set(d.rows.map(calc));
+      }
+      save.onclick = async () => {
+        const picked = tb.rows().filter(r => r.pick);
+        if (!picked.length) return toast('کسی تیک نخورده');
+        const fresh = picked.filter(r => !r.per_id).length, noJob = picked.filter(r => !r.job_code).length;
+        if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
+          + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
+          + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
+        const x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ employee_id: r.employee_id, days: r.days, married: !!r.married })) });
+        res.style.display = '';
+        res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
+          ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]
+            .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span></div>`;
+        toast('در بیمه ثبت شد ✓'); load();
+      };
+      bar.addEventListener('change', e => e.target.matches('#tc,#tm') && load());
+      load();
+    } },
   gatepass: {
     title: 'لیست اصلی گیت پاس', sub: 'چند روز از گیت پاس هر نفر مانده و کی پاس جدیدش را چاپ کنیم (۷ روز قبل از تمام شدن) · قرمز = تمام شده، نارنجی = وقت چاپ · تمدید و نفر جدید با «سفارش گیت پاس»',
     build(pg, t) { gpListPage(pg, t, 'staff'); } },
@@ -2376,7 +2422,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
@@ -2522,7 +2568,7 @@ function navOrder() {
 }
 const FIN = new Set((navDefault().find(x => x[0] === 'مالی') || ['', []])[1]);
 const finOn = () => localStorage.getItem('fin') === '1';
-const finShown = id => finOn() || !FIN.has(id);
+const finShown = id => (id !== 'tamin' || BOOT.tamin) && (finOn() || !FIN.has(id));  // tamin: only on the insurance PC
 function drawNav() {
   const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
   const icons = Object.fromEntries(NAV.filter(n => typeof n !== 'string').map(n => [n[1], n[0]]));

@@ -1767,8 +1767,8 @@ ${names}
         { key: 'net_pay', title: 'خالص پرداختی', kind: 'money', total: 1 }],
         { empty: ['cash-multiple', 'حضور یا تولیدی برای این ماه ثبت نشده', ''], title: 'کارکرد و حقوق',
           onEdit: (r, k, v) => api('set_payroll_input', { employee_id: r.employee_id, month: mp.value(), key: k, value: v }) });
-      const attWarn = $(`<p class="note" style="color: var(--warn)" hidden></p>`);
-      const sw = $(`<div class="col"></div>`); sw.append(note, attWarn, staff);
+      const attWarn = $(`<p class="note" style="color: var(--warn)" hidden></p>`), dwWarn = $(`<p class="note" style="color: var(--warn)" hidden></p>`);
+      const sw = $(`<div class="col"></div>`); sw.append(note, attWarn, dwWarn, staff);
       const contractor = () => {
         const w = $(`<div class="col"></div>`);
         w.sum = table([{ key: 'label', title: '' }], { search: false });
@@ -1799,6 +1799,9 @@ ${names}
         const short = d.staff.filter(r => r.att_short).map(r => r.name);
         attWarn.hidden = !short.length;
         attWarn.textContent = `حضور ناقص: روز کنتراتی این افراد از روز حضورشان بیشتر است؛ حضورشان را در «حضور و غیاب» کامل کنید: ${short.join('، ')}`;
+        const dw = d.staff.filter(r => r.dw_no_att).map(r => `${r.name} (${fa(r.dw_no_att)} روز)`);
+        dwWarn.hidden = !dw.length;
+        dwWarn.textContent = `«روز مزد» بیشتر از حضور: این افراد در «تولید پرسنل» روز مزد خورده‌اند ولی آن روز در «حضور و غیاب» حاضر نیستند (مزدش حساب شده)؛ حضورشان را کامل کنید: ${dw.join('، ')}`;
         fill(kb, d.basket, d.basket.name, d.month); fill(kc, d.concrete, d.concrete.name, d.month);
         piece.set(d.piece);
       };

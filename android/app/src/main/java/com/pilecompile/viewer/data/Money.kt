@@ -243,7 +243,8 @@ object Money {
         if (l(db.scalar("SELECT COUNT(*) FROM payroll_record WHERE year=? AND month=? AND source='import'", year, month)) > 0) return
         val kol = personnelSheets(db, a, b)["کل"]!!.associate { it["national_id"] as String? to l(it["total"]) }
         val mah = db.scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'")
-        val present = db.rows("SELECT employee_id, COUNT(*) AS n FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present' GROUP BY employee_id", a, b)
+        val present = db.rows("""SELECT employee_id, COUNT(*) AS n FROM (SELECT employee_id, work_date FROM attendance WHERE work_date BETWEEN ? AND ? AND status='present'
+                UNION SELECT employee_id, work_date FROM piecework_entry WHERE work_date BETWEEN ? AND ? AND day_wage = 1) GROUP BY employee_id""", a, b, a, b)
             .associate { l(it["employee_id"]) to l(it["n"]) }
         // same as PC Money.ComputePayroll: تولید پرسنل days in the month minus «روز مزد» days
         val pdays = db.rows("""SELECT p.employee_id, COUNT(DISTINCT p.work_date) AS n FROM piecework_entry p WHERE p.work_date BETWEEN ? AND ?

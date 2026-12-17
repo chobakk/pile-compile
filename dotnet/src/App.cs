@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.33";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.34";  // env: test-only, to exercise the updater
         public const string Schema = "0013";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -247,7 +247,7 @@ namespace PileCompile
                         if (found != null)
                         {
                             f.BeginInvoke((Action)(() => lbl.Text = "نسخه جدید " + found["version"] + " در حال دریافت…"));
-                            Update.Download((string)found["url"]);
+                            Update.Download((string)found["url"], (string)found["version"]);
                             ok = true;
                         }
                     }

@@ -1022,7 +1022,7 @@ async function inbForm(id, onDone) {
 function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was present) and پرداخت بیمه (hand: people typed or from Excel)
   const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
   const cons = BOOT.contractors || [];
-  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="بخشی از نام یا کد ملی، Enter"><datalist id="tw-list"></datalist>`
+  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="نام یا کد ملی و Enter، یا ستون کد ملی را از اکسل paste کنید"><datalist id="tw-list"></datalist>`
     : `<span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>`}
     <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
   const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`), xl = $(`<button>${icon('microsoft-excel')} از اکسل</button>`),
@@ -1072,11 +1072,17 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     const tw = bar.querySelector('#tw');
     api('employees', { active: 1 }).then(es => { bar.querySelector('#tw-list').innerHTML = es.map(r => `<option value="${esc(`${r.name} – ${r.national_id}`)}">`).join(''); });
     const add = list => { const have = new Set(people.map(x => x.national_id)); list.forEach(x => have.has(x.national_id) || (have.add(x.national_id), people.push(x))); load(); };
+    const ids = text => (en(text).match(/\d{8,10}/g) || []).map(n => ({ national_id: n.padStart(10, '0'), name: null }));
+    tw.addEventListener('paste', e => {  // a column of کد ملی copied from Excel: every ID in it at once
+      const got = ids(e.clipboardData.getData('text')); if (got.length < 2) return;
+      e.preventDefault(); toast(fa(`${got.length} کد ملی اضافه شد`)); add(got);
+    });
     tw.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
-      const nid = (en(tw.value).match(/\d{8,10}/) || [])[0];
-      if (!nid) return toast('کد ملی پیدا نشد: از فهرست انتخاب کنید یا کد ملی را بنویسید');
-      add([{ national_id: nid.padStart(10, '0'), name: tw.value.split('–')[0].trim() || null }]); tw.value = '';
+      const got = ids(tw.value);
+      if (!got.length) return toast('کد ملی پیدا نشد: از فهرست انتخاب کنید یا کد ملی را بنویسید');
+      if (got.length === 1) got[0].name = tw.value.split('–')[0].trim() || null;
+      add(got); tw.value = '';
     });
     xl.onclick = async () => { const r = await api('tm_xlsx', {}); if (r) { toast(fa(`${r.length} نفر از اکسل`)); add(r); } };
     rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.national_id !== sel.national_id); sel = null; load(); };
@@ -1536,7 +1542,7 @@ ${names}
     title: 'لیست بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه و پیمانکار: حاضرین آن ماه می‌آیند، کسانی که بیمه می‌شوند را تیک بزنید · «ثبت در بیمه» نفرات جدید، ماه و ردیف‌ها را مستقیم در برنامه بیمه می‌نویسد (قبلش از دیتابیس بیمه پشتیبان گرفته می‌شود)',
     build(pg, t) { tmList(pg, t, false); } },
   tampay: {
-    title: 'پرداخت بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه را بنویسید و کسانی را که بیمه‌شان پرداخت می‌شود اضافه کنید (نام یا کد ملی و Enter، یا «از اکسل» با نام، نام خانوادگی و کد ملی) · «ثبت در بیمه» مستقیم در برنامه بیمه می‌نویسد · قرمز = نه در پرسنل است نه در بیمه',
+    title: 'پرداخت بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه را بنویسید و کسانی را که بیمه‌شان پرداخت می‌شود اضافه کنید (کد ملی‌ها را از اکسل کپی و در کادر «نفر» paste کنید، یا نام یا کد ملی و Enter، یا «از اکسل») · «ثبت در بیمه» مستقیم در برنامه بیمه می‌نویسد · قرمز = نه در پرسنل است نه در بیمه',
     build(pg, t) { tmList(pg, t, true); } },
   tampeople: {
     title: 'افراد بیمه', sub: 'همه افراد در برنامه بیمه (Bim_Spec) · روی هر خانه دوبار کلیک کنید و درست کنید، مستقیم در بیمه ذخیره می‌شود · جنسیت: ۱ مرد، ۲ زن · نفرات جدید از «لیست بیمه» اضافه می‌شوند',

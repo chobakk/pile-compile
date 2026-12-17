@@ -44,10 +44,14 @@ namespace PileCompile
         {
             var ym = Ym(a, "month"); int y = ym[0], m = ym[1];
             string yy = (y % 100).ToString("00"), mm = m.ToString("00");
-            var people = (List<Row>)InsList(new Dictionary<string, object> { { "contractor_id", S(a, "contractor_id") },
-                { "from", y + "/" + mm + "/01" }, { "to", y + "/" + mm + "/" + Jalali.MonthDays(y, m) } });
-            var emp = Db.Query("SELECT * FROM employee WHERE contractor_id = ?", N(a, "contractor_id")).ToDictionary(e => L(e["id"]));
-            var bim = Tamin.Query("SELECT Per_ID, Per_NatCod, Per_Job, Per_JobName FROM Bim_Spec");
+            // people: present in حضور و غیاب for a contractor (لیست بیمه), or a list typed / taken from Excel (پرداخت بیمه: [{national_id, name}])
+            var people = a.ContainsKey("people") && a["people"] != null
+                ? ((System.Collections.IEnumerable)a["people"]).Cast<Dictionary<string, object>>().Select(x => new Row { { "national_id", NatKey(x["national_id"]) }, { "name", T(x.ContainsKey("name") ? x["name"] : null) }, { "days", null } })
+                    .Where(x => x["national_id"] != null).GroupBy(x => (string)x["national_id"]).Select(g => g.First()).ToList()
+                : (List<Row>)InsList(new Dictionary<string, object> { { "contractor_id", S(a, "contractor_id") },
+                    { "from", y + "/" + mm + "/01" }, { "to", y + "/" + mm + "/" + Jalali.MonthDays(y, m) } });
+            var emp = Db.Query("SELECT * FROM employee").Where(e => NatKey(e["national_id"]) != null).GroupBy(e => NatKey(e["national_id"])).ToDictionary(g => g.Key, g => g.First());
+            var bim = Tamin.Query("SELECT Per_ID, Per_NatCod, Per_Job, Per_JobName, Per_FName, Per_LName FROM Bim_Spec");
             var byNat = bim.Where(b => NatKey(b["Per_NatCod"]) != null).GroupBy(b => NatKey(b["Per_NatCod"])).ToDictionary(g => g.Key, g => g.First());
             var kar = Tamin.Query("SELECT TOP 1 Kar_ID FROM Kar_Spec");
             if (kar.Count == 0) throw new InvalidOperationException("در دیتابیس بیمه کارگاهی (Kar_Spec) نیست");
@@ -62,15 +66,17 @@ namespace PileCompile
             var last = work.Where(w => L(w["ID"]) == prevId).GroupBy(w => L(w["Per_ID"])).ToDictionary(g => g.Key, g => g.First());
             int days = Jalali.MonthDays(y, m);
             var rows = people.Select(p => {
-                Row b; byNat.TryGetValue(NatKey(p["national_id"]) ?? "", out b);
-                var e = emp[L(p["employee_id"])];
+                var nid = NatKey(p["national_id"]) ?? "";
+                Row b, e; byNat.TryGetValue(nid, out b); emp.TryGetValue(nid, out e);
+                e = e ?? new Row { { "marital_status", null }, { "job_code", null }, { "job_code_title", null }, { "job_title", null } };
                 long? per = b == null ? (long?)null : L(b["Per_ID"]);
                 Row w = null; if (per != null) last.TryGetValue(per.Value, out w);
                 var ms = T(e["marital_status"]) ?? "";
-                return new Row { { "employee_id", p["employee_id"] }, { "name", p["name"] }, { "national_id", p["national_id"] }, { "per_id", per },
+                var name = T(p["name"]) ?? (e.ContainsKey("first_name") ? (e["first_name"] + " " + e["last_name"]).Trim() : null) ?? (b != null ? (b["Per_FName"] + " " + b["Per_LName"]).Trim() : "");
+                return new Row { { "name", name }, { "national_id", nid }, { "per_id", per }, { "known", b != null || e.ContainsKey("id") },
                     { "job_code", T(w != null ? w["Wor_Jobcod"] : null) ?? T(b != null ? b["Per_Job"] : null) ?? T(e["job_code"]) },
                     { "job_name", T(w != null ? w["wor_JobName"] : null) ?? T(b != null ? b["Per_JobName"] : null) ?? T(e["job_code_title"]) ?? T(e["job_title"]) },
-                    { "married", !ms.Contains("مجرد") }, { "days", days }, { "present", p["days"] }, { "pick", w != null },
+                    { "married", !ms.Contains("مجرد") }, { "days", days }, { "present", p["days"] }, { "pick", a.ContainsKey("people") || w != null },
                     { "order", w != null ? L(w["Wor_Radif"]) : long.MaxValue } };
             }).OrderBy(r => (long)r["order"]).ThenBy(r => (string)r["name"]).ToList();
             return new Row { { "available", true }, { "rows", rows }, { "emp", emp }, { "kar_id", karId }, { "month_id", curId }, { "yy", yy }, { "mm", mm },
@@ -90,15 +96,17 @@ namespace PileCompile
         {
             if (!Tamin.Available) throw new InvalidOperationException("دیتابیس بیمه روی این کامپیوتر نیست");
             var p = TmPlan(a);
-            var pick = ((System.Collections.IEnumerable)a["rows"]).Cast<Dictionary<string, object>>().ToDictionary(r => L(r["employee_id"]));
-            var rows = ((List<Row>)p["rows"]).Where(r => pick.ContainsKey(L(r["employee_id"]))).ToList();
+            var pick = ((System.Collections.IEnumerable)a["rows"]).Cast<Dictionary<string, object>>().ToDictionary(r => NatKey(r["national_id"]));
+            var rows = ((List<Row>)p["rows"]).Where(r => pick.ContainsKey((string)r["national_id"])).ToList();
+            var unknown = rows.Where(r => !(bool)r["known"]).Select(r => (string)r["national_id"]).ToList();
+            if (unknown.Count > 0) throw new ArgumentException("این کد ملی‌ها نه در پرسنل هستند نه در بیمه: " + string.Join("، ", unknown));
             if (rows.Count == 0) throw new ArgumentException("کسی انتخاب نشده");
-            var emp = (Dictionary<long, Row>)p["emp"];
+            var emp = (Dictionary<string, Row>)p["emp"];
             var sql = new List<string>();
             long nextPer = (long)p["max_per"], added = 0;
             foreach (var r in rows.Where(r => r["per_id"] == null))
             {
-                var e = emp[L(r["employee_id"])];
+                var e = emp[(string)r["national_id"]];
                 Dictionary<string, object> x = null; object idNo = null;
                 if (e["extra"] != null) try { x = (Dictionary<string, object>)Json.DeserializeObject((string)e["extra"]); } catch { }
                 if (x != null) x.TryGetValue("ش ش", out idNo);
@@ -129,7 +137,7 @@ namespace PileCompile
             long n = 0, tDays = 0, tW = 0, tZ = 0, tT = 0, tK = 0, tWage = 0;
             foreach (var r in rows)
             {
-                var q = pick[L(r["employee_id"])];
+                var q = pick[(string)r["national_id"]];
                 long d = Math.Max(0, Math.Min(31, L(q["days"]))); bool married = Equals(q["married"], true);
                 var c = TmCalc(d, married);
                 n++; tDays += d; tW += c[0]; tZ += c[1]; tT += c[2]; tK += c[3]; tWage += TmWage;
@@ -185,6 +193,21 @@ namespace PileCompile
             TmOnly();
             var id = N(a, "id").Value;
             return Tamin.Exec(new List<string> { "DELETE FROM Kar_Work WHERE ID = " + id, "DELETE FROM Kar_Mon WHERE ID = " + id });
+        }
+            // پرداخت بیمه: people from an Excel file; each row's کد ملی is the first cell that is a valid national ID, its name the text cells before it
+        static object TmXlsx(Dictionary<string, object> a)
+        {
+            var f = S(a, "path") != null ? new[] { S(a, "path") } : MainForm.OpenFiles("اکسل (*.xlsx)|*.xlsx", false);
+            if (f == null) return null;
+            var r = new List<Row>();
+            foreach (var row in Xlsx.Read(f[0])[0].Value)
+            {
+                int i = row.FindIndex(c => Text.NidChecksumOk(Text.NormalizeNid(c)));
+                if (i < 0) continue;
+                var name = string.Join(" ", row.Take(i).Select(c => T(c)).Where(c => c != null && !Text.IsDigitStr(Jalali.En(c))));
+                r.Add(new Row { { "national_id", Text.NormalizeNid(row[i]) }, { "name", name == "" ? null : name } });
+            }
+            return r;
         }
     }
 }

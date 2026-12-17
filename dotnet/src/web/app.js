@@ -1019,6 +1019,71 @@ async function inbForm(id, onDone) {
   (id ? box.querySelector('tr.addrow [data-add]') : head('date')).focus();
 }
 
+function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was present) and پرداخت بیمه (hand: people typed or from Excel)
+  const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  const cons = BOOT.contractors || [];
+  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="بخشی از نام یا کد ملی، Enter"><datalist id="tw-list"></datalist>`
+    : `<span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>`}
+    <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
+  const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`), xl = $(`<button>${icon('microsoft-excel')} از اکسل</button>`),
+    rm = $(`<button class="danger">${icon('delete')} حذف ردیف</button>`);
+  if (hand) bar.append(xl, rm); bar.append(save);
+  let people = [], sel = null;  // hand: [{national_id, name}] typed or from Excel
+  const tb = table([{ key: 'pick', title: 'بیمه شود', kind: 'tick', edit: 1 }, { key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
+    { key: 'per', title: 'کد در بیمه', kind: 'nid' }, { key: 'job_name', title: 'شغل' }, { key: 'married', title: 'متأهل', kind: 'tick', edit: 1 },
+    { key: 'present', title: 'روز حاضر', kind: 'num' }, { key: 'days', title: 'روز بیمه', kind: 'num', edit: 1, total: 1 },
+    { key: 'tot', title: 'جمع دستمزد و مزایا', kind: 'money', total: 1 }, { key: 'bimk', title: 'سهم بیمه شده ۷٪', kind: 'money', total: 1 }],
+    { title: hand ? 'پرداخت بیمه' : 'لیست بیمه', search: false, onPick: r => sel = r,
+      empty: hand ? ['account-plus', 'هنوز کسی اضافه نشده', 'نام یا کد ملی را بالا بنویسید یا «از اکسل» بزنید'] : ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
+      onEdit: async (r, k, v) => calc({ ...r, [k]: k === 'days' ? Math.min(31, Math.max(0, +v || 0)) : !!v }) });
+  const res = card(), c = card(); c.append(tb); pg.append(bar, res, c); res.style.display = 'none';
+  const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
+  let d = null;
+  const calc = r => {  // same rule as TmCalc in ApiInsurance.cs: days × wage + days × مزایا (married / single), worker's share 7%
+    const [w, a, b] = d.rates, tot = r.days * w + r.days * (r.married ? a : b);
+    return { ...r, per: r.per_id ?? (r.known ? 'جدید' : 'ناشناس'), _color: r.per_id ? '' : r.known ? 'warn' : 'bad', tot: r.pick ? tot : null, bimk: r.pick ? Math.floor(tot * 7 / 100) : null };
+  };
+  async function load() {
+    ts.textContent = 'در حال خواندن دیتابیس بیمه…';
+    if (hand && !people.length) { ts.textContent = ''; d = { rates: [0, 0, 0] }; tb.set([]); return; }
+    try { d = await api('tm_load', hand ? { month: v('#tm'), people } : { contractor_id: v('#tc'), month: v('#tm') }); } catch { ts.textContent = ''; return; }
+    if (!live(t)) return;
+    if (!d.available) { ts.textContent = 'برنامه بیمه روی این کامپیوتر نیست: این صفحه فقط روی کامپیوتر بیمه کار می‌کند'; save.disabled = true; tb.set([]); return; }
+    ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
+    tb.set(d.rows.map(calc));
+  }
+  save.onclick = async () => {
+    const picked = tb.rows().filter(r => r.pick);
+    if (picked.some(r => !r.known)) return toast('ردیف‌های قرمز نه در پرسنل هستند نه در بیمه: اول در پرسنل ثبتشان کنید یا حذفشان کنید');
+    if (!picked.length) return toast('کسی تیک نخورده');
+    const fresh = picked.filter(r => !r.per_id).length, noJob = picked.filter(r => !r.job_code).length;
+    if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
+      + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
+      + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
+    const x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) });
+    res.style.display = '';
+    res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
+      ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]
+        .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span></div>`;
+    toast('در بیمه ثبت شد ✓'); load();
+  };
+  bar.addEventListener('change', e => e.target.matches('#tc,#tm') && load());
+  if (hand) {
+    const tw = bar.querySelector('#tw');
+    api('employees', { active: 1 }).then(es => { bar.querySelector('#tw-list').innerHTML = es.map(r => `<option value="${esc(`${r.name} – ${r.national_id}`)}">`).join(''); });
+    const add = list => { const have = new Set(people.map(x => x.national_id)); list.forEach(x => have.has(x.national_id) || (have.add(x.national_id), people.push(x))); load(); };
+    tw.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const nid = (en(tw.value).match(/\d{8,10}/) || [])[0];
+      if (!nid) return toast('کد ملی پیدا نشد: از فهرست انتخاب کنید یا کد ملی را بنویسید');
+      add([{ national_id: nid.padStart(10, '0'), name: tw.value.split('–')[0].trim() || null }]); tw.value = '';
+    });
+    xl.onclick = async () => { const r = await api('tm_xlsx', {}); if (r) { toast(fa(`${r.length} نفر از اکسل`)); add(r); } };
+    rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.national_id !== sel.national_id); sel = null; load(); };
+  }
+  load();
+}
+
 const PAGES = {
   dashboard: {
     title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
@@ -1469,50 +1534,10 @@ ${names}
     } },
   tamin: {
     title: 'لیست بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه و پیمانکار: حاضرین آن ماه می‌آیند، کسانی که بیمه می‌شوند را تیک بزنید · «ثبت در بیمه» نفرات جدید، ماه و ردیف‌ها را مستقیم در برنامه بیمه می‌نویسد (قبلش از دیتابیس بیمه پشتیبان گرفته می‌شود)',
-    build(pg, t) {
-      const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
-      const cons = BOOT.contractors || [];
-      const bar = $(`<div class="bar"><span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>
-        <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
-      const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`); bar.append(save);
-      const tb = table([{ key: 'pick', title: 'بیمه شود', kind: 'tick', edit: 1 }, { key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' },
-        { key: 'per', title: 'کد در بیمه', kind: 'nid' }, { key: 'job_name', title: 'شغل' }, { key: 'married', title: 'متأهل', kind: 'tick', edit: 1 },
-        { key: 'present', title: 'روز حاضر', kind: 'num' }, { key: 'days', title: 'روز بیمه', kind: 'num', edit: 1, total: 1 },
-        { key: 'tot', title: 'جمع دستمزد و مزایا', kind: 'money', total: 1 }, { key: 'bimk', title: 'سهم بیمه شده ۷٪', kind: 'money', total: 1 }],
-        { title: 'لیست بیمه', search: false, empty: ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
-          onEdit: async (r, k, v) => calc({ ...r, [k]: k === 'days' ? Math.min(31, Math.max(0, +v || 0)) : !!v }) });
-      const res = card(), c = card(); c.append(tb); pg.append(bar, res, c); res.style.display = 'none';
-      const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
-      let d = null;
-      const calc = r => {  // same rule as TmCalc in ApiInsurance.cs: days × wage + days × مزایا (married / single), worker's share 7%
-        const [w, a, b] = d.rates, tot = r.days * w + r.days * (r.married ? a : b);
-        return { ...r, per: r.per_id ?? 'جدید', _color: r.per_id ? '' : 'warn', tot: r.pick ? tot : null, bimk: r.pick ? Math.floor(tot * 7 / 100) : null };
-      };
-      async function load() {
-        ts.textContent = 'در حال خواندن دیتابیس بیمه…';
-        try { d = await api('tm_load', { contractor_id: v('#tc'), month: v('#tm') }); } catch { ts.textContent = ''; return; }
-        if (!live(t)) return;
-        if (!d.available) { ts.textContent = 'برنامه بیمه روی این کامپیوتر نیست: این صفحه فقط روی کامپیوتر بیمه کار می‌کند'; save.disabled = true; tb.set([]); return; }
-        ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
-        tb.set(d.rows.map(calc));
-      }
-      save.onclick = async () => {
-        const picked = tb.rows().filter(r => r.pick);
-        if (!picked.length) return toast('کسی تیک نخورده');
-        const fresh = picked.filter(r => !r.per_id).length, noJob = picked.filter(r => !r.job_code).length;
-        if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
-          + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
-          + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
-        const x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ employee_id: r.employee_id, days: r.days, married: !!r.married })) });
-        res.style.display = '';
-        res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
-          ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]
-            .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span></div>`;
-        toast('در بیمه ثبت شد ✓'); load();
-      };
-      bar.addEventListener('change', e => e.target.matches('#tc,#tm') && load());
-      load();
-    } },
+    build(pg, t) { tmList(pg, t, false); } },
+  tampay: {
+    title: 'پرداخت بیمه', sub: 'فقط روی کامپیوتر برنامه بیمه · ماه را بنویسید و کسانی را که بیمه‌شان پرداخت می‌شود اضافه کنید (نام یا کد ملی و Enter، یا «از اکسل» با نام، نام خانوادگی و کد ملی) · «ثبت در بیمه» مستقیم در برنامه بیمه می‌نویسد · قرمز = نه در پرسنل است نه در بیمه',
+    build(pg, t) { tmList(pg, t, true); } },
   tampeople: {
     title: 'افراد بیمه', sub: 'همه افراد در برنامه بیمه (Bim_Spec) · روی هر خانه دوبار کلیک کنید و درست کنید، مستقیم در بیمه ذخیره می‌شود · جنسیت: ۱ مرد، ۲ زن · نفرات جدید از «لیست بیمه» اضافه می‌شوند',
     async build(pg, t) {
@@ -2455,7 +2480,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], ['truck', 'inbound'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }

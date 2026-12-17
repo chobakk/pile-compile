@@ -1049,14 +1049,15 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     if (!live(t)) return;
     if (!d.available) {  // not in the usual place: let the user point at the .mdb (remembered on this PC)
       ts.innerHTML = `دیتابیس بیمه پیدا نشد <button class="pickdb">${icon('folder-open')} انتخاب فایل دیتابیس بیمه</button>`;
-      ts.querySelector('.pickdb').onclick = async () => { if (await api('tm_pick_mdb', {})) { save.disabled = false; load(); } else toast('فایل دیتابیس بیمه انتخاب نشد'); };
-      save.disabled = true; tb.set([]); return;
+      ts.querySelector('.pickdb').onclick = async () => { if (await api('tm_pick_mdb', {})) load(); else toast('فایل دیتابیس بیمه انتخاب نشد'); };
+      tb.set([]); return;
     }
     if (d.bad_per && d.bad_per.length) toast(fa(`این کدهای بیمه در بانک افراد بیمه نیستند: ${d.bad_per.join('، ')}`), 6000);
     ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
     tb.set(d.rows.map(calc));
   }
-  save.onclick = async () => {
+  save.onclick = async () => {  // every press ends in a message: done, an error, or why nothing was written
+    if (!d || !d.available) return toast('دیتابیس بیمه پیدا نشد: «انتخاب فایل دیتابیس بیمه» را بزنید', 5000);
     const picked = tb.rows().filter(r => r.pick);
     if (picked.some(r => !r.known)) return toast('ردیف‌های قرمز نه در پرسنل هستند نه در بیمه: اول در پرسنل ثبتشان کنید یا حذفشان کنید');
     if (!picked.length) return toast('کسی تیک نخورده');
@@ -1064,7 +1065,11 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
       + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
       + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
-    const x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) });
+    const label = save.innerHTML; save.disabled = true; save.textContent = 'در حال ثبت در بیمه…';
+    let x; try { x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) }); }
+    catch (e) { return toast('ثبت در بیمه انجام نشد:\n' + ((e && e.message) || e), 8000); }
+    finally { save.disabled = false; save.innerHTML = label; }
+    if (!x) return toast('ثبت در بیمه انجام نشد', 6000);
     res.style.display = '';
     res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
       ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]

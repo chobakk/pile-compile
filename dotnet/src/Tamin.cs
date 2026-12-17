@@ -73,12 +73,19 @@ try {
         // all statements in one transaction, after a full copy of the .mdb beside it; returns the backup's path
         public static string Exec(List<string> sqls, bool fresh = true)
         {
+            var bak = Backup(fresh);
+            Run(new Dictionary<string, object> { { "db", Mdb }, { "exec", sqls } });
+            return bak;
+        }
+
+        // refuses while the Tamin program holds the file, then copies the .mdb beside it (fresh false: reuse the last copy)
+        public static string Backup(bool fresh = true)
+        {
             var ldb = Path.ChangeExtension(Mdb, ".ldb");
             if (File.Exists(ldb)) try { using (File.Open(ldb, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
                 catch (IOException) { throw new InvalidOperationException("برنامه بیمه باز است: آن را ببندید و دوباره بزنید"); }
             var bak = !fresh && backup != null ? backup : Path.Combine(Path.GetDirectoryName(Mdb), "Manufactory2-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".mdb");
             if (bak != backup) { File.Copy(Mdb, bak); backup = bak; }
-            Run(new Dictionary<string, object> { { "db", Mdb }, { "exec", sqls } });
             return bak;
         }
 

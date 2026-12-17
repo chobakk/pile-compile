@@ -98,7 +98,15 @@ namespace PileCompile
             return p;
         }
 
+        // «ثبت در بیمه» runs as named steps; a failure says which one as "[step] message" so the page can mark it (user, 2026-12-18)
         static object TmWrite(Dictionary<string, object> a)
+        {
+            var step = "check"; var steps = new List<object[]>();
+            try { return TmWriteSteps(a, ref step, steps); }
+            catch (Exception e) { throw new InvalidOperationException("[" + step + "] " + e.Message); }
+        }
+
+        static object TmWriteSteps(Dictionary<string, object> a, ref string step, List<object[]> steps)
         {
             if (!Tamin.Available) throw new InvalidOperationException("دیتابیس بیمه روی این کامپیوتر نیست");
             var p = TmPlan(a);
@@ -154,10 +162,21 @@ namespace PileCompile
             long f = tT * 20 / 100, u = tT * 3 / 100;
             sql.Add("UPDATE Kar_Mon SET Mon_Bimeh = " + n + ", Mon_Tdd = " + tDays + ", Mon_TMah = " + tW + ", Mon_TMaz = " + tZ + ", Mon_TMash = " + tT + ", Mon_TTotl = " + tT
                 + ", Mon_TRooz = " + tWage + ", Mon_BimK = " + tK + ", Mon_BimF = " + f + ", Mon_BimB = " + u + ", Mon_Bimh = 0, Mon_INC = 0, Mon_SPOUSE = 0, Mon_DSK_INC = 0 WHERE ID = " + monId);
-            var bak = Tamin.Exec(sql);
+            steps.Add(new object[] { "check", rows.Count + " نفر" });
+            step = "backup"; var bak = Tamin.Backup(); steps.Add(new object[] { "backup", System.IO.Path.GetFileName(bak) });
+            step = "write"; Tamin.Exec(sql, false);  // one transaction: people, month, rows and totals land together or not at all
+            steps.Add(new object[] { "people", added > 0 ? added + " نفر جدید اضافه شد" : "همه از قبل بودند" });
+            steps.Add(new object[] { "month", "لیست " + monId + (made ? " ساخته شد" : " از قبل بود") });
+            steps.Add(new object[] { "rows", n + " ردیف · " + tDays + " روز" });
+            steps.Add(new object[] { "totals", "جمع کل " + tT.ToString("N0") });
+            step = "verify";
+            var chk = Tamin.Query("SELECT COUNT(*) AS n, SUM(Wor_TotM) AS t FROM Kar_Work WHERE ID = " + monId).FirstOrDefault();
+            if (chk == null || Convert.ToInt64(chk["n"]) != n || Convert.ToInt64(chk["t"] ?? 0L) != tT)
+                throw new InvalidOperationException("ردیف‌های خوانده‌شده با نوشته‌شده نمی‌خواند؛ پشتیبان: " + bak);
+            steps.Add(new object[] { "verify", "خوانده شد و درست است" });
             Log.Write("tm_write: list " + monId + (made ? " (new)" : "") + ", " + n + " people, " + added + " new in Bim_Spec");
             return new Row { { "month_id", monId }, { "month_made", made }, { "added", added }, { "people", n }, { "days", tDays }, { "wage", tW }, { "maz", tZ },
-                { "total", tT }, { "bimk", tK }, { "bimf", f }, { "bimb", u }, { "backup", bak } };
+                { "total", tT }, { "bimk", tK }, { "bimf", f }, { "bimb", u }, { "backup", bak }, { "steps", steps } };
         }
             // ---- افراد بیمه and لیست‌های ماهانه: the Tamin program's own screens, so it need not be opened (user, 2026-12-17)
         static readonly Dictionary<string, int> TmPersonCols = new Dictionary<string, int> { { "Per_Bim", 10 }, { "Per_IdNo", 15 }, { "Per_IdPl1", 30 }, { "Per_BDate", 10 },

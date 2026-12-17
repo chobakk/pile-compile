@@ -164,7 +164,7 @@ private fun piecework(db: SQLiteDatabase, p: Period): PageData {
     val sheets = Money.personnelSheets(db, p.s, p.e)
     val tabs = Money.PERSON_SHEETS.map { (title, group) ->
         val cols = listOf(c("name", "نام"), c("national_id", "کد ملی"), d("date")) + Money.sheetItems(db, group).map { n("q_" + it.code, shortTitle(it)) } +
-            (if (group == "rebar_cut") listOf(c("solo", "تکی", Kind.BOOL)) else emptyList()) + c("notes", "توضیحات")
+            (if (group == "rebar_cut") listOf(n("crew", "گروه", total = false), c("solo", "تکی", Kind.BOOL)) else emptyList()) + c("notes", "توضیحات")
         title to Table(cols, sheets[title].orEmpty())
     } + ("کل" to Table(listOf(c("national_id", "کد ملی"), c("name", "نام"), n("q_rebar_cut", "برش"), n("q_stirrup", "خاموت"), n("q_box_weld", "فول جوش"),
         n("q_box_assembly", "مونتاژ")), sheets["کل"].orEmpty()))

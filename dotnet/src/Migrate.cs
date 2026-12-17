@@ -292,10 +292,12 @@ namespace PileCompile
                     db.Exec("ALTER TABLE piecework_entry ADD COLUMN day_wage BOOLEAN DEFAULT 0 NOT NULL"); break;
                 case "0013":  // 1.9.19: «پاداش» (bonus, Rial) typed per person in کارکرد و حقوق, added to حقوق نهایی
                     db.Exec("ALTER TABLE payroll_record ADD COLUMN bonus INTEGER"); break;
+                case "0014":  // 1.9.35: برش «گروه»: people with the same number that day cut together and share only their own bundles
+                    db.Exec("ALTER TABLE piecework_entry ADD COLUMN crew INTEGER"); break;
             }
         }
 
-        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013" };
+        static readonly string[] Order = { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014" };
 
         /// <summary>True when rev is one this build can upgrade (or already is the current schema).</summary>
         public static bool Known(string rev) { return Order.Contains(rev); }

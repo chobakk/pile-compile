@@ -2001,7 +2001,7 @@ ${names}
       load();
     } },
   piecework: {
-    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
+    title: 'تولید پرسنل', sub: 'ردیف آخر: بخشی از نام را بنویسید و ← بزنید، تاریخ (↑↓ روز بعد/قبل)، Enter یا ← خانه بعدی، + (یا Enter در خانه آخر) ثبت می‌کند · خانه‌های قبلی: کلیک و عدد · «تکی» = آن روز تنها کار کرده و پولش فقط مال خودش است · «گروه» (برش) = کسانی که آن روز با هم کار کرده‌اند یک شماره بگیرند (۱، ۲، ...)؛ پول هر گروه فقط بین خودشان تقسیم می‌شود، بقیه با هم حساب می‌شوند · «روز مزد» = آن روز روزمزد هم حساب می‌شود؛ هم پول کارمزدی را می‌گیرد هم مزد روزانه آن روز را',
     async build(pg, t) {
       const mp = monthPicker(BOOT.month, () => load());
       const bar = $(`<div class="bar"><span>ماه:</span></div>`), form = $(`<button>${icon('form-select')} فرم کامل</button>`), add = $(`<button class="primary">${icon('plus')} ردیف جدید</button>`);
@@ -2020,11 +2020,13 @@ ${names}
                 { title: 'کل', empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'], plus: () => form.onclick() })
             : table([{ key: 'name', title: 'نام و نام خانوادگی' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'date', title: 'تاریخ', kind: 'date' },
                 ...sh.items.map(w => ({ key: 'q_' + w.code, title: shortTitle(w), kind: 'num', total: 1, edit: 1 })), { key: 'notes', title: 'توضیحات', edit: 1 },
+                ...(sh.group === 'rebar_cut' ? [{ key: 'crew', title: 'گروه', kind: 'num', edit: 1 }] : []),
                 { key: 'solo', title: 'تکی', kind: 'tick', edit: 1 }, { key: 'day_wage', title: 'روز مزد', kind: 'tick', edit: 1 }],
                 { title: sh.title, empty: ['hammer-wrench', 'تولیدی در این ماه ثبت نشده', '«ردیف جدید» بزنید'],
                   // «تکی»: he worked alone that day: paid his own quantity only (برش: not pooled with that day's crew)
                   // «روز مزد»: that day is also paid as a day-wage day in کارکرد و حقوق; piece money stays. The two ticks are independent.
-                  onEdit: (r, k, v) => k === 'solo' || k === 'day_wage' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v ? '1' : '' }).then(() => (load(), { [k]: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
+                  onEdit: (r, k, v) => k === 'crew' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v }).then(n => (load(), { crew: n })) :
+                    k === 'solo' || k === 'day_wage' ? api('piece_flag', { date: r.date, employee_id: r.employee_id, group: sh.group, flag: k, on: v ? '1' : '' }).then(() => (load(), { [k]: !!v })) : api('piece_cell', { date: r.date, employee_id: r.employee_id, key: k, text: v, notes: r.notes,
                     q: Object.fromEntries(Object.entries(r).filter(([kk]) => kk.startsWith('q_'))) }),
                   onOpen: r => pieceDialog(r.employee_id, r.date, load),
                   add: { fields: { name: { type: 'select', options: () => people.map(e => [`${e.name} – ${fa(e.national_id)}`, e.id]) },

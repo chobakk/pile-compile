@@ -1066,7 +1066,7 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
       + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
       + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
     const label = save.innerHTML; save.disabled = true; save.textContent = 'در حال ثبت در بیمه…';
-    let x; try { x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) }); }
+    let x; try { x = await api('tm_write', { ...(hand ? {} : { contractor_id: v('#tc') }), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) }); }
     catch (e) { return toast('ثبت در بیمه انجام نشد:\n' + ((e && e.message) || e), 8000); }
     finally { save.disabled = false; save.innerHTML = label; }
     if (!x) return toast('ثبت در بیمه انجام نشد', 6000);

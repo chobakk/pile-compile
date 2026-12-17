@@ -1,4 +1,4 @@
-# Builds dotnet\dist\PileCompile.exe on GitHub (no office PC needed) on every push to dotnet/, kept 7 days as a download (Actions > run > Artifacts).
+# Builds dotnet\dist\PileCompile.exe on GitHub (no office PC needed) on every push to dotnet/, kept 2 days as a download (Actions > run > Artifacts).
 # Release: Actions > build > Run workflow, release = yes, notes = what is new (in Persian, for the customer). The tag is v<App.Version>
 # from dotnet\src\App.cs; every installed copy offers the update at its next check (Update.cs reads releases/latest).
 # The exe never carries the data package (user, 2026-12-09: updates bring only the app).
@@ -198,7 +198,7 @@ jobs:
         with:
           name: PileCompile
           path: dotnet/dist/PileCompile.exe
-          retention-days: 7
+          retention-days: 2
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

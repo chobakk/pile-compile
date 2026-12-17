@@ -172,6 +172,28 @@ jobs:
           # 12-08 is «روز مزد» with no حضور mark: it adds a present (day-wage) day, not a contract day
           if ($s.attendance_days -ne 3 -or $s.contract_days -ne 2) { throw "expected 3 present / 2 contract days, got $($s.attendance_days) / $($s.contract_days)" }
           if ($s.dw_no_att -ne 1) { throw "expected the «روز مزد» day without حضور to be flagged, got $($s.dw_no_att)" }
+      - name: Import compare check (an overlapping row ticked to keep the database is left as it is)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          python -m pip install -q openpyxl
+          # G1 A and G1 B were saved by the crew check: the file renames both; row 2 keeps the database, row 3 takes the file
+          $py = "import openpyxl,sys`nwb=openpyxl.Workbook();ws=wb.active;ws.title='bank'`nws.append(['\u06a9\u062f \u0645\u0644\u06cc','\u0646\u0627\u0645','\u0646\u0627\u0645 \u062e\u0627\u0646\u0648\u0627\u062f\u06af\u06cc','\u06a9\u0627\u0631\u06af\u0627\u0647'])`nws.append(['0012345679','Z1','A',''])`nws.append(['0023456787','Z2','B',''])`nwb.save(sys.argv[1])"
+          [IO.File]::WriteAllText("$d\mk.py", $py, (New-Object Text.UTF8Encoding $false))
+          python -X utf8 "$d\mk.py" "$d\bank.xlsx"; if ($LASTEXITCODE) { throw 'xlsx not made' }
+          $calls = @(@('imp_files', @{ paths = @("$d\bank.xlsx") }), @('imp_rows', @{ i = 0 }), @('imp_keep', @{ i = 0; excel_row = 2; db = 'True' }),
+            @('imp_commit', @{ backup = 'False' }), @('employees', @{}))
+          [IO.File]::WriteAllText("$d\imp.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\imp.json", "$d\imp-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $raw = Get-Content "$d\imp-out.json" -Raw -Encoding UTF8; $raw
+          $r = $raw | ConvertFrom-Json
+          for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed: $($r[$i].error)" } }
+          $row = $r[1].data | Where-Object { $_.excel_row -eq 2 }
+          if (-not $row.use_file -or $row.use_db -or $row.db -notmatch 'G1' -or $row.detail -notmatch 'Z1') { throw 'row 2 should show both sides, file ticked' }
+          $names = @($r[4].data | ForEach-Object { $_.name })
+          if ($names -notcontains 'G1 A') { throw 'row 2 kept the database but was overwritten' }
+          if ($names -notcontains 'Z2 B') { throw 'row 3 should take the file' }
       - uses: actions/upload-artifact@v4
         with:
           name: PileCompile

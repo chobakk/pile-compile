@@ -3,7 +3,7 @@
 
 const MDI = { 'form-select': 0xf1401, 'format-list-checks': 0xf0756, 'chevron-right': 0xf0142, 'chevron-left': 0xf0141, image: 0xf02e9, 'view-dashboard-variant': 0xf0843, 'chart-timeline-variant': 0xf0e93, pillar: 0xf0702, 'calendar-check': 0xf00ef,
   'file-document-outline': 0xf09ee, 'hammer-wrench': 0xf1323, 'account-hard-hat': 0xf05b5, domain: 0xf01d7, 'cash-multiple': 0xf0116,
-  'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'shield-check': 0xf0565,
+  'cash-check': 0xf14ee, 'cash-fast': 0xf185c, 'tag-multiple': 0xf04fb, 'database-import': 0xf095d, 'database': 0xf01bc, 'shield-check': 0xf0565,
   'backup-restore': 0xf006f, 'office-building': 0xf0991, history: 0xf02da, cog: 0xf0493, magnify: 0xf0349, 'weather-night': 0xf0594,
   'white-balance-sunny': 0xf05a8, 'folder-open': 0xf0770, 'table-off': 0xf13ca, 'account-search': 0xf0016, 'tag-off': 0xf1220, 'cash-remove': 0xf1262, 'clipboard-text-off': 0xf1620, 'account-plus': 0xf0014, 'printer': 0xf042a, 'file-pdf-box': 0xf0226, 'check-circle': 0xf05e0, undo: 0xf054c, redo: 0xf044e, 'check-all': 0xf012d, 'calendar-month': 0xf0e17, basket: 0xf0076, alert: 0xf0026, 'content-save': 0xf0193, paperclip: 0xf03e2, sync: 0xf04e6, github: 0xf02a4, eye: 0xf0208, 'scale-balance': 0xf05d1, upload: 0xf0552, download: 0xf01da, refresh: 0xf0450, delete: 0xf01b4, pencil: 0xf03eb, plus: 0xf0415, 'account-off': 0xf0012, 'folder-account': 0xf024c, 'account-group': 0xf0849, update: 0xf06b0, information: 0xf02fc, printer: 0xf042a, 'microsoft-excel': 0xf138f, 'close-circle': 0xf0159, 'account-check': 0xf0008, 'account-multiple-check': 0xf08c5, 'check-decagram': 0xf0791, 'clipboard-edit': 0xf14e5, 'text-box-search': 0xf0eae, email: 0xf01ee, 'microsoft-word': 0xf138e, truck: 0xf053d, 'card-account-details': 0xf05d2, 'arrow-expand-horizontal': 0xf084e, 'eye-off': 0xf0209, palette: 0xf03d8, 'content-copy': 0xf018f };
 const icon = n => `<i class="mdi">${String.fromCodePoint(MDI[n] || 0xf0349)}</i>`;
@@ -71,7 +71,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     if (c.kind === 'bool') return v ? '✔' : '✖';
     return esc(fa(v));
   };
-  const cellOf = (c, v) => c.kind === 'tick' ? (v ? '☑' : '☐') : cell(c, v);  // tick: a checkbox the user flips (click, Enter or Space)
+  const cellOf = (c, v) => c.kind === 'tick' ? (v === null ? '' : v ? '☑' : '☐') : cell(c, v);  // null: no box on this row  // tick: a checkbox the user flips (click, Enter or Space)
   function draw() {
     const fk = add && document.activeElement && document.activeElement.closest && document.activeElement.closest('tr.addrow [data-add]');
     const keepFocus = fk && box.contains(fk) ? fk.dataset.add : null;  // a reload after «+» redraws the table: stay in the entry row
@@ -2284,16 +2284,27 @@ ${names}
         <label data-p="active"><input type="checkbox" name="active"> پرسنل فعال</label>
         <span class="grow"></span><button class="replan">${icon('refresh')} اعمال و بازخوانی</button></div>`);
       const probs = $(`<div class="problems"></div>`);
+      // an «اصلاح» row overlaps the database: both sides side by side, the user ticks the one to keep (file by default)
       const rows = table([{ key: 'excel_row', title: 'ردیف اکسل', kind: 'num' }, { key: 'action', title: 'نتیجه' }, { key: 'label', title: 'شرح' },
-        { key: 'detail', title: 'جزئیات' }, { key: 'msgs', title: 'خطا / هشدار' }], { title: 'پیش‌نمایش ورود اطلاعات',
-        empty: ['database-import', 'فایلی انتخاب نشده', 'فایل‌های اکسل قدیمی (بانک پرسنل، حضور و غیاب، آمار روزانه، کارکرد…) را انتخاب کنید'] });
+        { key: 'use_db', title: 'نگه داشتن', kind: 'tick', edit: 1 }, { key: 'db', title: 'در دیتابیس' },
+        { key: 'use_file', title: 'ورود', kind: 'tick', edit: 1 }, { key: 'detail', title: 'در فایل' }, { key: 'msgs', title: 'خطا / هشدار' }], { title: 'پیش‌نمایش ورود اطلاعات',
+        empty: ['database-import', 'فایلی انتخاب نشده', 'فایل‌های اکسل قدیمی (بانک پرسنل، حضور و غیاب، آمار روزانه، کارکرد…) را انتخاب کنید'],
+        onEdit: async (r, k) => {
+          const db = k === 'use_db' ? !r.use_db : r.use_file;  // ticking one side unticks the other
+          plans = await api('imp_keep', { i: cur, excel_row: r.excel_row, db: db ? 'True' : 'False' }); draw(false);
+          return { use_db: db, use_file: !db };
+        } });
+      const allDb = $(`<button>${icon('database')} همه از دیتابیس</button>`), allFile = $(`<button>${icon('microsoft-excel')} همه از فایل</button>`);
+      const keepAll = async db => { if (cur < 0) return; plans = await api('imp_keep', { i: cur, db: db ? 'True' : 'False' }); draw(); };
+      allDb.onclick = () => keepAll(true); allFile.onclick = () => keepAll(false);
       const filter = $(`<select>${select([['جدید', 'create'], ['اصلاح', 'update'], ['بدون تغییر', 'unchanged'], ['خطا', 'error']], 'همه ردیف‌ها')}</select>`);
       rows.querySelector('.bar').insertBefore(filter, rows.querySelector('.count'));
+      rows.querySelector('.bar').insertBefore(allFile, rows.querySelector('.xl')); rows.querySelector('.bar').insertBefore(allDb, allFile);
       bottom.append(pb, probs, rows);
       pg.append(bar, top, bottom);
       let plans = [], cur = -1;
       const f = n => pb.querySelector(`[name="${n}"]`);
-      const draw = () => {
+      const draw = (again = true) => {  // again=false: only the sheet counts (a tick already redrew its own row)
         save.disabled = !plans.length;
         if (!plans.length) { sheets.innerHTML = `<div class="empty">${icon('table-off')}<b>هنوز فایلی خوانده نشده</b></div>`; rows.set([]); probs.innerHTML = ''; cur = -1; return; }
         sheets.innerHTML = `<table><thead><tr><th>ثبت؟</th><th>فایل</th><th>شیت</th><th>نوع</th><th>ماه/سال</th><th class="c">جدید</th><th class="c">اصلاح</th><th class="c">بدون تغییر</th><th class="c">خطا</th></tr></thead><tbody>${plans.map(p => {
@@ -2302,7 +2313,7 @@ ${names}
             <td${p.seen ? ' style="color:var(--warn)" title="این فایل قبلاً وارد شده؛ ثبت دوباره فقط تغییرات را اعمال می‌کند"' : ''}>${esc(p.file)}</td><td>${esc(p.sheet)}</td><td>${esc(p.title)}</td><td>${esc(fa(p.when))}</td>
             <td class="c">${fa(p.create)}</td><td class="c">${fa(p.update)}</td><td class="c">${fa(p.unchanged)}</td><td class="c"${p.error ? ' style="color:var(--bad)"' : ''}>${fa(p.error)}</td></tr>`; }).join('')}</tbody></table>`;
         if (cur < 0 || cur >= plans.length) cur = 0;
-        show();
+        if (again) show();
       };
       const show = async () => {
         const p = plans[cur];
@@ -2341,7 +2352,7 @@ ${names}
         const todo = plans.filter(p => p.selected && !p.problems.length);
         if (!todo.length) return toast('هیچ شیتی برای ثبت انتخاب نشده');
         const s = k => todo.reduce((a, p) => a + p[k], 0);
-        if (!await confirmBox(`${fa(todo.length)} شیت ثبت شود؟\n\n${fa(s('create'))} ردیف جدید، ${fa(s('update'))} اصلاح\n${fa(s('error'))} ردیف خطادار ثبت نمی‌شوند.\n\nاول بانک پرسنل ثبت می‌شود و بقیه شیت‌ها دوباره با پرسنل جدید تطبیق داده می‌شوند (تعداد خطاها ممکن است کم شود).\nقبل از ثبت یک پشتیبان خودکار گرفته می‌شود.`)) return;
+        if (!await confirmBox(`${fa(todo.length)} شیت ثبت شود؟\n\n${fa(s('create'))} ردیف جدید، ${fa(s('update'))} اصلاح (ردیف‌هایی که «دیتابیس» تیک خورده دست نمی‌خورند)\n${fa(s('error'))} ردیف خطادار ثبت نمی‌شوند.\n\nاول بانک پرسنل ثبت می‌شود و بقیه شیت‌ها دوباره با پرسنل جدید تطبیق داده می‌شوند (تعداد خطاها ممکن است کم شود).\nقبل از ثبت یک پشتیبان خودکار گرفته می‌شود.`)) return;
         const r = await api('imp_commit');
         toast(`ثبت شد ✓  ${fa(r.create)} جدید، ${fa(r.update)} اصلاح`, 4000);
         plans = r.plans; draw();

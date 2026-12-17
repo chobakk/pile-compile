@@ -126,9 +126,19 @@ namespace PileCompile
             if (i < 0 || i >= Plans.Count) return new List<Row>();
             var want = S(a, "filter");
             return Plans[i].Rows.Where(x => want == null || x.Action == want).Select(x => new Row {
-                { "excel_row", x.ExcelRow }, { "action", ActionTitles[x.Action] }, { "label", x.Label }, { "detail", x.Detail },
+                { "excel_row", x.ExcelRow }, { "action", ActionTitles[x.Action] }, { "label", x.Label }, { "detail", x.FileSide ?? x.Detail },
+                { "db", x.DbSide ?? "" }, { "_editable", x.Action == "update" },  // only an «اصلاح» row overlaps the database: tick the side to keep
+                { "use_db", x.Action == "update" ? (object)x.KeepDb : null }, { "use_file", x.Action == "update" ? (object)!x.KeepDb : null },
                 { "msgs", string.Join(" | ", x.Errors.Concat(x.Warnings.Select(w => "⚠ " + w))) },
                 { "_color", x.Action == "error" ? "bad" : x.Action == "unchanged" ? "muted" : x.Warnings.Count > 0 ? "warn" : null } }).ToList();
+        }
+
+        /// <summary>Which side an «اصلاح» row keeps: db=True leaves the database as it is. No excel_row: every «اصلاح» row of the sheet.</summary>
+        static object ImpKeep(Dictionary<string, object> a)
+        {
+            var row = N(a, "excel_row");
+            foreach (var r in Plans[I(a, "i")].Rows.Where(x => x.Action == "update" && (row == null || x.ExcelRow == row.Value))) r.KeepDb = S(a, "db") == "True";
+            return PlanList();
         }
 
         static object ImpSelect(Dictionary<string, object> a) { Plans[I(a, "i")].Selected = S(a, "on") == "True"; return true; }

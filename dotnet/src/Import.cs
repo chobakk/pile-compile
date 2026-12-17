@@ -183,6 +183,8 @@ namespace PileCompile
     public class ImpRow
     {
         public int ExcelRow; public string Label, Detail = "", Action = "create";
+        public string DbSide, FileSide;  // an «اصلاح» row: what the database holds now and what the file would write (FileSide null = Detail)
+        public bool KeepDb;              // the user ticked the database side: commit leaves this row as it is
         public List<string> Errors = new List<string>(), Warnings = new List<string>();
         public Row Data = new Row();
         public ImpRow(int rn, string label, string detail = "") { ExcelRow = rn; Label = label; Detail = detail; }
@@ -201,7 +203,7 @@ namespace PileCompile
         public Dictionary<string, int> Counts()
         {
             var c = new Dictionary<string, int> { { "create", 0 }, { "update", 0 }, { "unchanged", 0 }, { "error", 0 } };
-            foreach (var r in Rows) c[r.Action] = (c.ContainsKey(r.Action) ? c[r.Action] : 0) + 1;
+            foreach (var r in Rows) { var k = r.KeepDb && r.Action == "update" ? "unchanged" : r.Action; c[k] = (c.ContainsKey(k) ? c[k] : 0) + 1; }
             return c;
         }
     }
@@ -216,6 +218,22 @@ namespace PileCompile
         static readonly string[] CommitOrder = { "employees", "wages", "attendance", "piecework", "payroll", "advances", "basket_daily", "concrete_daily" };
         const int MaxRows = 3000, MaxCols = 120;
         static readonly double[] PresentTypos = { 3, 10, 11 };
+        static readonly Dictionary<string, string> FieldTitles = new Dictionary<string, string> {  // filled by Aliases too: declared before the column maps
+            { "contractor_id", "پیمانکار" }, { "active", "فعال" }, { "contract_days", "کارکرد کنتراتی" }, { "piecework_amount", "مبلغ کنتراتی" } };
+
+        /// <summary>The fields that differ, as «عنوان: مقدار» on each side, for the compare columns of an «اصلاح» row.</summary>
+        static void Sides(ImpRow r, Row db, Row file, IEnumerable<string> changed)
+        {
+            Func<string, object, string> show = (f, v) => v == null || v as string == "" ? "—"
+                : f == "active" ? (v is bool ? (bool)v : Money.L(v) != 0) ? "بله" : "خیر"
+                : f == "contractor_id" ? Py.Str(Db.Scalar("SELECT name FROM contractor WHERE id=?", v) ?? v)
+                : f.EndsWith("_date") && v is string ? Jalali.FromIso((string)v)
+                : v is long || v is int ? Py.Comma(Convert.ToInt64(v)) : v is double ? Py.G(v) : Py.Str(v);
+            Func<string, string> title = f => FieldTitles.ContainsKey(f) ? FieldTitles[f] : f;
+            var ch = changed.Take(8).ToList();
+            r.DbSide = string.Join("، ", ch.Select(f => title(f) + ": " + show(f, db.ContainsKey(f) ? db[f] : null)));
+            r.FileSide = string.Join("، ", ch.Select(f => title(f) + ": " + show(f, file[f])));
+        }
 
         public static string Norm(object s)
         {
@@ -225,7 +243,11 @@ namespace PileCompile
         static Dictionary<string, string> Aliases(params string[] kv)
         {
             var d = new Dictionary<string, string>();
-            for (int i = 0; i < kv.Length; i += 2) d[Norm(kv[i])] = kv[i + 1];
+            for (int i = 0; i < kv.Length; i += 2)
+            {
+                d[Norm(kv[i])] = kv[i + 1];
+                if (!FieldTitles.ContainsKey(kv[i + 1]) || FieldTitles[kv[i + 1]].All(ch => ch < 128)) FieldTitles[kv[i + 1]] = kv[i];  // the first Persian header names the field
+            }
             return d;
         }
         static readonly string[][] PartCols = { new[] { "پارت1 12", "p1_12" }, new[] { "پارت1 15", "p1_15" }, new[] { "پارت2 12", "p2_12" }, new[] { "پارت2 15", "p2_15" },
@@ -500,9 +522,11 @@ namespace PileCompile
         // ------------------------------------------------------------------ planning
         public static SheetPlan Replan(SheetPlan p)
         {
+            var keep = new HashSet<int>(p.Rows.Where(r => r.KeepDb).Select(r => r.ExcelRow));  // the user's «دیتابیس» ticks survive a replan
             p.Rows = new List<ImpRow>(); p.Problems = new List<string>();
             var items = Db.Query("SELECT id, code, title FROM work_item ORDER BY id").ToDictionary(w => (string)w["code"]);
             new Planner(new Resolver(), items, p).Run();
+            foreach (var r in p.Rows) r.KeepDb = r.Action == "update" && keep.Contains(r.ExcelRow);
             return p;
         }
 
@@ -657,6 +681,7 @@ namespace PileCompile
                             var changed = EmpFields.Where(f => d[f] != null && !SameDb(existing.R[f], d[f])).ToList();
                             r.Action = changed.Count > 0 ? "update" : "unchanged";
                             r.Detail = string.Join("، ", changed.Take(6));
+                            if (changed.Count > 0) Sides(r, existing.R, d, changed);
                         }
                         r.Data = new Row { { "nid", nid } };
                         foreach (var kv in d) r.Data[kv.Key] = kv.Value;
@@ -695,6 +720,7 @@ namespace PileCompile
                     {
                         var cur = Db.Query("SELECT daily_wage FROM wage_rate WHERE employee_id=? AND effective_to IS NULL", e.Id).FirstOrDefault();
                         r.Action = cur != null && Money.L(cur["daily_wage"]) == (long)Math.Truncate(wage.Value) ? "unchanged" : (cur != null ? "update" : "create");
+                        if (cur != null) r.DbSide = Py.Comma(Money.L(cur["daily_wage"]));
                     }
                     r.Detail = w ? Py.Comma((long)Math.Truncate(wage.Value)) : "";
                     r.Data = new Row { { "nid", nid }, { "name", name }, { "wage", w ? (object)(long)Math.Truncate(wage.Value) : null } };
@@ -785,6 +811,7 @@ namespace PileCompile
                         int nw = dates.Count(x => !have.ContainsKey(x));
                         int upd = dates.Count(x => have.ContainsKey(x) && have[x] != "present") + have.Count(kv => kv.Value == "present" && !dates.Contains(kv.Key));
                         r.Action = nw > 0 && have.Count == 0 ? "create" : (nw > 0 || upd > 0 ? "update" : "unchanged");
+                        r.DbSide = have.Count(kv => kv.Value == "present") + " روز حضور";
                     }
                     p.Rows.Add(r);
                 }
@@ -838,6 +865,7 @@ namespace PileCompile
                             .GroupBy(x => Money.L(x["work_item_id"])).ToDictionary(g => g.Key, g => Money.D(g.Last()["quantity"]));
                         var want = qty.ToDictionary(kv => Money.L(items[kv.Key]["id"]), kv => kv.Value);
                         r.Action = want.All(kv => have.ContainsKey(kv.Key) && have[kv.Key] == kv.Value) ? "unchanged" : (have.Count > 0 ? "update" : "create");
+                        r.DbSide = string.Join("، ", have.Select(kv => (items.Values.Where(w => Money.L(w["id"]) == kv.Key).Select(w => (string)w["title"]).FirstOrDefault() ?? "؟") + ": " + Py.G(kv.Value)));
                     }
                     p.Rows.Add(r);
                 }
@@ -881,6 +909,7 @@ namespace PileCompile
                     {
                         var cur = Db.Query("SELECT * FROM payroll_record WHERE employee_id=? AND year=? AND month=?", e.Id, p.Params["year"], p.Params["month"]).FirstOrDefault();
                         r.Action = cur == null ? "create" : (vals.All(kv => SameDb(cur[kv.Key], kv.Value)) ? "unchanged" : "update");
+                        if (r.Action == "update") Sides(r, cur, vals, vals.Keys.Where(k => !SameDb(cur[k], vals[k])));
                     }
                     p.Rows.Add(r);
                 }
@@ -933,6 +962,8 @@ namespace PileCompile
                                 && Money.L(rep["transport_count"]) == (vals.ContainsKey("transport") ? vals["transport"] : 0)
                                 && vals.Where(kv => items.ContainsKey(kv.Key)).All(kv => lines.ContainsKey(kv.Key) && lines[kv.Key] == kv.Value);
                             r.Action = same ? "unchanged" : "update";
+                            var was = new[] { "نفر: " + Py.G(rep["headcount"]), "سرویس: " + Py.G(rep["transport_count"]) }.Concat(lines.Select(kv => (items.ContainsKey(kv.Key) ? Title(kv.Key) : kv.Key) + ": " + Py.G(kv.Value)));
+                            r.DbSide = string.Join("، ", was);
                         }
                     }
                     p.Rows.Add(r);
@@ -983,6 +1014,7 @@ namespace PileCompile
                     foreach (var r in p.Rows)
                     {
                         if (r.Action == "error" || r.Action == "unchanged") { totals[r.Action]++; continue; }
+                        if (r.Action == "update" && r.KeepDb) { totals["unchanged"]++; continue; }  // the user kept the database side
                         w.Write(r);
                         totals[r.Action]++;
                     }

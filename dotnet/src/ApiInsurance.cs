@@ -2,6 +2,7 @@
 // with his details from «پرسنل» and the days present. Printed (A4 landscape) in the layout of «بیمه پیمانکار\4.xlsx»; nothing stored.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace PileCompile
@@ -212,6 +213,47 @@ namespace PileCompile
             TmOnly();
             return Tamin.Query("SELECT w.Wor_Radif, w.Per_ID, b.Per_FName, b.Per_LName, b.Per_NatCod, b.Per_Bim, w.Wor_Jobcod, w.wor_JobName, w.Wor_Days, w.Wor_TotW, w.Wor_RMaz, w.Wor_TotH, w.Wor_BimK"
                 + " FROM Kar_Work w LEFT JOIN Bim_Spec b ON b.Per_ID = w.Per_ID WHERE w.ID = " + N(a, "id").Value + " ORDER BY w.Wor_Radif");
+        }
+
+        // «تهیه دیسکت» (user, 2026-12-18): the two files the Tamin website takes, DSKKAR00.DBF (the list) and DSKWOR00.DBF (one row a person),
+        // written from the بیمه DB like the Tamin program does; nothing in the DB is changed
+        static readonly string[] DskKar = ("DSK_ID C10,DSK_NAME C30,DSK_FARM C30,DSK_ADRS C40,DSK_KIND N1,DSK_YY N2,DSK_MM N2,DSK_LISTNO C12,DSK_DISC C30,DSK_NUM N5,DSK_TDD N6,"
+            + "DSK_TROOZ N12,DSK_TMAH N12,DSK_TMAZ N12,DSK_TMASH N12,DSK_TTOTL N12,DSK_TBIME N12,DSK_TKOSO N12,DSK_BIC N12,DSK_RATE N5,DSK_PRATE N2,DSK_BIMH N12,MON_PYM C3,DSK_INC N12,DSK_SPOUSE N12").Split(',');
+        static readonly string[] DskWor = ("DSW_ID C10,DSW_YY N2,DSW_MM N2,DSW_LISTNO C12,DSW_ID1 C8,DSW_FNAME C60,DSW_LNAME C60,DSW_DNAME C60,DSW_IDNO C15,DSW_IDPLC C30,DSW_IDATE C8,"
+            + "DSW_BDATE C8,DSW_SEX C3,DSW_NAT C10,DSW_OCP C50,DSW_SDATE C8,DSW_EDATE C8,DSW_DD N2,DSW_ROOZ N12,DSW_MAH N12,DSW_MAZ N12,DSW_MASH N12,DSW_TOTL N12,DSW_BIME N12,"
+            + "DSW_PRATE N2,DSW_JOB C6,PER_NATCOD C10,DSW_INC N12,DSW_SPOUSE C10").Split(',');
+
+        public static Dictionary<string, byte[]> TmDiskFiles(long id)
+        {
+            var mon = Tamin.Query("SELECT * FROM Kar_Mon WHERE ID = " + id).FirstOrDefault();
+            if (mon == null) throw new ArgumentException("این لیست در بیمه نیست");
+            var kar = Tamin.Query("SELECT * FROM Kar_Spec WHERE Kar_ID = " + L(mon["Mon_Kar_ID"])).First();
+            var rows = Tamin.Query("SELECT w.*, b.* FROM Kar_Work w LEFT JOIN Bim_Spec b ON b.Per_ID = w.Per_ID WHERE w.ID = " + id + " ORDER BY w.Wor_Radif");
+            if (rows.Count == 0) throw new ArgumentException("این لیست ردیفی ندارد");
+            Func<object, byte[]> fa = v => Tamin.IranSystem(T(v));
+            Func<object, string> d8 = v => (T(v) ?? "").Replace("/", "");
+            long yy = L(mon["Mon_YY"]), mm = L(mon["Mon_MM"]);
+            var k = new object[] { T(kar["Kar_Code"]), fa(kar["Kar_Name"]), fa(kar["Kar_Mang"]), fa(kar["Kar_Adrs"]), 0, yy, mm, T(mon["Mon_Seq"]), "0", L(mon["Mon_Bimeh"]), L(mon["Mon_Tdd"]),
+                L(mon["Mon_TRooz"]), L(mon["Mon_TMah"]), L(mon["Mon_TMaz"]), L(mon["Mon_TMash"]), L(mon["Mon_TTotl"]), L(mon["Mon_BimK"]), L(mon["Mon_BimF"]), L(mon["Mon_BimB"]),
+                0, 0, L(mon["Mon_Bimh"]), T(mon["MonPym"]), L(mon["Mon_INC"]), L(mon["Mon_SPOUSE"]) };
+            var w = rows.Select(r => new object[] { T(kar["Kar_Code"]), yy, mm, T(mon["Mon_Seq"]), T(r["Per_Bim"]), fa(r["Per_FName"]), fa(r["Per_LName"]), fa(r["Per_DName"]),
+                T(r["Per_IdNo"]), fa(r["Per_IdPl1"]), "", d8(r["Per_BDate"]), fa(T(r["Per_Sex"]) == "2" ? "زن" : "مرد"), fa("ایرانی"), fa(r["wor_JobName"] ?? r["Per_JobName"]),
+                "", "", L(r["Wor_Days"]), L(r["Wor_Wage"]), L(r["Wor_TotW"]), L(r["Wor_RMaz"]), L(r["Wor_TotM"]), L(r["Wor_TotH"]), L(r["Wor_BimK"]),
+                0, T(r["Wor_Jobcod"] ?? r["Per_Job"]), T(r["Per_NatCod"]), L(r["Wor_INC"]), T(r["Wor_SPOUSE"]) ?? "0" }).ToList();
+            // header dates as the Tamin program's own files carry them
+            return new Dictionary<string, byte[]> { { "DSKKAR00.DBF", Tamin.Dbf(new byte[] { 7, 8, 8 }, DskKar, new List<object[]> { k }) },
+                { "DSKWOR00.DBF", Tamin.Dbf(new byte[] { 10, 10, 9 }, DskWor, w) } };
+        }
+
+        static object TmDisk(Dictionary<string, object> a)
+        {
+            TmOnly();
+            var files = TmDiskFiles(N(a, "id").Value);
+            var dir = MainForm.PickFolder("پوشه‌ای برای فایل‌های دیسکت بیمه انتخاب کنید (مثل E:\\KAR\\BIME\\0408)");
+            if (dir == null) return null;
+            foreach (var f in files) File.WriteAllBytes(Path.Combine(dir, f.Key), f.Value);
+            Log.Write("tm_disk: list " + a["id"] + " -> " + dir);
+            return new Row { { "dir", dir }, { "files", files.Keys.ToArray() } };
         }
 
         static object TmMonthDelete(Dictionary<string, object> a)

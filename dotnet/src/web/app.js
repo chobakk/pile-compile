@@ -1583,9 +1583,15 @@ ${names}
       if (live(t)) tb.set(rows);
     } },
   tammonths: {
-    title: 'لیست‌های ماهانه بیمه', sub: 'همه لیست‌های ماهانه در برنامه بیمه با جمع‌ها · دوبار کلیک روی یک ماه: ردیف‌هایش پایین می‌آید · «حذف لیست» ماه انتخاب‌شده را با ردیف‌هایش پاک می‌کند (قبلش پشتیبان)',
+    title: 'لیست‌های ماهانه بیمه', sub: 'همه لیست‌های ماهانه در برنامه بیمه با جمع‌ها · دوبار کلیک روی یک ماه: ردیف‌هایش پایین می‌آید · «تهیه دیسکت» فایل‌های DSKKAR00 و DSKWOR00 ماه انتخاب‌شده را می‌سازد · «حذف لیست» ماه انتخاب‌شده را با ردیف‌هایش پاک می‌کند (قبلش پشتیبان)',
     async build(pg, t) {
-      const del = $(`<button class="danger">${icon('delete')} حذف لیست</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(del);
+      const del = $(`<button class="danger">${icon('delete')} حذف لیست</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`),
+        disk = $(`<button class="primary">${icon('content-save')} تهیه دیسکت</button>`); bar.prepend(disk); bar.append(del);
+      disk.onclick = async () => {  // the two .DBF files for the Tamin website, as the بیمه program makes them (user 2026-12-18)
+        if (!pick) return toast('اول یک ماه را انتخاب کنید');
+        try { const x = await api('tm_disk', { id: pick.ID }); if (x) toast(fa(`دیسکت لیست ${pick.ID} ساخته شد ✓\n${x.dir}\n${x.files.join('، ')}`), 8000); }
+        catch (e) { toast('تهیه دیسکت انجام نشد:\n' + ((e && e.message) || e), 8000); }
+      };
       let pick = null;
       const tb = table([{ key: 'ID', title: 'شماره لیست', kind: 'nid' }, { key: 'month', title: 'ماه' }, { key: 'Mon_Bimeh', title: 'نفر', kind: 'num' }, { key: 'Mon_Tdd', title: 'روز', kind: 'num' },
         { key: 'Mon_TMah', title: 'جمع دستمزد', kind: 'money' }, { key: 'Mon_TMaz', title: 'جمع مزایا', kind: 'money' }, { key: 'Mon_TTotl', title: 'جمع کل', kind: 'money' },

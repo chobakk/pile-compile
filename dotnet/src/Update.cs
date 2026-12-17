@@ -14,7 +14,7 @@ namespace PileCompile
     public static class Update
     {
         public const string DefaultRepo = "chobakk/pile-compile";
-        public const string CheckerVersion = "1.1";  // shown in About; bump when this updater changes
+        public const string CheckerVersion = "1.2";  // shown in About; bump when this updater changes
         public static long Done, Total;  // download progress, read by the page
         public static string State = "idle";  // idle | checking | downloading | ready | error: <text>
         public static Dictionary<string, object> Found;
@@ -51,12 +51,13 @@ namespace PileCompile
 
         public static string Pending()
         {
-            var n = Staged(".new.exe");
-            return File.Exists(n) && new FileInfo(n).Length >= 1000000 ? n : null;
+            var n = Staged(".new.exe"); var v = Staged(".new.version");
+            // only a staged exe tagged with a version newer than this one: a leftover or same-version file would reinstall on every start
+            return File.Exists(n) && new FileInfo(n).Length >= 1000000 && File.Exists(v) && Cmp(Ver(File.ReadAllText(v).Trim()), Ver(App.Version)) > 0 ? n : null;
         }
 
         /// <summary>Download to a temp name, then rename: a half-finished or HTML file is never installed.</summary>
-        public static void Download(string url)
+        public static void Download(string url, string version)
         {
             var part = Staged(".download");
             Done = 0; Total = 0;
@@ -78,6 +79,7 @@ namespace PileCompile
             }
             if (File.Exists(Staged(".new.exe"))) File.Delete(Staged(".new.exe"));
             File.Move(part, Staged(".new.exe"));
+            File.WriteAllText(Staged(".new.version"), version);
         }
 
         /// <summary>Back up the DB, write the swap batch file, start it; the caller exits the app.</summary>
@@ -89,7 +91,7 @@ namespace PileCompile
             var bat = Staged("-update.bat");
             File.WriteAllText(bat, "@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n" +
                 "move /y \"" + Exe + "\" \"" + Staged(".old.exe") + "\" >nul 2>&1 || goto wait\r\n" +
-                "move /y \"" + n + "\" \"" + Exe + "\" >nul\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
+                "move /y \"" + n + "\" \"" + Exe + "\" >nul || move /y \"" + Staged(".old.exe") + "\" \"" + Exe + "\" >nul\r\nstart \"\" \"" + Exe + "\"\r\n(goto) 2>nul & del \"%~f0\"\r\n", new UTF8Encoding(false));
             Process.Start(new ProcessStartInfo("cmd", "/c \"" + bat + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = App.Work });
         }
 
@@ -106,7 +108,7 @@ namespace PileCompile
                     Found = Check(30000, repo);
                     if (Found == null) { State = "idle"; return; }
                     State = "downloading";
-                    Download((string)Found["url"]);
+                    Download((string)Found["url"], (string)Found["version"]);
                     State = "ready";
                 }
                 catch (Exception e) { Log.Write("update: " + e.Message); State = "error: " + e.Message; }

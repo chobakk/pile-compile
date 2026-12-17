@@ -14,7 +14,7 @@ namespace PileCompile
     public static class Update
     {
         public const string DefaultRepo = "chobakk/pile-compile";
-        public const string CheckerVersion = "1.3";  // shown in About; bump when this updater changes
+        public const string CheckerVersion = "1.4";  // shown in About; bump when this updater changes
         public static long Done, Total;  // download progress, read by the page
         public static string State = "idle";  // idle | checking | downloading | ready | error: <text>
         public static Dictionary<string, object> Found;
@@ -53,8 +53,12 @@ namespace PileCompile
         {
             var n = Staged(".new.exe"); var v = Staged(".new.version");
             // only a staged exe tagged with a version newer than this one: a leftover or same-version file would reinstall on every start
-            return File.Exists(n) && new FileInfo(n).Length >= 1000000 && File.Exists(v) && Cmp(Ver(File.ReadAllText(v).Trim()), Ver(App.Version)) > 0 ? n : null;
+            return File.Exists(n) && new FileInfo(n).Length >= 1000000 && File.Exists(v) && Cmp(Ver(File.ReadAllText(v).Trim()), Ver(App.Version)) > 0 && !Tried(File.ReadAllText(v)) ? n : null;
         }
+
+        // one install try per version: if the swap never happens (1.9.46-47 on one PC), later starts open the app instead of looping
+        static string TriedFile { get { return Staged(".tried"); } }
+        public static bool Tried(string version) { return File.Exists(TriedFile) && File.ReadAllText(TriedFile).Trim() == version.Trim(); }
 
         /// <summary>Download to a temp name, then rename: a half-finished or HTML file is never installed.</summary>
         public static void Download(string url, string version)
@@ -87,6 +91,7 @@ namespace PileCompile
         {
             var n = Pending();
             if (n == null) throw new InvalidOperationException("نسخه جدیدی برای نصب نیست");
+            File.WriteAllText(TriedFile, File.ReadAllText(Staged(".new.version")).Trim());
             Backup.Create("pre_update");
             // old copy stays beside the exe (a same-drive rename, not a move to C:); a failed swap drops .new.version so the next start opens instead of looping
             var bat = Staged("-update.bat"); var old = Exe + ".old";
@@ -108,6 +113,7 @@ namespace PileCompile
                 {
                     Found = Check(30000, repo);
                     if (Found == null) { State = "idle"; return; }
+                    if (Tried((string)Found["version"])) { State = "error: نصب خودکار نسخه " + Found["version"] + " قبلاً انجام نشد؛ فایل جدید را دستی جایگزین کنید"; return; }
                     State = "downloading";
                     Download((string)Found["url"], (string)Found["version"]);
                     State = "ready";

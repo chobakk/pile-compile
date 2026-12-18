@@ -172,6 +172,30 @@ jobs:
           # 12-08 is «روز مزد» with no حضور mark: it adds a present (day-wage) day, not a contract day
           if ($s.attendance_days -ne 3 -or $s.contract_days -ne 2) { throw "expected 3 present / 2 contract days, got $($s.attendance_days) / $($s.contract_days)" }
           if ($s.dw_no_att -ne 1) { throw "expected the «روز مزد» day without حضور to be flagged, got $($s.dw_no_att)" }
+      - name: Month transfer check (one month from a transfer file into another workplace, twice = no duplicates)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'
+          function Run($a) {
+            $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "no exit: $a" }
+          }
+          New-Item -ItemType Directory -Force "$d\mx" | Out-Null
+          [IO.File]::WriteAllText("$d\mk1.json", (ConvertTo-Json @(,@('backup_make', @{ dir = "$d\mx" })) -Depth 5 -Compress))
+          Run @('--db', "$d\new.db", '--api-batch', "$d\mk1.json", "$d\mk1o.json")
+          $f = Get-ChildItem "$d\mx" -Filter '*.pcbackup' | Select-Object -First 1; if (-not $f) { throw 'transfer file not made' }
+          Run @('--db', "$d\new2.db", '--new-workplace', "$d\info.json", '--api', 'contractors', '{}', "$d\n2.json")
+          $go = @{ month = '1405/9'; path = $f.FullName; go = 'True'; no_backup = 'True' }
+          $calls = @(@('month_import', @{ month = '1405/9'; path = $f.FullName }), @('month_import', $go), @('month_import', $go), @('payroll', @{ month = '1405/9' }))
+          [IO.File]::WriteAllText("$d\mi.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          Run @('--db', "$d\new2.db", '--api-batch', "$d\mi.json", "$d\mio.json")
+          $raw = Get-Content "$d\mio.json" -Raw -Encoding UTF8; $raw
+          $r = $raw | ConvertFrom-Json
+          for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed: $($r[$i].error)" } }
+          if (($r[0].data.rows | Where-Object { $_.key -eq 'attendance' }).file -lt 2) { throw 'preview shows no attendance in the file' }
+          if ($r[1].data.rows -lt 3 -or $r[2].data.rows -ne $r[1].data.rows) { throw "second import should replace, not add: $($r[1].data.rows) then $($r[2].data.rows)" }
+          $s = @($r[3].data.staff | Where-Object { $_.attendance_days -gt 0 })
+          if ($s.Count -ne 1 -or $s[0].attendance_days -ne 3 -or $s[0].contract_days -ne 2) { throw 'imported month does not give the same payroll (3 present / 2 contract days)' }
       - name: Import compare check (an overlapping row ticked to keep the database is left as it is)
         shell: powershell
         run: |

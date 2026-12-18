@@ -31,10 +31,11 @@ namespace PileCompile
             // ---- لیست بیمه: the same people, written straight into the Tamin program's database (Tamin.cs) for one month:
         //      new people into Bim_Spec (found by کد ملی), the month row in Kar_Mon (made if missing), one Kar_Work row each, and the month's totals.
         // shortcut: 1405 rates (user's Excel «بانک اطلاعات پرسنلی»); change these three when the new year's rates come
-        const long TmWage = 5541850, TmMazMarried = 1900000, TmMazSingle = 1733333;
+        // مزایا is a monthly amount: the Tamin site wants days × monthly / 30 rounded (single, 30 days = 52,000,000, not 30 × 1,733,333; آبان 1405)
+        const long TmWage = 5541850, TmMazMarried = 57000000, TmMazSingle = 52000000;
         public static long[] TmCalc(long days, bool married)  // wage, مزایا, total, worker's 7%
         {
-            long w = days * TmWage, z = days * (married ? TmMazMarried : TmMazSingle), t = w + z;
+            long w = days * TmWage, z = (days * (married ? TmMazMarried : TmMazSingle) + 15) / 30, t = w + z;
             return new[] { w, z, t, t * 7 / 100 };
         }
         static long L(object v) { return Money.L(v); }

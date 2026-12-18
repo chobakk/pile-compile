@@ -437,10 +437,6 @@ function pricePage() {
 }
 function recForm(t, id) {
   const r = REC[t], cur = id != null ? CUR.rec({ t, id }) : { [r.date]: day, ledger: 'card', active: 1 };
-  if (t === 'advance' && id != null) {  // the PC has no «edit advance»: delete and enter again
-    const n = (q(`SELECT first_name || ' ' || last_name n FROM employee WHERE id = ?`, [String(cur.employee_id)])[0] || {}).n || '';
-    return askWho(() => form(`مساعده ${n}: ${num(cur.amount)} ریال، ${fa(toJal(cur.paid_on))}`, [], () => delRec(t, id, `حذف مساعده ${n} ${num(cur.amount)}`), null, 'حذف این مساعده'));
-  }
   const emps = () => q(`SELECT id, first_name || ' ' || last_name name, national_id FROM employee WHERE active = 1 ORDER BY last_name, first_name`);
   const distinct = (col, tb) => q(`SELECT DISTINCT ${col} v FROM ${tb} WHERE ${col} IS NOT NULL ORDER BY ${col}`).map(x => x.v);
   const F = {

@@ -363,11 +363,12 @@ namespace PileCompile
 
         static readonly string[] PayCols = { "daily_wage", "attendance_days", "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "final_hours", "piecework_amount", "bonus", "final_pay" };
 
-        public static void ComputePayroll(int year, int month)
+        /// <param name="only">recompute just this person, even in a month imported from «کارکرد» (the others stay as imported)</param>
+        public static void ComputePayroll(int year, int month, long only = 0)
         {
             var ab = MonthRange(year, month);
             string a = ab[0], b = ab[1];
-            if (L(Db.Scalar("SELECT COUNT(*) FROM payroll_record WHERE year=? AND month=? AND source='import'", year, month)) > 0) return;
+            if (only == 0 && L(Db.Scalar("SELECT COUNT(*) FROM payroll_record WHERE year=? AND month=? AND source='import'", year, month)) > 0) return;
             var kol = new Dictionary<string, long>();
             foreach (var r in PersonnelSheets(a, b)["کل"]) kol[(string)r["national_id"]] = L(r["total"]);
             var mah = Db.Scalar("SELECT id FROM contractor WHERE workshop_label = 'محمودیان'");
@@ -385,7 +386,7 @@ namespace PileCompile
             foreach (var e in Db.Query("SELECT id, national_id FROM employee WHERE contractor_id IS ? ORDER BY id", mah))
             {
                 long eid = L(e["id"]);
-                if (!ids.Contains(eid)) continue;
+                if (!ids.Contains(eid) || (only != 0 && eid != only)) continue;
                 Row r;
                 bool isNew = !have.TryGetValue(eid, out r);
                 if (isNew) r = new Row { { "notes", null }, { "bonus", null }, { "contract_days", null }, { "disciplinary_h", null }, { "hourly_deduction_h", null }, { "incentive_ot_h", null }, { "hourly_ot_h", null } };
@@ -410,6 +411,26 @@ namespace PileCompile
         }
         static object Dbl(object v) { return v == null ? null : (object)Convert.ToDouble(v); }  // Float columns are REAL, as SQLAlchemy writes them
         static bool Same(object a, object b) { return a == null || b == null ? a == b : Convert.ToDouble(a) == Convert.ToDouble(b); }
+
+        /// <summary>1.9.64, once: one person's مهر 1405 piece money in «کارکرد مهر.xlsx» did not match تولید پرسنل; the user asked to
+        /// recalculate only him with the app (2026-12-18). Backup first; old values kept in notes and the audit log.</summary>
+        public static void RecalcOnce()
+        {
+            if (Db.Scalar("SELECT 1 FROM app_setting WHERE key='recalc_1405_7'") != null) return;
+            var r = Db.Query("SELECT * FROM payroll_record WHERE employee_id=14 AND year=1405 AND month=7 AND source='import' AND notes='ورود از کارکرد مهر.xlsx'").FirstOrDefault();
+            if (r != null)
+            {
+                Backup.Create("pre_recalc");
+                ComputePayroll(1405, 7, 14);
+                var n = Db.Query("SELECT * FROM payroll_record WHERE id=?", r["id"])[0];
+                Db.Exec("UPDATE payroll_record SET notes=? WHERE id=?", string.Format("{0} — با برنامه دوباره حساب شد؛ قبلی: پیس‌کاری {1:N0}، حقوق نهایی {2:N0}",
+                        r["notes"], L(r["piecework_amount"]), L(r["final_pay"])), r["id"]);
+                Func<Row, string> j = x => Api.PyJson(new Row { { "contract_days", x["contract_days"] }, { "piecework_amount", x["piecework_amount"] }, { "final_pay", x["final_pay"] } });
+                Api.AddAudit("update", "payroll", "PayrollRecord", L(r["id"]), j(r), j(n), "recalculated from تولید پرسنل (user request)", "مهر ۱۴۰۵ یک نفر با برنامه دوباره حساب شد");
+                Log.Write("recalc 1405/7 row " + r["id"] + ": " + r["final_pay"] + " -> " + n["final_pay"]);
+            }
+            Db.Exec("INSERT INTO app_setting(key, value) VALUES('recalc_1405_7', '1')");
+        }
 
         public static void EnsurePayroll(int[] until) { foreach (var ym in AppMonths(until)) ComputePayroll(ym[0], ym[1]); }
 

@@ -1040,7 +1040,7 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
   const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
   let d = null;
   const calc = r => {  // same rule as TmCalc in ApiInsurance.cs: days × wage + days × مزایا (married / single), worker's share 7%
-    const [w, a, b] = d.rates, tot = r.days * w + r.days * (r.married ? a : b);
+    const [w, a, b] = d.rates, tot = r.days * w + Math.floor((r.days * (r.married ? a : b) + 15) / 30);
     return { ...r, per: r.per_id ?? (r.known ? 'جدید' : 'ناشناس'), _color: r.per_id ? '' : r.known ? 'warn' : 'bad', tot: r.pick ? tot : null, bimk: r.pick ? Math.floor(tot * 7 / 100) : null };
   };
   async function load() {

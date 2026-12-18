@@ -140,7 +140,7 @@ namespace PileCompile
             if (path == null) return false;
             var kinds = Arr(a["kinds"]).Select(k => (string)k).ToList();
             var rows = Arr(a["rows"]).Select(r => Arr(r).Select((v, i) => v is decimal ? (object)Convert.ToDouble(v) : v is string && kinds[i] == "date" ? v : v).ToList()).ToList();
-            try { Xlsx.ExportTable(path, title, Arr(a["headers"]).Select(h => (string)h).ToList(), kinds, Arr(a["totals"]).Select(t => (bool)t).ToList(), rows, S(a, "filters")); }
+            try { Xlsx.ExportTable(path, title, Arr(a["headers"]).Select(h => (string)h).ToList(), kinds, Arr(a["totals"]).Select(t => (bool)t).ToList(), rows, S(a, "filters"), Workplace.Name(Db)); }
             catch (IOException e) { throw new ArgumentException("ذخیره نشد (فایل باز است؟): " + e.Message); }
             return true;
         }

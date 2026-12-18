@@ -233,7 +233,13 @@ namespace PileCompile
                     }
                     break;
                 case "advance":
-                    if (id != null) return "ویرایش مساعده فقط روی رایانه اصلی؛ می‌توانید آن را حذف و دوباره ثبت کنید";
+                    if (id != null)
+                    {
+                        if (set.ContainsKey("employee_id") && !Same(set["employee_id"], cur["employee_id"])) return "پرسنل مساعده را نمی‌شود عوض کرد؛ آن را حذف و دوباره ثبت کنید";
+                        foreach (var f in set.Keys.Where(f => f == "paid_on" || f == "amount" || f == "account" || f == "notes")) Call("adv_save", new Row { { "id", id }, { "key", f }, { "text", txt(f) } });
+                        r = id;
+                        break;
+                    }
                     Call("save_advance", new Row { { "date", txt("paid_on") }, { "employee_id", val("employee_id") }, { "amount", txt("amount") }, { "account", txt("account") }, { "notes", txt("notes") } });
                     r = Db.Scalar("SELECT max(id) FROM advance");
                     break;

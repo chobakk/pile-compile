@@ -127,11 +127,11 @@ namespace PileCompile
                 if (x != null) x.TryGetValue("ش ش", out idNo);
                 r["per_id"] = ++nextPer; added++;
                 var ins = T(e["insurance_no"]);
-                sql.Add("INSERT INTO Bim_Spec (Per_ID, Per_Bim, Per_Pers, Per_IdNo, Per_IdPl1, Per_BDate, Per_Sex, Per_Nat, Per_Job, Per_JobName, Per_NatCod, Per_LName, Per_FName, Per_DName) VALUES ("
+                sql.Add("INSERT INTO Bim_Spec (Per_ID, Per_Bim, Per_Pers, Per_IdNo, Per_IdPl1, Per_BDate, Per_Sex, Per_Nat, Per_Job, Per_JobName, Per_NatCod, Per_LName, Per_FName, Per_DName, Per_IdPl2, Per_BPl, Per_Stat, Per_St_Dat, Per_NDate, Per_Body, Per_ODate, Per_Knw, Per_Type, Per_FlagKind, Per_OpNo, Per_Update, Per_Update1) VALUES ("
                     + string.Join(", ", new[] { Tamin.Lit(nextPer), Tamin.Lit(ins, 10), Tamin.Lit(ins, 10), Tamin.Lit(T(idNo), 15), Tamin.Lit(T(e["birth_place"]), 30),
                         Tamin.Lit(Jalali.FromIso(e["birth_date"]), 10), Tamin.Lit((T(e["gender"]) ?? "").Contains("زن") ? "2" : "1"), Tamin.Lit("1"),
                         Tamin.Lit((string)r["job_code"], 6), Tamin.Lit((string)r["job_name"], 40), Tamin.Lit(NatKey(e["national_id"]), 10),
-                        Tamin.Lit(T(e["last_name"]), 40), Tamin.Lit(T(e["first_name"]), 40), Tamin.Lit(T(e["father_name"]), 40) }) + ")");
+                        Tamin.Lit(T(e["last_name"]), 40), Tamin.Lit(T(e["first_name"]), 40), Tamin.Lit(T(e["father_name"]), 40) }.Concat(Enumerable.Repeat("''", 13))) + ")");  // '' as the Tamin program leaves them
             }
             long monId; var made = p["month_id"] == null;
             if (made)
@@ -156,9 +156,9 @@ namespace PileCompile
                 long d = Math.Max(0, Math.Min(31, L(q["days"]))); bool married = Equals(q["married"], true);
                 var c = TmCalc(d, married);
                 n++; tDays += d; tW += c[0]; tZ += c[1]; tT += c[2]; tK += c[3]; tWage += TmWage;
-                sql.Add("INSERT INTO Kar_Work (ID, Per_ID, Wor_Pym, Wor_Days, Wor_Wage, Wor_BimK, Wor_Radif, Wor_Jobcod, wor_JobName, Wor_TotW, Wor_RMaz, Wor_TotM, Wor_TotH, Wor_TotE, Wor_INC, Wor_SPOUSE, Wor_INC_DD) VALUES ("
+                sql.Add("INSERT INTO Kar_Work (ID, Per_ID, Wor_Pym, Wor_Days, Wor_Wage, Wor_BimK, Wor_Radif, Wor_Jobcod, wor_JobName, Wor_TotW, Wor_RMaz, Wor_TotM, Wor_TotH, Wor_TotE, Wor_INC, Wor_SPOUSE, Wor_INC_DD, Wor_SDate, Wor_EDate, Wor_Flag, Wor_OpNo, Wor_UpDate) VALUES ("
                     + string.Join(", ", new[] { Tamin.Lit(monId), Tamin.Lit(r["per_id"]), "'001'", Tamin.Lit(d), Tamin.Lit(TmWage), Tamin.Lit(c[3]), Tamin.Lit(n),
-                        Tamin.Lit((string)r["job_code"], 6), Tamin.Lit((string)r["job_name"], 40), Tamin.Lit(c[0]), Tamin.Lit(c[1]), Tamin.Lit(c[2]), Tamin.Lit(c[2]), "0", "0", "0", "0" }) + ")");
+                        Tamin.Lit((string)r["job_code"], 6), Tamin.Lit((string)r["job_name"], 40), Tamin.Lit(c[0]), Tamin.Lit(c[1]), Tamin.Lit(c[2]), Tamin.Lit(c[2]), "0", "0", "0", "0", "''", "''", "''", "''", "''" }) + ")");  // '' not Null: the Tamin program crashes on Null here making the disk (1.9.61)
             }
             long f = tT * 20 / 100, u = tT * 3 / 100;
             sql.Add("UPDATE Kar_Mon SET Mon_Bimeh = " + n + ", Mon_Tdd = " + tDays + ", Mon_TMah = " + tW + ", Mon_TMaz = " + tZ + ", Mon_TMash = " + tT + ", Mon_TTotl = " + tT

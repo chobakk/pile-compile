@@ -103,7 +103,7 @@ try {
         static Tamin()
         {
             foreach (var f in ("پ148,149,148,149 چ156,157,156,157 ژ166 گ239,240,239,240 ک237,238,237,238 ك237,238,237,238 ،138 ؟140 ء143 آ141 أ144,144,145,145 إ144,144,145,145 "
-                + "ا144,144,145,145 ؤ248 ئ252,254,252,254 ب146,147,146,147 ة249,251,249,250 ت150,151,150,151 ث152,153,152,153 ج154,155,154,155 ح158,159,158,159 خ160,161,160,161 "
+                + "ا144,144,145,145 ؤ248 ئ252,142,252,142 ب146,147,146,147 ة249,251,249,250 ت150,151,150,151 ث152,153,152,153 ج154,155,154,155 ح158,159,158,159 خ160,161,160,161 "
                 + "د162 ذ163 ر164 ز165 س167,168,167,168 ش169,170,169,170 ص171,172,171,172 ض173,174,173,174 ط175 ظ224 ع225,228,226,227 غ229,232,230,231 ـ139 ف233,234,233,234 "
                 + "ق235,236,235,236 ل241,243,241,243 م244,245,244,245 ن246,247,246,247 ه249,251,249,250 و248 ی253,254,252,254 ي253,254,252,254 ى253,254,252,254").Split(' '))
             {
@@ -116,7 +116,7 @@ try {
         public static byte[] IranSystem(string s)
         {
             s = s ?? "";
-            var o = new List<KeyValuePair<byte, bool>>();  // logical order; bool = digit (digit runs stay left to right)
+            var o = new List<KeyValuePair<byte, bool>>();  // logical order; bool = digit
             for (int i = 0; i < s.Length; i++)
             {
                 char c = s[i], n = i + 1 < s.Length ? s[i + 1] : ' ';
@@ -131,13 +131,15 @@ try {
                 else b = (byte)'?';
                 o.Add(new KeyValuePair<byte, bool>(b, false));
             }
-            o.Reverse();
+            // as the Tamin program's own files: digits stay where they are and split the text; each piece between them
+            // is reversed whole, its edge spaces and tabs included
             var r = new List<byte>();
             for (int i = 0; i < o.Count; )
             {
-                int j = i; while (j < o.Count && o[j].Value) j++;
-                if (j > i) { for (int k = j - 1; k >= i; k--) r.Add(o[k].Key); i = j; }
-                else r.Add(o[i++].Key);
+                int j = i; while (j < o.Count && o[j].Value == o[i].Value) j++;
+                if (o[i].Value) for (int k = i; k < j; k++) r.Add(o[k].Key);
+                else for (int k = j - 1; k >= i; k--) r.Add(o[k].Key);
+                i = j;
             }
             return r.ToArray();
         }

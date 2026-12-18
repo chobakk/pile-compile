@@ -228,22 +228,24 @@ namespace PileCompile
             var mon = Tamin.Query("SELECT * FROM Kar_Mon WHERE ID = " + id).FirstOrDefault();
             if (mon == null) throw new ArgumentException("این لیست در بیمه نیست");
             var kar = Tamin.Query("SELECT * FROM Kar_Spec WHERE Kar_ID = " + L(mon["Mon_Kar_ID"])).First();
-            var rows = Tamin.Query("SELECT w.*, b.* FROM Kar_Work w LEFT JOIN Bim_Spec b ON b.Per_ID = w.Per_ID WHERE w.ID = " + id + " ORDER BY w.Wor_Radif");
+            var rows = Tamin.Query("SELECT w.*, b.* FROM Kar_Work w LEFT JOIN Bim_Spec b ON b.Per_ID = w.Per_ID WHERE w.ID = " + id + " ORDER BY w.Wor_Days DESC, b.Per_LName");  // the Tamin program's own row order; equal names keep Jet's order, as in its files
             if (rows.Count == 0) throw new ArgumentException("این لیست ردیفی ندارد");
-            Func<object, byte[]> fa = v => Tamin.IranSystem(T(v));
-            Func<object, string> d8 = v => (T(v) ?? "").Replace("/", "");
+            Func<object, byte[]> fa = v => Tamin.IranSystem(Convert.ToString(v).Trim(' '));  // spaces only, as the Tamin program: it keeps a tab
+            Func<object, string> d8 = v => { var s = T(v) ?? ""; return s.Length == 10 ? s.Substring(2) : s; };  // 1368/10/10 -> 68/10/10
             long yy = L(mon["Mon_YY"]), mm = L(mon["Mon_MM"]);
             var k = new object[] { T(kar["Kar_Code"]), fa(kar["Kar_Name"]), fa(kar["Kar_Mang"]), fa(kar["Kar_Adrs"]), 0, yy, mm, T(mon["Mon_Seq"]), "0", L(mon["Mon_Bimeh"]), L(mon["Mon_Tdd"]),
                 L(mon["Mon_TRooz"]), L(mon["Mon_TMah"]), L(mon["Mon_TMaz"]), L(mon["Mon_TMash"]), L(mon["Mon_TTotl"]), L(mon["Mon_BimK"]), L(mon["Mon_BimF"]), L(mon["Mon_BimB"]),
                 0, 0, L(mon["Mon_Bimh"]), T(mon["MonPym"]), L(mon["Mon_INC"]), L(mon["Mon_SPOUSE"]) };
-            var w = rows.Select(r => new object[] { T(kar["Kar_Code"]), yy, mm, T(mon["Mon_Seq"]), T(r["Per_Bim"]), fa(r["Per_FName"]), fa(r["Per_LName"]), fa(r["Per_DName"]),
-                T(r["Per_IdNo"]), fa(r["Per_IdPl1"]), "", d8(r["Per_BDate"]), fa(T(r["Per_Sex"]) == "2" ? "زن" : "مرد"), fa("ایرانی"), fa(r["wor_JobName"] ?? r["Per_JobName"]),
+            var w = rows.Select(r => new object[] { T(kar["Kar_Code"]), yy, mm, T(mon["Mon_Seq"]), Right8(T(r["Per_Bim"])), fa(r["Per_FName"]), fa(r["Per_LName"]), fa(r["Per_DName"]),
+                T(r["Per_IdNo"]), fa(r["Per_IdPl1"]), "0", d8(r["Per_BDate"]), fa(T(r["Per_Sex"]) == "1" ? "مرد" : "زن"), fa("ایرانی"), fa(r["wor_JobName"] ?? r["Per_JobName"]),
                 "", "", L(r["Wor_Days"]), L(r["Wor_Wage"]), L(r["Wor_TotW"]), L(r["Wor_RMaz"]), L(r["Wor_TotM"]), L(r["Wor_TotH"]), L(r["Wor_BimK"]),
                 0, T(r["Wor_Jobcod"] ?? r["Per_Job"]), T(r["Per_NatCod"]), L(r["Wor_INC"]), T(r["Wor_SPOUSE"]) ?? "0" }).ToList();
             // header dates as the Tamin program's own files carry them
             return new Dictionary<string, byte[]> { { "DSKKAR00.DBF", Tamin.Dbf(new byte[] { 7, 8, 8 }, DskKar, new List<object[]> { k }) },
                 { "DSKWOR00.DBF", Tamin.Dbf(new byte[] { 10, 10, 9 }, DskWor, w) } };
         }
+
+        static string Right8(string s) { return s != null && s.Length > 8 ? s.Substring(s.Length - 8) : s; }  // DSW_ID1 keeps the last 8 digits of Per_Bim
 
         static object TmDisk(Dictionary<string, object> a)
         {

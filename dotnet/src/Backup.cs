@@ -124,6 +124,14 @@ namespace PileCompile
             finally { try { Directory.Delete(tmp, true); } catch { } }
         }
 
+        /// <summary>The backup's DB unpacked into a new temp folder (returned; the caller deletes it). Call Read first.</summary>
+        public static string Extract(string path)
+        {
+            var tmp = TmpDir();
+            using (var z = ZipFile.OpenRead(path)) z.GetEntry(Member).ExtractToFile(Path.Combine(tmp, Member));
+            return tmp;
+        }
+
         /// <summary>restore_warning: text when this PC holds newer work than the backup.</summary>
         public static string Warning(BackupInfo info)
         {

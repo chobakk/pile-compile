@@ -1248,7 +1248,7 @@ const PAGES = {
     title: 'پشتیبان‌گیری و انتقال', sub: 'کار روی یک کامپیوتر ← فایل انتقال ← بازیابی روی کامپیوتر دیگر (و برعکس)',
     build(pg, t) {
       const a = card('۱. گرفتن فایل انتقال'), b = card('۲. بازیابی از فایل انتقال'), c = card('وضعیت این کامپیوتر');
-      a.append($(`<span class="muted">کل اطلاعات (یک فایل ‎.pcbackup‎) را روی فلش یا هر پوشه‌ای ذخیره کنید و روی کامپیوتر دیگر بازیابی کنید.</span>`));
+      a.append($(`<span class="muted">کل اطلاعات (یک فایل ‎.pcbackup‎، همه ماه‌ها) را روی فلش یا هر پوشه‌ای ذخیره کنید و روی کامپیوتر دیگر بازیابی کنید.</span>`));
       b.append($(`<span class="muted">فایل بررسی می‌شود؛ اگر اطلاعات این کامپیوتر جدیدتر باشد هشدار می‌گیرید. قبل از بازیابی همیشه یک نسخه ایمنی از اطلاعات فعلی گرفته می‌شود.</span>`));
       const make = $(`<button class="primary">${icon('content-save')} ذخیره فایل انتقال…</button>`), rest = $(`<button class="danger">${icon('backup-restore')} بازیابی از فایل…</button>`);
       const state = $(`<div class="muted" style="line-height:1.9"></div>`), folder = $(`<button>${icon('folder-open')} باز کردن پوشه پشتیبان‌ها</button>`);
@@ -1258,7 +1258,20 @@ const PAGES = {
         { title: 'فهرست پشتیبان‌ها', empty: ['history', 'هنوز پشتیبانی نیست', ''] });
       const rb = $(`<button>${icon('backup-restore')} بازیابی همین</button>`); tb.querySelector('.bar').append(rb);
       const list = card('پشتیبان‌های موجود در پوشه برنامه'); list.append(tb);
-      pg.append(row, list);
+      const mc = card('۳. ورود فقط یک ماه از فایل انتقال');
+      mc.append($(`<span class="muted">همه اطلاعات یک ماه (حضور، کارکرد، کنترات، مساعده، حقوق، هزینه، نامه‌ها و…) از فایل انتقال کامپیوتر دیگر جای همان ماه این کامپیوتر می‌نشیند؛ بقیه ماه‌ها دست نمی‌خورند. پرسنل جدید خودکار اضافه می‌شوند.</span>`));
+      const mb = $(`<div class="bar"><span>ماه:</span><input id="mm" size="8" placeholder="۱۴۰۵/۰۹"><button>${icon('calendar-month')} انتخاب فایل و ورود…</button></div>`);
+      mc.append(mb);
+      pg.append(row, mc, list);
+      mb.querySelector('button').onclick = async () => {
+        const month = en(mb.querySelector('#mm').value.trim());
+        if (!/^\d{4}\/\d{1,2}$/.test(month)) return toast('ماه را مثل ۱۴۰۵/۰۹ بنویسید');
+        const i = await api('month_import', { month });
+        if (!i || !await confirmBox(fa(i.text))) return;
+        toast('در حال ورود…', 60000);
+        const r = await api('month_import', { month, path: i.path, go: true });
+        toast(`ورود انجام شد ✓  ${fa(r.rows)} ردیف` + (r.skipped ? `، ${fa(r.skipped)} ردیف تکراری وارد نشد` : ''), 6000); load();
+      };
       const load = async () => {
         const d = await api('backups');
         if (!live(t)) return;

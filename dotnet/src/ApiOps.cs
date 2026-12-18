@@ -271,8 +271,8 @@ namespace PileCompile
             long pFrom = d == 1 ? y * 100 + m : (m == 12 ? (y + 1) * 100 + 1 : y * 100 + m + 1);
             Jalali.FromDate(DateTime.Parse(t), out y, out m, out d);
             long pTo = d == Jalali.MonthDays(y, m) ? y * 100 + m : (m == 1 ? (y - 1) * 100 + 12 : y * 100 + m - 1);
-            Func<string[], string> where = p => p[2] == null ? " WHERE year * 100 + month BETWEEN ?1 AND ?2" : " WHERE " + p[2] + " BETWEEN ?1 AND ?2";
-            Func<string[], object[]> args = p => p[2] == null ? new object[] { pFrom, pTo } : new object[] { f, t };
+            Func<string[], string> where = PWhere;
+            Func<string[], object[]> args = p => PArgs(p, f, t, pFrom, pTo);
             var rows = PeriodTables.Select(p => new Row { { "key", p[0] }, { "title", p[1] },
                 { "count", Convert.ToInt64(Db.Scalar("SELECT count(*) FROM " + p[0] + where(p), args(p))) } }).ToList();
             if (S(a, "go") != "True") return rows;
@@ -284,13 +284,7 @@ namespace PileCompile
             Db.Exec("BEGIN");
             try
             {
-                foreach (var p in pick)
-                {
-                    var ids = "(SELECT id FROM " + p[0] + where(p) + ")";
-                    if (p.Length > 3) Db.Exec("DELETE FROM " + p[3] + " WHERE " + p[4] + " IN " + ids, args(p));
-                    if (ReceiptTables.Contains(p[0])) Db.Exec("DELETE FROM receipt WHERE owner = '" + p[0] + "' AND owner_id IN " + ids, args(p));
-                    Db.Exec("DELETE FROM " + p[0] + where(p), args(p));
-                }
+                PWipe(pick, f, t, pFrom, pTo);
                 var sum = string.Join("، ", rows.Where(r => keys.Contains((string)r["key"])).Select(r => r["title"] + " " + r["count"]));
                 AddAudit("delete", "period", null, null, null, null, null, "حذف اطلاعات " + Jalali.FromIso(f) + " تا " + Jalali.FromIso(t) + ": " + sum);
                 Db.Exec("COMMIT");
@@ -299,12 +293,125 @@ namespace PileCompile
             return rows.Where(r => keys.Contains((string)r["key"])).Sum(r => (long)r["count"]);
         }
 
+        static string PWhere(string[] p) { return p[2] == null ? " WHERE year * 100 + month BETWEEN ?1 AND ?2" : " WHERE " + p[2] + " BETWEEN ?1 AND ?2"; }
+        static object[] PArgs(string[] p, string f, string t, long pFrom, long pTo) { return p[2] == null ? new object[] { pFrom, pTo } : new object[] { f, t }; }
+
+        /// <summary>Delete the period's rows of these tables, their child rows and receipts. The caller holds the transaction.</summary>
+        static void PWipe(IEnumerable<string[]> pick, string f, string t, long pFrom, long pTo)
+        {
+            foreach (var p in pick)
+            {
+                var ids = "(SELECT id FROM " + p[0] + PWhere(p) + ")";
+                var args = PArgs(p, f, t, pFrom, pTo);
+                if (p.Length > 3) Db.Exec("DELETE FROM " + p[3] + " WHERE " + p[4] + " IN " + ids, args);
+                if (ReceiptTables.Contains(p[0])) Db.Exec("DELETE FROM receipt WHERE owner = '" + p[0] + "' AND owner_id IN " + ids, args);
+                Db.Exec("DELETE FROM " + p[0] + PWhere(p), args);
+            }
+        }
+
+        // ---------------------------------------------------------------- one month from another PC's transfer file (.pcbackup)
+        // The month's rows here are replaced by the file's (the tables of «حذف اطلاعات یک بازه»). People, contractors and work items
+        // are matched by national id or name, label or name, code; missing ones are added. Rows get new ids here, so they never clash.
+        static readonly string[][] MonthParents = { new[] { "contractor", "workshop_label|name" }, new[] { "pile_type", "part+length_m" },
+            new[] { "basket_type", "part+length_m" }, new[] { "employee", "national_id|name_key" }, new[] { "work_item", "code" } };
+        static readonly Dictionary<string, string> MonthFk = new Dictionary<string, string> { { "contractor_id", "contractor" }, { "employee_id", "employee" },
+            { "work_item_id", "work_item" }, { "pile_type_id", "pile_type" }, { "basket_type_id", "basket_type" } };
+
+        /// <summary>month = 1405/9, path = file (null: pick one). Without go: what the file holds for that month. With go: backup, then replace.</summary>
+        static object MonthImport(Dictionary<string, object> a)
+        {
+            var ym = Ym(a, "month");
+            if (ym[1] < 1 || ym[1] > 12) throw new ArgumentException("ماه نامعتبر است (نمونه درست: ۱۴۰۵/۰۹)");
+            var path = S(a, "path");
+            if (path == null) { var pf = MainForm.OpenFiles("PILE COMPILE (*" + Backup.Ext + ")|*" + Backup.Ext, false); if (pf == null) return null; path = pf[0]; }
+            var info = Backup.Read(path);
+            if (!Migrate.Known(info.Revision)) throw new ArgumentException("فایل با نسخه جدیدتر برنامه ساخته شده؛ اول برنامه را به‌روز کنید.");
+            var mr = Money.MonthRange(ym[0], ym[1]); string f = mr[0], t = mr[1]; long pm = ym[0] * 100 + ym[1];
+            var title = Jalali.Months[ym[1] - 1] + " " + ym[0];
+            var dir = Backup.Extract(path);
+            var src = Path.Combine(dir, Backup.Member);
+            try
+            {
+                using (var sdb = new PileCompile.Db(src)) if (info.Revision != App.Schema) Migrate.Upgrade(sdb, info.Revision);  // an older file: bring its tables up to ours
+                Db.Exec("ATTACH ? AS s", src);
+                try
+                {
+                    Func<string, string, long> count = (sch, tb) => Convert.ToInt64(Db.Scalar("SELECT count(*) FROM " + sch + "." + tb + PWhere(PeriodTables.First(p => p[0] == tb)),
+                        PArgs(PeriodTables.First(p => p[0] == tb), f, t, pm, pm)));
+                    var rows = PeriodTables.Select(p => new Row { { "key", p[0] }, { "title", p[1] }, { "file", count("s", p[0]) }, { "here", count("main", p[0]) } }).ToList();
+                    if (S(a, "go") != "True")
+                        return new Row { { "path", path }, { "rows", rows }, { "text", "ورود اطلاعات " + title + " از:\n" + Path.GetFileName(path) + "\nکامپیوتر: " + info.Computer +
+                            "\nزمان فایل: " + (info.CreatedAt != null ? Jalali.FromIso(info.CreatedAt.Replace('T', ' '), true) : "?") + "\n\n" +
+                            string.Join("\n", rows.Where(r => (long)r["file"] + (long)r["here"] > 0).Select(r => r["title"] + ": در فایل " + r["file"] + "، اینجا " + r["here"])) +
+                            "\n\nاطلاعات " + title + " این کامپیوتر با فایل جایگزین شود؟ ماه‌های دیگر دست نمی‌خورند. قبلش پشتیبان گرفته می‌شود." } };
+                    try { if (S(a, "no_backup") != "True") Backup.Create("pre_month"); }  // no_backup: tests only
+                    catch (Exception e) { throw new ArgumentException("ورود انجام نشد (پشتیبان گرفته نشد):\n" + e.Message); }
+                    long n = 0, sk = 0;
+                    Db.Exec("BEGIN");
+                    try
+                    {
+                        PWipe(PeriodTables, f, t, pm, pm);
+                        var cache = MonthParents.ToDictionary(p => p[0], p => new Dictionary<long, object>());
+                        Func<string, Row, Row, object> copy = null;
+                        Func<string, object, object> map = null;
+                        map = (tb, id) =>
+                        {
+                            if (id == null) return null;
+                            long k = Convert.ToInt64(id); object v;
+                            if (cache[tb].TryGetValue(k, out v)) return v;
+                            var r = Db.Query("SELECT * FROM s." + tb + " WHERE id = ?", k).FirstOrDefault();
+                            if (r == null) return cache[tb][k] = null;  // not in the file either
+                            foreach (var alt in MonthParents.First(p => p[0] == tb)[1].Split('|'))
+                            {
+                                var cs = alt.Split('+');
+                                if (cs.Any(c => r[c] == null || "".Equals(r[c]))) continue;
+                                v = Db.Scalar("SELECT id FROM main." + tb + " WHERE " + string.Join(" AND ", cs.Select(c => "\"" + c + "\" = ?")), cs.Select(c => r[c]).ToArray());
+                                if (v != null) return cache[tb][k] = v;
+                            }
+                            return cache[tb][k] = copy(tb, r, null);  // missing here: add it
+                        };
+                        // insert a file row with a new id (fks mapped, set = fixed values); null when it clashes with a row already here
+                        copy = (tb, r, set) =>
+                        {
+                            var have = new HashSet<string>(Db.Query("PRAGMA main.table_info(\"" + tb + "\")").Select(c => (string)c["name"]));
+                            var vals = r.Where(kv => have.Contains(kv.Key) && kv.Key != "id").ToDictionary(kv => kv.Key, kv => kv.Value);
+                            foreach (var c in vals.Keys.ToList()) if (MonthFk.ContainsKey(c)) vals[c] = map(MonthFk[c], vals[c]);
+                            if (set != null) foreach (var kv in set) vals[kv.Key] = kv.Value;
+                            var names = vals.Keys.ToList();
+                            if (Db.Exec("INSERT OR IGNORE INTO main.\"" + tb + "\"(" + string.Join(", ", names.Select(c => "\"" + c + "\"")) + ") VALUES(" +
+                                        string.Join(", ", names.Select(c => "?")) + ")", names.Select(c => vals[c]).ToArray()) == 0) return null;
+                            return Db.Scalar("SELECT last_insert_rowid()");
+                        };
+                        foreach (var p in PeriodTables)
+                            foreach (var r in Db.Query("SELECT * FROM s." + p[0] + PWhere(p), PArgs(p, f, t, pm, pm)))
+                            {
+                                var nid = copy(p[0], r, null);
+                                if (nid == null) { sk++; continue; }  // same person and day twice in the file (two people matched one here)
+                                n++;  // the month's rows only, not people or work items added on the way
+                                if (!r.ContainsKey("id")) continue;
+                                if (p.Length > 3)
+                                    foreach (var c in Db.Query("SELECT * FROM s." + p[3] + " WHERE " + p[4] + " = ?", r["id"])) copy(p[3], c, new Row { { p[4], nid } });
+                                if (ReceiptTables.Contains(p[0]))
+                                    foreach (var c in Db.Query("SELECT * FROM s.receipt WHERE owner = ? AND owner_id = ?", p[0], r["id"])) copy("receipt", c, new Row { { "owner_id", nid } });
+                            }
+                        AddAudit("import", "period", null, null, null, null, null, "ورود اطلاعات " + title + " از فایل " + Path.GetFileName(path) + " (" + info.Computer + "): " + n + " ردیف" + (sk > 0 ? "، " + sk + " ردیف تکراری وارد نشد" : ""));
+                        Db.Exec("COMMIT");
+                    }
+                    catch { Db.Exec("ROLLBACK"); throw; }
+                    Undo.Forget();
+                    return new Row { { "rows", n }, { "skipped", sk } };
+                }
+                finally { Db.Exec("DETACH s"); }
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
         /// <summary>Right-click «کپی»: the Windows clipboard (routes run on the window thread; navigator.clipboard needs focus + a real click).</summary>
         static object Clip(Dictionary<string, object> a) { var t = S(a, "text"); if (!string.IsNullOrEmpty(t)) System.Windows.Forms.Clipboard.SetText(t); return true; }
 
         // ---------------------------------------------------------------- backup page
         static readonly string[][] BackupKinds = { new[] { "manual", "دستی" }, new[] { "auto", "خودکار روزانه" }, new[] { "pre_restore", "ایمنی قبل از بازیابی" },
-            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" }, new[] { "pre_delete", "قبل از حذف بازه" }, new[] { "phone", "قبل از تغییرات گوشی" } };
+            new[] { "pre_migration", "قبل از به‌روزرسانی" }, new[] { "pre_import", "قبل از ورود اکسل" }, new[] { "pre_delete", "قبل از حذف بازه" }, new[] { "phone", "قبل از تغییرات گوشی" }, new[] { "pre_month", "قبل از ورود یک ماه" } };
 
         static object BackupsRoute(Dictionary<string, object> a)
         {

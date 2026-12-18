@@ -353,7 +353,12 @@ namespace PileCompile
             return outl;
         }
 
-        public static bool NeedsDateRepair(Db db) { return BadCells(db).Count > 0; }
+        // rows a past repair could not fix (date clash) stay bad: only more than those needs a repair (and its 50 s backup) again
+        public static bool NeedsDateRepair(Db db)
+        {
+            long bad = BadCells(db).Sum(bc => Money.L(db.Scalar("SELECT count(*) FROM \"" + bc[0] + "\" WHERE " + bc[2])));
+            return bad > Money.L(db.Scalar("SELECT value FROM app_setting WHERE key='date_repair_left'"));
+        }
 
         /// <summary>Turn Shamsi-written-as-ISO values back into Gregorian ISO. The caller backs up first. A row whose fixed
         /// date collides with an existing one (same day entered again later) is left as it is and logged.</summary>
@@ -367,6 +372,7 @@ namespace PileCompile
                     catch (Exception e) { clash++; Log.Write("date repair skipped " + bc[0] + "." + bc[1] + " rowid " + r["rid"] + ": " + e.Message); }
                 }
             Log.Write("date repair: " + n + " values fixed, " + clash + " skipped");
+            db.Exec("INSERT INTO app_setting(key, value) VALUES('date_repair_left', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", clash.ToString());
             return n;
         }
 

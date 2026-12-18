@@ -36,8 +36,8 @@ namespace PileCompile
             { "gp_list", GpList }, { "gp_save", GpSave }, { "gp_delete", GpDelete }, { "gp_move", GpMove }, { "gp_doc_list", GpDocList }, { "gp_doc_save", GpDocSave },
             { "gp_order", GpOrder }, { "gp_requests", GpRequests }, { "gp_request", GpRequest }, { "gp_xlsx", GpXlsx }, { "gp_import", GpImport },
             { "letter_list", LetterList }, { "letter_get", LetterGet }, { "letter_save", LetterSave }, { "letter_docx", LetterDocx }, { "letter_import", LetterImport },
-            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList }, { "tm_load", TmLoad }, { "tm_write", TmWrite }, { "tm_xlsx", TmXlsx }, { "tm_people", TmPeople }, { "tm_person_set", TmPersonSet }, { "tm_months", TmMonths }, { "tm_month_rows", TmMonthRows }, { "tm_month_delete", TmMonthDelete }, { "rep_mandays", RepMandays },
-            { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete }, { "adv_delete", AdvDelete }, { "st_delete", StDelete },
+            { "inb_list", InbList }, { "inb_get", InbGet }, { "inb_save", InbSave }, { "inb_xlsx", InbXlsx }, { "inb_import", InbImport }, { "ins_list", InsList }, { "tm_load", TmLoad }, { "tm_write", TmWrite }, { "tm_xlsx", TmXlsx }, { "tm_pick_mdb", TmPickMdb }, { "tm_people", TmPeople }, { "tm_person_set", TmPersonSet }, { "tm_months", TmMonths }, { "tm_month_rows", TmMonthRows }, { "tm_month_delete", TmMonthDelete }, { "tm_disk", TmDisk }, { "rep_mandays", RepMandays },
+            { "pay_list", PayList }, { "pay_people", PayPeople }, { "pay_save", PaySave }, { "pay_delete", PayDelete }, { "adv_delete", AdvDelete }, { "adv_save", AdvSave }, { "st_delete", StDelete },
             { "st_list", StList }, { "st_get", StGet }, { "st_save", StSave }, { "st_fill", StFill }, { "st_import", StImport }, { "st_xlsx", StXlsx }, { "price_set", PriceSet }, { "checks", ChecksRoute }, { "audit_clear", AuditClear }, { "merge", MergeRoute }, { "period_delete", PeriodDelete }, { "clip", Clip },
             { "backups", BackupsRoute }, { "backup_make", BackupMake }, { "backup_info", BackupInfo }, { "backup_restore", BackupRestore }, { "open_folder", OpenFolder },
             { "settings", SettingsRoute }, { "workplace", a => Workplace.Get() }, { "workplace_save", Workplace.Save },
@@ -45,7 +45,7 @@ namespace PileCompile
             { "fin_month", FinMonth }, { "fin_save", FinSave }, { "fin_delete", FinDelete }, { "fin_import", FinImport },
             { "receipts", ReceiptsRoute }, { "receipt_add", ReceiptAdd }, { "receipt_scan", ReceiptScan }, { "receipt_open", ReceiptOpen }, { "receipt_delete", ReceiptDelete },
             { "sync_status", SyncStatus }, { "sync_setup", SyncSetup }, { "sync_now", SyncNow }, { "sync_off", SyncOff },
-            { "form_list", FormList }, { "form_open", FormOpen },
+            { "form_list", FormList }, { "form_open", FormOpen }, { "weekly", WeeklyRoute }, { "weekly_set", WeeklySet }, { "weekly_xlsx", WeeklyXlsx },
         };
 
         static int I(Dictionary<string, object> a, string k) { return (int)N(a, k).Value; }
@@ -140,7 +140,7 @@ namespace PileCompile
             if (path == null) return false;
             var kinds = Arr(a["kinds"]).Select(k => (string)k).ToList();
             var rows = Arr(a["rows"]).Select(r => Arr(r).Select((v, i) => v is decimal ? (object)Convert.ToDouble(v) : v is string && kinds[i] == "date" ? v : v).ToList()).ToList();
-            try { Xlsx.ExportTable(path, title, Arr(a["headers"]).Select(h => (string)h).ToList(), kinds, Arr(a["totals"]).Select(t => (bool)t).ToList(), rows, S(a, "filters")); }
+            try { Xlsx.ExportTable(path, title, Arr(a["headers"]).Select(h => (string)h).ToList(), kinds, Arr(a["totals"]).Select(t => (bool)t).ToList(), rows, S(a, "filters"), Workplace.Name(Db)); }
             catch (IOException e) { throw new ArgumentException("ذخیره نشد (فایل باز است؟): " + e.Message); }
             return true;
         }

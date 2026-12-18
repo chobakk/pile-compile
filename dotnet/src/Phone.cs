@@ -233,7 +233,13 @@ namespace PileCompile
                     }
                     break;
                 case "advance":
-                    if (id != null) return "ویرایش مساعده فقط روی رایانه اصلی؛ می‌توانید آن را حذف و دوباره ثبت کنید";
+                    if (id != null)
+                    {
+                        if (set.ContainsKey("employee_id") && !Same(set["employee_id"], cur["employee_id"])) return "پرسنل مساعده را نمی‌شود عوض کرد؛ آن را حذف و دوباره ثبت کنید";
+                        foreach (var f in set.Keys.Where(f => f == "paid_on" || f == "amount" || f == "account" || f == "notes")) Call("adv_save", new Row { { "id", id }, { "key", f }, { "text", txt(f) } });
+                        r = id;
+                        break;
+                    }
                     Call("save_advance", new Row { { "date", txt("paid_on") }, { "employee_id", val("employee_id") }, { "amount", txt("amount") }, { "account", txt("account") }, { "notes", txt("notes") } });
                     r = Db.Scalar("SELECT max(id) FROM advance");
                     break;
@@ -261,7 +267,7 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
         static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back",
-            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag" };  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
+            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag", "weekly_set" };  // 1.9.69: لیست هفتگی  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
         static object CallOp(string route, Row args)
         {
             if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";

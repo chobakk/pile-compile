@@ -64,6 +64,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   const box = el.querySelector('.scroll'), count = el.querySelector('.count'), q = el.querySelector('.search');
   let rows = [], shown = [], sortKey = null, asc = true, sel = null;
   const addVals = {};
+  const pk = !cols.some(c => c.key === 'pick');  // every table opens with a select box (tables with their own «pick» tick keep theirs)
+  const picked = () => shown.filter(r => r._pk);
   const center = k => k && k !== 'text';
   const cell = (c, v) => {
     if (v == null || v === '') return '';
@@ -78,10 +80,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     const needle = q ? key(q.value) : '';
     shown = needle ? rows.filter(r => cols.some(c => key(r[c.key]).includes(needle))) : rows.slice();
     if (sortKey) shown.sort((a, b) => { const x = a[sortKey] ?? '', y = b[sortKey] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
-    count.textContent = fa(shown.length) + ' ردیف';
+    const np = picked().length, sum = np ? picked() : shown;  // ticked rows: the totals row adds only them
+    count.textContent = fa(shown.length) + ' ردیف' + (np ? ` · ${fa(np)} انتخاب‌شده` : '');
     if (!rows.length && !add && !plus) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
-    const tail = add || plus ? '<td></td>' : '';
-    const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
+    const tail = add || plus ? '<td></td>' : '', lead = pk ? '<td></td>' : '';
+    const tot = cols.some(c => c.total) ? `<tfoot><tr>${lead}${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(sum.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
     const addInput = (k, f) => {
       const v = addVals[k] ?? f.value ?? '';
       if (f.type === 'select') {  // type-to-find: part of the name or national ID, ↑↓ to choose, ← or Enter to take it
@@ -91,10 +94,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       if (f.list) return `<input data-add="${k}" value="${esc(fa(v))}" list="dl-${k}"><datalist id="dl-${k}">${f.list().map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
       return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
     };
-    const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (+، یا Enter در خانه آخر)">${icon('plus')}</button></td></tr>` : '';
+    const addRow = add ? `<tr class="addrow">${lead}${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (+، یا Enter در خانه آخر)">${icon('plus')}</button></td></tr>` : '';
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
-    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
-      <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
+    box.innerHTML = `<table><thead><tr>${pk ? `<th data-k="_pk" class="c pk" title="انتخاب همه">${shown.length && np === shown.length ? '☑' : '☐'}</th>` : ''}${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
+      <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${pk ? `<td class="c pk">${r._pk ? '☑' : '☐'}</td>` : ''}${cols.map(c =>
         `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? (c.kind === 'tick' ? ' ed tick' : ' ed') : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cellOf(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
     onDraw && onDraw();
     mark();
@@ -107,9 +110,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       const f = box.querySelector('tr.addrow [data-add]:not([data-date])'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); }
       return;
     }
+    if (e.target.closest('th.pk')) { const all = picked().length < shown.length; shown.forEach(r => r._pk = all); return draw(); }
     const th = e.target.closest('th');
     if (th) { const k = th.dataset.k; if (!k) return; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
     const tr = e.target.closest('tr[data-i]');
+    if (tr && e.target.closest('td.pk')) { const r = shown[tr.dataset.i]; r._pk = !r._pk; return draw(); }
     if (tr) {
       sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel);
       const td = e.target.closest('td.ed');
@@ -119,7 +124,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   });
   box.addEventListener('dblclick', e => {
     const tr = e.target.closest('tr[data-i]'), td = e.target.closest('td.ed');
-    if (!tr || e.target.closest('input')) return;
+    if (!tr || e.target.closest('input, td.pk')) return;
     if (td && (cols.find(c => c.key === td.dataset.k) || {}).kind === 'tick') return;  // the clicks already flipped it
     if (!td) return onOpen && onOpen(shown[tr.dataset.i]);
     edit(td, null);
@@ -251,10 +256,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     box.addEventListener('input', e => { const i = e.target.closest('input[data-add].numin'); if (i && add.fields[i.dataset.add].type === 'money') { const d = en(i.value).replace(/\D/g, ''); i.value = d ? num(d) : ''; addVals[i.dataset.add] = i.value; } });
   }
   if (q) q.addEventListener('input', draw);
-  el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, shown);
+  el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, picked().length ? picked() : shown);  // ticked rows only, when any
   el.set = r => { rows = r || []; sel = null; draw(); };
   el.current = () => sel;
-  el.rows = () => shown; el.cols = cols;
+  el.rows = () => shown; el.cols = cols; el.picked = picked;
   return el;
 }
 
@@ -275,7 +280,7 @@ function tabs(list) {
     bar.append(b);
     if (!i) b.click();
   });
-  el.title = (i, t) => bar.children[i].textContent = t;
+  el.setTab = (i, t) => bar.children[i].textContent = t;  // not .title: that is the hover tooltip
   el.index = () => [...bar.children].findIndex(b => b.classList.contains('on'));
   return el;
 }
@@ -1022,7 +1027,7 @@ async function inbForm(id, onDone) {
 function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was present) and پرداخت بیمه (hand: people typed or from Excel)
   const [y, m] = BOOT.todayJ.split('/').map(Number), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
   const cons = BOOT.contractors || [];
-  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="نام یا کد ملی و Enter، یا ستون کد ملی را از اکسل paste کنید"><datalist id="tw-list"></datalist>`
+  const bar = $(`<div class="bar">${hand ? `<span>نفر:</span><input id="tw" list="tw-list" size="28" placeholder="نام، کد ملی یا کد بیمه و Enter"><datalist id="tw-list"></datalist>`
     : `<span>پیمانکار:</span><select id="tc">${select(cons.map(c => [c.name, c.id]))}</select>`}
     <span>ماه:</span><input id="tm" size="8" value="${fa(`${py}/${String(pm).padStart(2, '0')}`)}"><span class="muted" id="ts"></span><span class="grow"></span></div>`);
   const save = $(`<button class="primary">${icon('shield-check')} ثبت در بیمه</button>`), xl = $(`<button>${icon('microsoft-excel')} از اکسل</button>`),
@@ -1034,25 +1039,30 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     { key: 'present', title: 'روز حاضر', kind: 'num' }, { key: 'days', title: 'روز بیمه', kind: 'num', edit: 1, total: 1 },
     { key: 'tot', title: 'جمع دستمزد و مزایا', kind: 'money', total: 1 }, { key: 'bimk', title: 'سهم بیمه شده ۷٪', kind: 'money', total: 1 }],
     { title: hand ? 'پرداخت بیمه' : 'لیست بیمه', search: false, onPick: r => sel = r,
-      empty: hand ? ['account-plus', 'هنوز کسی اضافه نشده', 'نام یا کد ملی را بالا بنویسید یا «از اکسل» بزنید'] : ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
+      empty: hand ? ['content-paste', 'لیست خالی است', 'یک ستون کد ملی یا کد بیمه را از اکسل کپی کنید و همین‌جا Ctrl+V بزنید'] : ['account-off', 'کسی در این ماه حاضر نبوده', 'پیمانکار یا ماه را عوض کنید'],
       onEdit: async (r, k, v) => calc({ ...r, [k]: k === 'days' ? Math.min(31, Math.max(0, +v || 0)) : !!v }) });
   const res = card(), c = card(); c.append(tb); pg.append(bar, res, c); res.style.display = 'none';
   const v = id => en(bar.querySelector(id).value), ts = bar.querySelector('#ts');
   let d = null;
   const calc = r => {  // same rule as TmCalc in ApiInsurance.cs: days × wage + days × مزایا (married / single), worker's share 7%
-    const [w, a, b] = d.rates, tot = r.days * w + r.days * (r.married ? a : b);
+    const [w, a, b] = d.rates, tot = r.days * w + Math.floor((r.days * (r.married ? a : b) + 15) / 30);
     return { ...r, per: r.per_id ?? (r.known ? 'جدید' : 'ناشناس'), _color: r.per_id ? '' : r.known ? 'warn' : 'bad', tot: r.pick ? tot : null, bimk: r.pick ? Math.floor(tot * 7 / 100) : null };
   };
   async function load() {
     ts.textContent = 'در حال خواندن دیتابیس بیمه…';
-    if (hand && !people.length) { ts.textContent = ''; d = { rates: [0, 0, 0] }; tb.set([]); return; }
     try { d = await api('tm_load', hand ? { month: v('#tm'), people } : { contractor_id: v('#tc'), month: v('#tm') }); } catch { ts.textContent = ''; return; }
     if (!live(t)) return;
-    if (!d.available) { ts.textContent = 'برنامه بیمه روی این کامپیوتر نیست: این صفحه فقط روی کامپیوتر بیمه کار می‌کند'; save.disabled = true; tb.set([]); return; }
+    if (!d.available) {  // not in the usual place: let the user point at the .mdb (remembered on this PC)
+      ts.innerHTML = `دیتابیس بیمه پیدا نشد <button class="pickdb">${icon('folder-open')} انتخاب فایل دیتابیس بیمه</button>`;
+      ts.querySelector('.pickdb').onclick = async () => { if (await api('tm_pick_mdb', {})) load(); else toast('فایل دیتابیس بیمه انتخاب نشد'); };
+      tb.set([]); return;
+    }
+    if (d.bad_per && d.bad_per.length) toast(fa(`این کدهای بیمه در بانک افراد بیمه نیستند: ${d.bad_per.join('، ')}`), 6000);
     ts.textContent = fa(d.month_id ? `شماره لیست در بیمه: ${d.month_id}` + (d.existing ? ` · ${d.existing} ردیف از قبل دارد` : ' · هنوز ردیفی ندارد') : 'این ماه در بیمه نیست: با ثبت ساخته می‌شود');
     tb.set(d.rows.map(calc));
   }
-  save.onclick = async () => {
+  save.onclick = async () => {  // every press ends in a message: done, an error, or why nothing was written
+    if (!d || !d.available) return toast('دیتابیس بیمه پیدا نشد: «انتخاب فایل دیتابیس بیمه» را بزنید', 5000);
     const picked = tb.rows().filter(r => r.pick);
     if (picked.some(r => !r.known)) return toast('ردیف‌های قرمز نه در پرسنل هستند نه در بیمه: اول در پرسنل ثبتشان کنید یا حذفشان کنید');
     if (!picked.length) return toast('کسی تیک نخورده');
@@ -1060,9 +1070,28 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
     if (!await confirmBox(fa(`${picked.length} نفر در لیست بیمه ${v('#tm')} ثبت شود؟`) + (fresh ? fa(`\n${fresh} نفر جدید به بانک افراد بیمه اضافه می‌شود.`) : '')
       + (noJob ? fa(`\n${noJob} نفر کد شغل ندارد.`) : '') + (d.existing ? fa(`\n${d.existing} ردیف فعلی این ماه در بیمه پاک و دوباره نوشته می‌شود.`) : '')
       + '\n\nقبل از ثبت، برنامه بیمه را ببندید. از دیتابیس بیمه پشتیبان گرفته می‌شود.')) return;
-    const x = await api('tm_write', { contractor_id: v('#tc'), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) });
+    const label = save.innerHTML; save.disabled = true; save.textContent = 'در حال ثبت در بیمه…';
+    // the step list the user watches (user 2026-12-18): the server says which step failed as "[step] message"
+    const STEPS = [['check', 'بررسی لیست'], ['backup', 'پشتیبان از دیتابیس بیمه'], ['write', 'نوشتن در بیمه'], ['people', 'افراد جدید در بانک بیمه'],
+      ['month', 'لیست ماه'], ['rows', 'ردیف‌های کارکرد'], ['totals', 'جمع‌های ماه'], ['verify', 'بازخوانی و کنترل']];
+    const mark = (k, st, txt) => { const li = res.querySelector(`[data-k="${k}"]`); li.className = st; li.querySelector('i').textContent = { run: '…', ok: '✓', bad: '✗' }[st]; if (txt) li.querySelector('small').textContent = fa(txt); };
     res.style.display = '';
-    res.innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
+    res.innerHTML = `<h3>ثبت در بیمه</h3><ul class="tmsteps">${STEPS.map(([k, t]) => `<li data-k="${k}" class="run"><i>…</i> ${esc(t)} <small class="muted"></small></li>`).join('')}</ul><div class="tmres"></div>`;
+    let x, err; try { x = await api('tm_write', { ...(hand ? {} : { contractor_id: v('#tc') }), month: v('#tm'), replace: !!d.existing, rows: picked.map(r => ({ national_id: r.national_id, days: r.days, married: !!r.married })), ...(hand ? { people } : {}) }); }
+    catch (e) { err = String((e && e.message) || e); }
+    finally { save.disabled = false; save.innerHTML = label; }
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    if (!x) {
+      const k = ((err || '').match(/\[(\w+)\] /) || [])[1] || 'check', at = STEPS.findIndex(s => s[0] === k);
+      for (const [j, [sk]] of STEPS.entries()) if (j < at) { mark(sk, 'ok'); await sleep(150); }
+      mark(k, 'bad', (err || 'جوابی نیامد').replace(/^خطا: /, '').replace(/\[\w+\] /, ''));
+      STEPS.slice(at + 1).forEach(([sk]) => { const li = res.querySelector(`[data-k="${sk}"]`); li.className = 'skip'; li.querySelector('i').textContent = '○'; });
+      if (k !== 'check' && k !== 'backup' && k !== 'verify') res.querySelector('.tmres').textContent = 'چیزی در بیمه نوشته نشد (همه با هم یا هیچ‌کدام).';
+      return toast('ثبت در بیمه انجام نشد', 6000);
+    }
+    const got = Object.fromEntries(x.steps);
+    for (const [k] of STEPS) { mark(k, 'ok', got[k] || ''); await sleep(250); }
+    res.querySelector('.tmres').innerHTML = `<h3>${esc(fa(`ثبت شد ✓ · لیست ${x.month_id}${x.month_made ? ' (ماه تازه ساخته شد)' : ''}`))}</h3><div>${esc(fa(`${x.people} نفر · ${x.added} نفر جدید · ${x.days} روز`))}<br>
       ${['جمع دستمزد', num(x.wage), 'جمع مزایا', num(x.maz), 'جمع کل', num(x.total), 'سهم بیمه شده ۷٪', num(x.bimk), 'سهم کارفرما ۲۰٪', num(x.bimf), 'بیمه بیکاری ۳٪', num(x.bimb)]
         .reduce((s, e, i) => s + (i % 2 ? `<b>${e}</b> · ` : `${esc(e)}: `), '')}<br><span class="muted">پشتیبان: ${esc(x.backup)}</span></div>`;
     toast('در بیمه ثبت شد ✓'); load();
@@ -1071,11 +1100,14 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
   if (hand) {
     const tw = bar.querySelector('#tw');
     api('employees', { active: 1 }).then(es => { bar.querySelector('#tw-list').innerHTML = es.map(r => `<option value="${esc(`${r.name} – ${r.national_id}`)}">`).join(''); });
-    const add = list => { const have = new Set(people.map(x => x.national_id)); list.forEach(x => have.has(x.national_id) || (have.add(x.national_id), people.push(x))); load(); };
-    const ids = text => (en(text).match(/\d{8,10}/g) || []).map(n => ({ national_id: n.padStart(10, '0'), name: null }));
-    tw.addEventListener('paste', e => {  // a column of کد ملی copied from Excel: every ID in it at once
-      const got = ids(e.clipboardData.getData('text')); if (got.length < 2) return;
-      e.preventDefault(); toast(fa(`${got.length} کد ملی اضافه شد`)); add(got);
+    const key = x => x.per_id != null ? `p${x.per_id}` : x.national_id;
+    const add = list => { const have = new Set(people.map(key)); list.forEach(x => have.has(key(x)) || (have.add(key(x)), people.push(x))); load(); };
+    // 8-10 digits = کد ملی, up to 7 digits = کد بیمه (Per_ID); user 2026-12-17: paste either into an empty list
+    const ids = text => (en(text).match(/\d+/g) || []).filter(n => n.length <= 10).map(n => n.length >= 8 ? { national_id: n.padStart(10, '0'), name: null } : { per_id: +n, name: null });
+    document.addEventListener('paste', e => {  // a column copied from Excel, pasted anywhere on this page (not into another box)
+      if (!live(t) || (e.target.matches('input,textarea,select') && e.target !== tw)) return;
+      const got = ids(e.clipboardData.getData('text')); if (!got.length || (e.target === tw && got.length < 2)) return;
+      e.preventDefault(); toast(fa(`${got.length} نفر اضافه شد`)); add(got);
     });
     tw.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
@@ -1085,9 +1117,20 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
       add(got); tw.value = '';
     });
     xl.onclick = async () => { const r = await api('tm_xlsx', {}); if (r) { toast(fa(`${r.length} نفر از اکسل`)); add(r); } };
-    rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.national_id !== sel.national_id); sel = null; load(); };
+    rm.onclick = () => { if (!sel) return toast('یک ردیف را انتخاب کنید'); people = people.filter(x => x.per_id != null ? x.per_id !== sel.per_id : x.national_id !== sel.national_id); sel = null; load(); };
   }
   load();
+}
+
+// لیست هفتگی: the company's weekly sheet (two header rows: محل تولد and شهر محل تحصیل span three columns each), landscape
+function weeklyHtml(d) {
+  const B = 'border:1px solid #555;padding:2px 3px;text-align:center;vertical-align:middle', H = B + ';background:#D9E1F2;font-weight:bold';
+  const cols = d.cols, top = [];
+  cols.forEach((c, i) => { if (!c.group) top.push(`<th rowspan="2" style="${H}">${esc(c.title)}</th>`); else if (!i || cols[i - 1].group !== c.group) top.push(`<th colspan="${cols.filter(x => x.group === c.group).length}" style="${H}">${esc(c.group)}</th>`); });
+  return `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:7.5pt;color:#000">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b style="font-size:13pt">${esc(d.title)}</b><span>تاریخ: ${fa(d.date)}</span></div>
+    <table style="border-collapse:collapse;width:100%"><tr>${top.join('')}</tr><tr>${cols.filter(c => c.group).map(c => `<th style="${H}">${esc(c.title)}</th>`).join('')}</tr>
+    ${d.rows.map(r => `<tr>${cols.map(c => `<td style="${B}">${esc(fa(r[c.key] ?? ''))}</td>`).join('')}</tr>`).join('')}</table></div>`;
 }
 
 const PAGES = {
@@ -1371,7 +1414,7 @@ ${names}
         k.entries.set(d.entries);
         daysTb.set(d.days.map(r => ({ ...r, _color: r.status === 'غایب' ? 'bad' : null })));
         sumTb.set(d.totals);
-        tabsEl.title(0, `روز به روز (${fa(d.days.length)})`); tabsEl.title(1, `جمع هر کار (${fa(d.totals.length)})`);
+        tabsEl.setTab(0, `روز به روز (${fa(d.days.length)})`); tabsEl.setTab(1, `جمع هر کار (${fa(d.totals.length)})`);
       };
       bar.querySelector('.go').onclick = show;
       bar.addEventListener('keydown', e => e.key === 'Enter' && show());
@@ -1556,9 +1599,15 @@ ${names}
       if (live(t)) tb.set(rows);
     } },
   tammonths: {
-    title: 'لیست‌های ماهانه بیمه', sub: 'همه لیست‌های ماهانه در برنامه بیمه با جمع‌ها · دوبار کلیک روی یک ماه: ردیف‌هایش پایین می‌آید · «حذف لیست» ماه انتخاب‌شده را با ردیف‌هایش پاک می‌کند (قبلش پشتیبان)',
+    title: 'لیست‌های ماهانه بیمه', sub: 'همه لیست‌های ماهانه در برنامه بیمه با جمع‌ها · دوبار کلیک روی یک ماه: ردیف‌هایش پایین می‌آید · «تهیه دیسکت» فایل‌های DSKKAR00 و DSKWOR00 ماه انتخاب‌شده را می‌سازد · «حذف لیست» ماه انتخاب‌شده را با ردیف‌هایش پاک می‌کند (قبلش پشتیبان)',
     async build(pg, t) {
-      const del = $(`<button class="danger">${icon('delete')} حذف لیست</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`); bar.append(del);
+      const del = $(`<button class="danger">${icon('delete')} حذف لیست</button>`), bar = $(`<div class="bar"><span class="grow"></span></div>`),
+        disk = $(`<button class="primary">${icon('content-save')} تهیه دیسکت</button>`); bar.prepend(disk); bar.append(del);
+      disk.onclick = async () => {  // the two .DBF files for the Tamin website, as the بیمه program makes them (user 2026-12-18)
+        if (!pick) return toast('اول یک ماه را انتخاب کنید');
+        try { const x = await api('tm_disk', { id: pick.ID }); if (x) toast(fa(`دیسکت لیست ${pick.ID} ساخته شد ✓\n${x.dir}\n${x.files.join('، ')}`), 8000); }
+        catch (e) { toast('تهیه دیسکت انجام نشد:\n' + ((e && e.message) || e), 8000); }
+      };
       let pick = null;
       const tb = table([{ key: 'ID', title: 'شماره لیست', kind: 'nid' }, { key: 'month', title: 'ماه' }, { key: 'Mon_Bimeh', title: 'نفر', kind: 'num' }, { key: 'Mon_Tdd', title: 'روز', kind: 'num' },
         { key: 'Mon_TMah', title: 'جمع دستمزد', kind: 'money' }, { key: 'Mon_TMaz', title: 'جمع مزایا', kind: 'money' }, { key: 'Mon_TTotl', title: 'جمع کل', kind: 'money' },
@@ -1758,6 +1807,42 @@ ${names}
       imp.onclick = async () => { const x = await api('asset_import', {}); if (x) { toast(fa(`${x.added} ردیف وارد شد` + (x.skipped ? ` · ${x.skipped} تکراری` : ''))); load(); } };
       load();
     } },
+  weekly: {
+    title: 'لیست هفتگی', sub: 'همه پرسنل فعال، به ترتیب بانک اطلاعات پرسنل · کسی را با «حذف از لیست» بردارید یا با نام یا کد ملی و Enter اضافه کنید (فقط از این لیست، در پرسنل چیزی عوض نمی‌شود) · اکسل، PDF و چاپ با ستون‌های برگه لیست هفتگی',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span>افزودن:</span><input id="wa" list="wa-list" size="30" placeholder="نام یا کد ملی و Enter"><datalist id="wa-list"></datalist><span class="grow"></span></div>`);
+      const rm = $(`<button class="danger">${icon('account-off')} حذف از لیست</button>`), xl = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
+        pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`), prn = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(rm, xl, viewBtn(pdf), prn, pdf);
+      let d = null, tb = null;
+      const c = card(); pg.append(bar, c);
+      const wa = bar.querySelector('#wa');
+      const load = async () => {
+        const x = await api('weekly', {}); if (!live(t)) return; d = x;
+        if (!tb) { tb = table(d.cols.map(c => ({ key: c.key, title: c.group ? `${c.group} (${c.title})` : c.title, kind: c.key === 'row' ? 'num' : ['national_id', 'mobile', 'cert', 'tracking'].includes(c.key) ? 'nid' : ['birth', 'hire'].includes(c.key) ? 'date' : undefined })),
+          { title: 'لیست هفتگی', empty: ['account-group', 'کسی در لیست نیست', 'نام یا کد ملی را بالا بنویسید و Enter بزنید'] }); c.append(tb); }
+        tb.set(d.rows);
+        bar.querySelector('#wa-list').innerHTML = d.others.map(r => `<option value="${esc(`${r.name} – ${fa(r.national_id)}`)}">`).join('');
+      };
+      wa.addEventListener('keydown', async e => {
+        if (e.key !== 'Enter') return;
+        const q = en(wa.value).trim(), nid = (q.match(/\d{8,10}/) || [])[0], name = q.split('–')[0].trim();
+        const hit = d.others.filter(r => nid ? r.national_id === nid.padStart(10, '0') : r.name === name || r.name.includes(name));
+        if (hit.length !== 1) return toast(hit.length ? 'چند نفر پیدا شد: از فهرست انتخاب کنید' : 'این نفر در پرسنل نیست یا همین حالا در لیست است');
+        await api('weekly_set', { id: hit[0].id, on: 'True' }); wa.value = ''; toast(`${hit[0].name} اضافه شد ✓`); load();
+      });
+      rm.onclick = async () => {
+        const rs = tb.picked().length ? tb.picked() : tb.current() ? [tb.current()] : [];
+        if (!rs.length) return toast('یک نفر را انتخاب کنید');
+        if (!await confirmBox(`${rs.length > 1 ? fa(rs.length) + ' نفر' : `${rs[0].first_name} ${rs[0].last_name}`} از لیست هفتگی حذف شود؟`)) return;
+        for (const r of rs) await api('weekly_set', { id: r.id, on: 'False' });
+        toast('از لیست هفتگی حذف شد'); load();
+      };
+      xl.onclick = async () => { if (await api('weekly_xlsx', {})) toast('فایل اکسل ذخیره شد ✓'); };
+      pdf.onclick = () => d && d.rows.length ? printPdf('لیست هفتگی', true, weeklyHtml(d)) : toast('کسی در لیست نیست');
+      prn.onclick = () => toPrinter(pdf);
+      load();
+    } },
   employees: {
     title: 'پرسنل', sub: 'بانک اطلاعات پرسنل؛ کد ملی کلید هر نفر است',
     build(pg, t) {
@@ -1953,7 +2038,7 @@ ${names}
       load();
     } },
   advances: {
-    title: 'مساعده', sub: 'پیش‌پرداخت حقوق؛ از حقوق همان ماه کسر می‌شود',
+    title: 'مساعده', sub: 'پیش‌پرداخت حقوق؛ از حقوق همان ماه کسر می‌شود · تاریخ، مبلغ، حساب، رسید و توضیحات هر ردیف را می‌شود ویرایش کرد',
     async build(pg, t) {
       let d = await api('advances');
       if (!live(t)) return;
@@ -1962,10 +2047,10 @@ ${names}
       const add = $(`<button class="primary">ثبت مساعده</button>`), refresh = $(`<button>${icon('refresh')} بروزرسانی</button>`); bar.append(refresh, add);
       const k = [stat('جمع مساعده ماه', 'ریال'), stat('تعداد نفرات', 'نفر که مساعده گرفته‌اند'), stat('تعداد پرداخت', 'پرداخت در این ماه'), stat('بدهی همه به ما', 'مساعده کسرنشده + بدهی منتقل‌شده')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
-      const month = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
-        { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1 }, { key: 'status', title: 'وضعیت' },
-        { key: 'account', title: 'حساب / کارت' }, { key: 'receipt', title: 'رسید' }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }],
-        { onOpen: r => receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load), empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
+      const month = table([{ key: 'date', title: 'تاریخ', kind: 'date', edit: 1 }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
+        { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1, edit: 1 }, { key: 'status', title: 'وضعیت' },
+        { key: 'account', title: 'حساب / کارت', edit: 1 }, { key: 'receipt', title: 'رسید', edit: 1 }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات', edit: 1 }],
+        { onEdit: (r, key, v) => api('adv_save', { id: r.id, key, text: v }).then(x => { setTimeout(load, 0); return x; }), onOpen: r => receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load), empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
           add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, name: { type: 'select', options: () => d.people.map(p => [`${p.name} – ${fa(p.national_id)}`, p.id]) },
             amount: { type: 'money' }, account: { type: 'text' }, notes: { type: 'text' } },
             save: async v => {
@@ -2486,7 +2571,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['clipboard-edit', 'weekly'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
@@ -2910,7 +2995,7 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
       [icon('arrow-expand-horizontal') + ' همه ستون‌ها به اندازه متن', () => { [...th.parentNode.cells].forEach(c => saved[tb.dataset.cw + '#' + (c.cellIndex + 1)] !== 0 && fit(tb, c.cellIndex + 1)); done(); }],
       [icon('eye-off') + ' پنهان کردن این ستون', () => { saved[k] = 0; done(); }],
       [icon('format-list-checks') + ' انتخاب ستون‌ها…', () => {  // tick list of every column: ticked = shown (hidden ones keep their header text in textContent)
-        const cs = [...th.parentNode.cells].filter(c => c.textContent.trim()), at = c => tb.dataset.cw + '#' + (c.cellIndex + 1);
+        const cs = [...th.parentNode.cells].filter(c => c.textContent.trim() && !c.classList.contains('pk')), at = c => tb.dataset.cw + '#' + (c.cellIndex + 1);
         dialog('انتخاب ستون‌ها', cs.map(c => ({ key: 'c' + c.cellIndex, type: 'check', text: c.textContent.replace(/[▲▼]/g, '').trim(), value: saved[at(c)] !== 0 })), v => {
           if (!cs.some(c => v['c' + c.cellIndex])) { toast('دست‌کم یک ستون را نگه دارید'); throw 0; }
           cs.forEach(c => { if (!v['c' + c.cellIndex]) saved[at(c)] = 0; else if (saved[at(c)] === 0) delete saved[at(c)]; });
@@ -2939,7 +3024,7 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
     if (tr) {
       tr.dispatchEvent(new MouseEvent('click', { bubbles: true }));  // select the row, like a left click on it (never flips a tick cell)
       if (td && text(td)) items.push([icon('content-copy') + ' کپی «' + esc(text(td).length > 30 ? text(td).slice(0, 30) + '…' : text(td)) + '»', () => copy(text(td))]);
-      items.push([icon('content-copy') + ' کپی کل ردیف', () => copy([...tr.cells].map(text).filter(Boolean).join('\t'))]);
+      items.push([icon('content-copy') + ' کپی کل ردیف', () => copy([...tr.cells].filter(c => !c.classList.contains('pk')).map(text).filter(Boolean).join('\t'))]);
       if (td && td.classList.contains('ed')) items.push([icon('pencil') + ' ویرایش این خانه', () => td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))]);
     }
     const btns = e.target.closest('.dlg') ? [] : pageButtons();  // in a dialog: row actions only

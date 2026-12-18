@@ -199,6 +199,31 @@ jobs:
           name: PileCompile
           path: dotnet/dist/PileCompile.exe
           retention-days: 2
+      - name: Weekly list check (active people by default; taken off / added by hand, also from the phone; Excel written)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'; $env:PILECOMPILE_SAVE_DIR = $d
+          $calls = @(@('weekly', @{}), @('weekly_set', @{ id = 1; on = 'False' }), @('employee_active', @{ id = 2; active = 'False' }),
+            @('employee_active', @{ id = 3; active = 'False' }), @('weekly_set', @{ id = 3; on = 'True' }), @('weekly', @{}), @('weekly_xlsx', @{}))
+          [IO.File]::WriteAllText("$d\wk.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\wk.json", "$d\wk-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $raw = Get-Content "$d\wk-out.json" -Raw -Encoding UTF8; $raw
+          $r = $raw | ConvertFrom-Json
+          for ($i = 0; $i -lt $r.Count; $i++) { if ($r[$i].error) { throw "call $i failed" } }
+          $before = @($r[0].data.rows | ForEach-Object { $_.id }); $after = @($r[5].data.rows | ForEach-Object { $_.id })
+          if ($before -notcontains 1 -or $before -notcontains 2) { throw 'active people missing from the weekly list' }
+          if ($after -contains 1) { throw 'taken off but still listed' }
+          if ($after -contains 2) { throw 'inactive person still listed' }
+          if ($after -notcontains 3) { throw 'added by hand (inactive) but not listed' }
+          if (@($r[5].data.others | Where-Object { $_.id -eq 1 }).Count -ne 1) { throw 'taken-off person not offered to add back' }
+          if (-not (Get-ChildItem $d -Filter '*.xlsx')) { throw 'weekly Excel not written' }
+          $op = @{ device = 'ci'; who = 'ci'; ops = @(@{ id = 'wk1'; kind = 'call'; route = 'weekly_set'; args = @{ id = 1; on = 'True' }; key = @{}; set = @{}; seen = @{}; title = 'x' }) }
+          [IO.File]::WriteAllText("$d\wkop.json", (ConvertTo-Json $op -Depth 6 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--phone-apply', "$d\wkop.json", "$d\wkop-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $o = Get-Content "$d\wkop-out.json" -Raw -Encoding UTF8; $o
+          if (($o | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone weekly_set not applied' }
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

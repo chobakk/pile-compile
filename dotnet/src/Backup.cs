@@ -87,6 +87,9 @@ namespace PileCompile
             Read(outp);  // prove it can be restored before reporting success
             Record(kind, outp, null);
             Log.Write("Backup written: " + outp);
+            if (destDir == Dir)  // user, Dec 2026: backups must never pile up again; keep only the newest 5 in the app's own folder
+                foreach (var f in new DirectoryInfo(Dir).GetFiles("*" + Ext).OrderByDescending(f => f.LastWriteTime).Skip(5))
+                    try { f.Delete(); Log.Write("old backup removed: " + f.Name); } catch { }
             return outp;
         }
 
@@ -151,9 +154,6 @@ namespace PileCompile
             Record("restore", path, "from " + info.Computer);
             return safety;
         }
-
-        /// <summary>One automatic backup per day, on startup.</summary>
-        public static string AutoIfDue() { return IfDue("auto"); }
 
         /// <summary>A backup of this kind unless one was made today ("phone": before the first phone edit of the day).</summary>
         public static string IfDue(string kind)

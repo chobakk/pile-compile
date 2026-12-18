@@ -1,5 +1,5 @@
 // update_service.py: a newer GitHub Release's .exe is downloaded to %LOCALAPPDATA%\PileCompile\PileCompile.new.exe,
-// then a batch file swaps it in after this process exits and starts it. The DB beside the exe is backed up first, never touched.
+// then a batch file swaps it in after this process exits and starts it. The DB beside the exe is never touched (no backup: user 2026-12-17, it cost ~50 s per update).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -92,7 +92,6 @@ namespace PileCompile
             var n = Pending();
             if (n == null) throw new InvalidOperationException("نسخه جدیدی برای نصب نیست");
             File.WriteAllText(TriedFile, File.ReadAllText(Staged(".new.version")).Trim());
-            Backup.Create("pre_update");
             // old copy stays beside the exe (a same-drive rename, not a move to C:); a failed swap drops .new.version so the next start opens instead of looping
             var bat = Staged("-update.bat"); var old = Exe + ".old";
             File.WriteAllText(bat, "@echo off\r\nchcp 65001 >nul\r\n:wait\r\ntimeout /t 1 /nobreak >nul\r\n" +
@@ -102,9 +101,21 @@ namespace PileCompile
         }
 
         /// <summary>Background: check, then download; the page installs it when no dialog is open (watch_updates).</summary>
+        // this version runs, so the update files behind it are no longer needed (user, 2026-12-18: remove old updates);
+        // .tried stays only while it names a newer version, so a failed install still isn't retried in a loop
+        static bool cleaned;
+        static void Cleanup()
+        {
+            var t = File.Exists(TriedFile) ? File.ReadAllText(TriedFile).Trim() : null;
+            var gone = new List<string> { Exe + ".old", Staged(".new.exe"), Staged(".new.version"), Staged(".download"), Staged(".bad-download"), Staged("-update.bat") };
+            if (t != null && Cmp(Ver(t), Ver(App.Version)) <= 0) gone.Add(TriedFile);
+            foreach (var f in gone) if (File.Exists(f)) try { File.Delete(f); Log.Write("update leftover removed: " + f); } catch (Exception e) { Log.Write("update leftover kept: " + f + " " + e.Message); }
+        }
+
         public static void CheckAndFetchAsync()
         {
             if (State == "checking" || State == "downloading" || Pending() != null) return;
+            if (!cleaned) { cleaned = true; Cleanup(); }  // first check of this run, a few seconds after the window opened fine
             State = "checking";
             var repo = Repo;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>

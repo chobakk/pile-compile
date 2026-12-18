@@ -286,9 +286,9 @@ namespace PileCompile
                 var marks = (Row)e["marks"];
                 var today = DateTime.Today.ToString("yyyy-MM-dd");
                 var cells = days.Select(d => marks.ContainsKey(d) ? 1L : string.CompareOrdinal(d, today) <= 0 ? (object)0L : null).ToList();  // future days blank
-                var line = new List<Xlsx.Cell> { new Xlsx.Cell((long)++n), new Xlsx.Cell(e["name"]), new Xlsx.Cell(e["national_id"], 5) };
-                line.AddRange(cells.Select(c => new Xlsx.Cell(c)));
-                line.Add(new Xlsx.Cell((long)cells.Count(c => c is long && (long)c == 1)));
+                var line = new List<Xlsx.Cell> { new Xlsx.Cell((long)++n, Xlsx.Body), new Xlsx.Cell(e["name"], Xlsx.Body), new Xlsx.Cell(e["national_id"], Xlsx.Text) };
+                line.AddRange(cells.Select(c => new Xlsx.Cell(c, Xlsx.Body)));
+                line.Add(new Xlsx.Cell((long)cells.Count(c => c is long && (long)c == 1), Xlsx.Bold));
                 rows.Add(line);
             }
             var widths = new double[days.Count + 4];

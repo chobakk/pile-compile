@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.51";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.69";  // env: test-only, to exercise the updater
         public const string Schema = "0014";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -113,6 +113,8 @@ namespace PileCompile
                     Migrate.RepairDates(Api.Db);
                 }
                 Migrate.Seed(Api.Db);  // seed_defaults: only adds missing master data
+                try { Money.RecalcOnce(); } catch (Exception e) { Log.Write("recalc once failed: " + e); }
+                try { Money.RecalcAbanOnce(); } catch (Exception e) { Log.Write("recalc aban failed: " + e); }
                 // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)
                 int q = Array.IndexOf(args, "--api");
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
@@ -137,7 +139,6 @@ namespace PileCompile
                 if (k >= 0) MainForm.ShotDir = args[k + 1];
                 if (k < 0 && i < 0)  // the real app only: tests on a DB copy never back up or update
                 {
-                    try { Backup.AutoIfDue(); } catch (Exception e) { Log.Write("auto backup failed: " + e); }
                     if (Update.Pending() != null)  // a new version is waiting: install it before opening (it restarts by itself)
                         try { Update.InstallAndRestart(); Installing(); return 0; } catch (Exception e) { Log.Write("update install failed: " + e); }
                     try { DataPack.ApplyIfNew(null); } catch (Exception e) { Log.Write("data pack failed: " + e); Fail("ورود اطلاعات همراه این نسخه انجام نشد:\n" + e.Message); }

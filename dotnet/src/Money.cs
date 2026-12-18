@@ -432,6 +432,20 @@ namespace PileCompile
             Db.Exec("INSERT INTO app_setting(key, value) VALUES('recalc_1405_7', '1')");
         }
 
+        /// <summary>1.9.68, once: the user asked (2026-12-18) to recalculate all of آبان 1405 for everyone from today's تولید پرسنل. Backup first.</summary>
+        public static void RecalcAbanOnce()
+        {
+            if (Db.Scalar("SELECT 1 FROM app_setting WHERE key='recalc_1405_8'") != null) return;
+            if (Db.Scalar("SELECT 1 FROM payroll_record WHERE year=1405 AND month=8") != null)  // a new workplace has no آبان: nothing to back up or redo
+            {
+                Backup.Create("pre_recalc");
+                ComputePayroll(1405, 8);
+                Api.AddAudit("update", "payroll", "PayrollRecord", null, null, null, "recalculated all of 1405/8 (user request)", "آبان ۱۴۰۵ برای همه دوباره حساب شد");
+                Log.Write("recalc 1405/8 done");
+            }
+            Db.Exec("INSERT INTO app_setting(key, value) VALUES('recalc_1405_8', '1')");
+        }
+
         public static void EnsurePayroll(int[] until) { foreach (var ym in AppMonths(until)) ComputePayroll(ym[0], ym[1]); }
 
         public static void SetPayrollInput(long employeeId, int year, int month, string key, double? value)

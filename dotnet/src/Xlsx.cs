@@ -13,36 +13,47 @@ namespace PileCompile
 {
     public static class Xlsx
     {
-        // style ids: 0 plain, 1 title (bold 14), 2 header (white on #1F2937), 3 #,##0, 4 #,##0.##, 5 text (@), 6 bold, 7 bold #,##0
-        public const int Plain = 0, Title = 1, Header = 2, Int = 3, Dec = 4, Text = 5, Bold = 6, BoldInt = 7;
+        // font: Tahoma, on every Windows PC (Vazirmatn is only inside the app, so Excel fell back). style ids: 0 plain, 1 title (bold 16 navy), 2 header (white on navy, bordered), 3 #,##0, 4 #,##0.##, 5 text (@), 6 total label, 7 total #,##0,
+        // 8 subtitle (grey 10), 9 body (general), 10 total #,##0.##; 3-7 and 9 have thin borders
+        public const int Plain = 0, Title = 1, Header = 2, Int = 3, Dec = 4, Text = 5, Bold = 6, BoldInt = 7, Sub = 8, Body = 9, BoldDec = 10;
         public class Cell { public object V; public int S; public Cell(object v, int s = 0) { V = v; S = s; } }
 
+        const string B = @" borderId=""1"" applyBorder=""1"" applyAlignment=""1""><alignment vertical=""center""/></xf>";
         const string Styles = @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
 <styleSheet xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"">
 <numFmts count=""1""><numFmt numFmtId=""164"" formatCode=""#,##0.##""/></numFmts>
-<fonts count=""4""><font><sz val=""11""/><name val=""Vazirmatn""/></font><font><b/><sz val=""14""/><name val=""Vazirmatn""/></font>
-<font><b/><sz val=""11""/><color rgb=""FFFFFFFF""/><name val=""Vazirmatn""/></font><font><b/><sz val=""11""/><name val=""Vazirmatn""/></font></fonts>
-<fills count=""3""><fill><patternFill patternType=""none""/></fill><fill><patternFill patternType=""gray125""/></fill>
-<fill><patternFill patternType=""solid""><fgColor rgb=""FF1F2937""/></patternFill></fill></fills>
-<borders count=""1""><border/></borders><cellStyleXfs count=""1""><xf/></cellStyleXfs>
-<cellXfs count=""8""><xf/><xf fontId=""1"" applyFont=""1""/>
-<xf fontId=""2"" fillId=""2"" applyFont=""1"" applyFill=""1"" applyAlignment=""1""><alignment horizontal=""center"" vertical=""center"" wrapText=""1""/></xf>
-<xf numFmtId=""3"" applyNumberFormat=""1""/><xf numFmtId=""164"" applyNumberFormat=""1""/><xf numFmtId=""49"" applyNumberFormat=""1""/>
-<xf fontId=""3"" applyFont=""1""/><xf fontId=""3"" numFmtId=""3"" applyFont=""1"" applyNumberFormat=""1""/></cellXfs></styleSheet>";
+<fonts count=""5""><font><sz val=""11""/><name val=""Tahoma""/></font><font><b/><sz val=""16""/><color rgb=""FF1F4E79""/><name val=""Tahoma""/></font>
+<font><b/><sz val=""11""/><color rgb=""FFFFFFFF""/><name val=""Tahoma""/></font><font><b/><sz val=""11""/><name val=""Tahoma""/></font>
+<font><sz val=""10""/><color rgb=""FF6B7280""/><name val=""Tahoma""/></font></fonts>
+<fills count=""4""><fill><patternFill patternType=""none""/></fill><fill><patternFill patternType=""gray125""/></fill>
+<fill><patternFill patternType=""solid""><fgColor rgb=""FF1F4E79""/></patternFill></fill><fill><patternFill patternType=""solid""><fgColor rgb=""FFDDEBF7""/></patternFill></fill></fills>
+<borders count=""2""><border/><border><left style=""thin""><color rgb=""FFC9D3E0""/></left><right style=""thin""><color rgb=""FFC9D3E0""/></right>
+<top style=""thin""><color rgb=""FFC9D3E0""/></top><bottom style=""thin""><color rgb=""FFC9D3E0""/></bottom><diagonal/></border></borders>
+<cellStyleXfs count=""1""><xf/></cellStyleXfs>
+<cellXfs count=""11""><xf/><xf fontId=""1"" applyFont=""1"" applyAlignment=""1""><alignment vertical=""center""/></xf>
+<xf fontId=""2"" fillId=""2"" borderId=""1"" applyFont=""1"" applyFill=""1"" applyBorder=""1"" applyAlignment=""1""><alignment horizontal=""center"" vertical=""center"" wrapText=""1""/></xf>
+<xf numFmtId=""3"" applyNumberFormat=""1""" + B + @"<xf numFmtId=""164"" applyNumberFormat=""1""" + B + @"<xf numFmtId=""49"" applyNumberFormat=""1""" + B + @"
+<xf fontId=""3"" fillId=""3"" applyFont=""1"" applyFill=""1""" + B + @"<xf fontId=""3"" fillId=""3"" numFmtId=""3"" applyFont=""1"" applyFill=""1"" applyNumberFormat=""1""" + B + @"
+<xf fontId=""4"" applyFont=""1""/><xf" + B + @"<xf fontId=""3"" fillId=""3"" numFmtId=""164"" applyFont=""1"" applyFill=""1"" applyNumberFormat=""1""" + B + @"</cellXfs>
+<cellStyles count=""1""><cellStyle name=""Normal"" xfId=""0"" builtinId=""0""/></cellStyles><dxfs count=""1""><dxf><fill><patternFill patternType=""solid""><bgColor rgb=""FFF3F7FB""/></patternFill></fill></dxf></dxfs></styleSheet>";
 
         static string Col(int i) { var s = ""; for (i++; i > 0; i = (i - 1) / 26) s = (char)('A' + (i - 1) % 26) + s; return s; }
 
-        public static void Write(string path, string sheet, List<List<Cell>> rows, double[] widths, string freeze)
+        /// <summary>head: index of the header row (rows above it are title lines, merged across the table); total: last row is a totals row.
+        /// Adds the filter on the header, banded data rows, landscape fit-to-width printing with the header repeated on every page.</summary>
+        public static void Write(string path, string sheet, List<List<Cell>> rows, double[] widths, string freeze, int head = 0, bool total = false)
         {
+            int ncol = rows.Count > head ? rows[head].Count : 1, last = rows.Count - (total ? 1 : 0);  // last: 1-based last data row
+            string lc = Col(Math.Max(ncol, 1) - 1), filter = "A" + (head + 1) + ":" + lc + Math.Max(last, head + 1);
             var x = new StringBuilder();
             x.Append(@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><worksheet xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"">");
-            x.Append(@"<sheetViews><sheetView rightToLeft=""1"" workbookViewId=""0"">");
+            x.Append(@"<sheetPr><pageSetUpPr fitToPage=""1""/></sheetPr><sheetViews><sheetView rightToLeft=""1"" workbookViewId=""0"">");
             if (freeze != null)
             {
                 int c = freeze[0] - 'A', r = int.Parse(freeze.Substring(1)) - 1;
                 x.Append("<pane " + (c > 0 ? "xSplit=\"" + c + "\" " : "") + "ySplit=\"" + r + "\" topLeftCell=\"" + freeze + "\" activePane=\"bottomLeft\" state=\"frozen\"/>");
             }
-            x.Append("</sheetView></sheetViews>");
+            x.Append(@"</sheetView></sheetViews><sheetFormatPr defaultRowHeight=""20"" customHeight=""1""/>");
             if (widths != null)
             {
                 x.Append("<cols>");
@@ -52,7 +63,7 @@ namespace PileCompile
             x.Append("<sheetData>");
             for (int r = 0; r < rows.Count; r++)
             {
-                x.Append("<row r=\"" + (r + 1) + "\">");
+                x.Append("<row r=\"" + (r + 1) + "\"" + (r == head || r == 0 ? " ht=\"30\" customHeight=\"1\"" : "") + ">");
                 for (int c = 0; c < rows[r].Count; c++)
                 {
                     var cell = rows[r][c];
@@ -65,7 +76,12 @@ namespace PileCompile
                 }
                 x.Append("</row>");
             }
-            x.Append("</sheetData></worksheet>");
+            x.Append("</sheetData><autoFilter ref=\"" + filter + "\"/>");
+            if (head > 0) { x.Append("<mergeCells count=\"" + head + "\">"); for (int r = 1; r <= head; r++) x.Append("<mergeCell ref=\"A" + r + ":" + lc + r + "\"/>"); x.Append("</mergeCells>"); }
+            if (last > head + 2)  // banding: every other data row
+                x.Append("<conditionalFormatting sqref=\"A" + (head + 2) + ":" + lc + last + "\"><cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><formula>MOD(ROW(),2)=" + ((head + 3) % 2) + "</formula></cfRule></conditionalFormatting>");
+            x.Append(@"<printOptions horizontalCentered=""1""/><pageMargins left=""0.4"" right=""0.4"" top=""0.5"" bottom=""0.5"" header=""0.3"" footer=""0.3""/>");
+            x.Append(@"<pageSetup paperSize=""9"" orientation=""landscape"" fitToWidth=""1"" fitToHeight=""0""/><headerFooter><oddFooter>&amp;C&amp;P / &amp;N</oddFooter></headerFooter></worksheet>");
             var name = SecurityElement.Escape(new string(sheet.Where(ch => "[]:*?/\\".IndexOf(ch) < 0).ToArray()).Substring(0, Math.Min(31, sheet.Length)));
             var tmp = path + ".tmp";
             using (var fs = File.Create(tmp))
@@ -73,7 +89,7 @@ namespace PileCompile
             {
                 Put(z, "[Content_Types].xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Types xmlns=""http://schemas.openxmlformats.org/package/2006/content-types""><Default Extension=""rels"" ContentType=""application/vnd.openxmlformats-package.relationships+xml""/><Default Extension=""xml"" ContentType=""application/xml""/><Override PartName=""/xl/workbook.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml""/><Override PartName=""/xl/worksheets/sheet1.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml""/><Override PartName=""/xl/styles.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml""/></Types>");
                 Put(z, "_rels/.rels", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Relationships xmlns=""http://schemas.openxmlformats.org/package/2006/relationships""><Relationship Id=""rId1"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"" Target=""xl/workbook.xml""/></Relationships>");
-                Put(z, "xl/workbook.xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><workbook xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"" xmlns:r=""http://schemas.openxmlformats.org/officeDocument/2006/relationships""><sheets><sheet name=""" + name + @""" sheetId=""1"" r:id=""rId1""/></sheets></workbook>");
+                Put(z, "xl/workbook.xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><workbook xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"" xmlns:r=""http://schemas.openxmlformats.org/officeDocument/2006/relationships""><sheets><sheet name=""" + name + @""" sheetId=""1"" r:id=""rId1""/></sheets><definedNames><definedName name=""_xlnm._FilterDatabase"" localSheetId=""0"" hidden=""1"">'" + name.Replace("'", "''") + "'!$A$" + (head + 1) + ":$" + lc + "$" + Math.Max(last, head + 1) + @"</definedName><definedName name=""_xlnm.Print_Titles"" localSheetId=""0"">'" + name.Replace("'", "''") + "'!$" + (head + 1) + ":$" + (head + 1) + @"</definedName></definedNames></workbook>");
                 Put(z, "xl/_rels/workbook.xml.rels", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Relationships xmlns=""http://schemas.openxmlformats.org/package/2006/relationships""><Relationship Id=""rId1"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"" Target=""worksheets/sheet1.xml""/><Relationship Id=""rId2"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"" Target=""styles.xml""/></Relationships>");
                 Put(z, "xl/styles.xml", Styles);
                 Put(z, "xl/worksheets/sheet1.xml", x.ToString());
@@ -88,29 +104,32 @@ namespace PileCompile
         }
 
         /// <summary>utils/excel.export_table: title, date line, header, rows, totals, widths, freeze A4. kinds per column (nid = text).</summary>
-        public static void ExportTable(string path, string title, List<string> headers, List<string> kinds, List<bool> totals, List<List<object>> data, string filters)
+        public static void ExportTable(string path, string title, List<string> headers, List<string> kinds, List<bool> totals, List<List<object>> data, string filters, string place = null)
         {
             var rows = new List<List<Cell>> { new List<Cell> { new Cell(title, Title) } };
             int y, m, d;
             Jalali.FromDate(DateTime.Now, out y, out m, out d);
-            rows.Add(new List<Cell> { new Cell(filters ?? string.Format("تاریخ خروجی: {0:0000}/{1:00}/{2:00} {3:HH:mm}", y, m, d, DateTime.Now)) });
+            var line = filters ?? string.Format("تاریخ خروجی: {0:0000}/{1:00}/{2:00} {3:HH:mm}", y, m, d, DateTime.Now);
+            rows.Add(new List<Cell> { new Cell((place != null ? "کارگاه: " + place + "   •   " : "") + line + "   •   " + data.Count.ToString("#,##0") + " ردیف", Sub) });
             rows.Add(headers.Select(h => new Cell(h, Header)).ToList());
             foreach (var r in data)
                 rows.Add(r.Select((v, i) =>
                 {
-                    if (v == null) return new Cell(null);
+                    if (v == null) return new Cell(null, Body);
                     if (kinds[i] == "nid") return new Cell(v.ToString(), Text);
-                    if (v is string) return new Cell(v);
-                    if (v is bool) return new Cell((bool)v ? "✔" : "✖");
+                    if (v is string) return new Cell(v, Body);
+                    if (v is bool) return new Cell((bool)v ? "✔" : "✖", Body);
                     double dv = Convert.ToDouble(v);
                     return new Cell(dv, dv % 1 != 0 ? Dec : Int);
                 }).ToList());
             if (totals.Any(x => x) && data.Count > 0)
                 rows.Add(headers.Select((h, i) => i == 0 ? new Cell("جمع", Bold) : totals[i]
-                    ? new Cell(data.Where(r => r[i] != null && !(r[i] is string) && !(r[i] is bool)).Sum(r => Convert.ToDouble(r[i])), BoldInt) : new Cell(null)).ToList());
-            var widths = headers.Select((h, i) => Math.Min(Math.Max(Math.Max(h.Length, data.Take(500).Select(r => r[i] == null ? 0 : r[i].ToString().Length).DefaultIfEmpty(0).Max()) + 3, 8), 45) * 1.0).ToArray();
-            Write(path, title, rows, widths, "A4");
+                    ? Total(data.Where(r => r[i] != null && !(r[i] is string) && !(r[i] is bool)).Sum(r => Convert.ToDouble(r[i]))) : new Cell(null, Bold)).ToList());
+            var widths = headers.Select((h, i) => Math.Min(Math.Max(Math.Max(h.Length, data.Take(500).Select(r => r[i] == null ? 0 : r[i] is string || r[i] is bool ? r[i].ToString().Length : Convert.ToDouble(r[i]).ToString("#,##0.##").Length).DefaultIfEmpty(0).Max()) + 3, 8), 45) * 1.0).ToArray();
+            Write(path, title, rows, widths, "A4", 2, totals.Any(x => x) && data.Count > 0);
         }
+
+        static Cell Total(double v) { v = Math.Round(v, 2); return new Cell(v, v % 1 != 0 ? BoldDec : BoldInt); }  // round: float sums like 215.40000000000003
 
         /// <summary>A copy of a template workbook with some cells replaced, everything else (styles, merges, signatures, print setup) kept.
         /// cells: sheet part (e.g. xl/worksheets/sheet1.xml) -> cell ref -> string / number / null (empty). Formulas recalculate when Excel opens it.</summary>

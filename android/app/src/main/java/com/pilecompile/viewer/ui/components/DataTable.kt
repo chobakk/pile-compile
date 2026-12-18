@@ -45,6 +45,10 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
     var sortKey by remember(table.cols) { mutableStateOf<String?>(null) }
     var asc by remember(table.cols) { mutableStateOf(true) }
     var open by remember { mutableStateOf<Rec?>(null) }
+    // select box at the start of every row (as on the PC): ticked rows are counted and the totals row adds only them
+    val pos = remember(table) { java.util.IdentityHashMap<Rec, Int>().apply { table.rows.forEachIndexed { i, r -> put(r, i) } } }
+    var picked by remember(table) { mutableStateOf(setOf<Int>()) }
+    val tick = 44.dp
 
     val rows = remember(table, query, sortKey, asc) {
         val q = query.trim()
@@ -64,7 +68,11 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
             (longest * 8 + 28).coerceIn(64, 260).dp
         }
     }
-    val total = widths.fold(0.dp) { a, b -> a + b }
+    val total = widths.fold(tick) { a, b -> a + b }
+    val sel = rows.filter { pos[it] in picked }
+    val box: @Composable (Boolean, () -> Unit) -> Unit = { on, flip ->
+        Box(Modifier.width(tick), contentAlignment = Alignment.Center) { Checkbox(on, { flip() }, colors = CheckboxDefaults.colors(checkedColor = Accent)) }
+    }
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +84,7 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
                     unfocusedContainerColor = Surface, focusedContainerColor = Surface),
             )
             Spacer(Modifier.width(10.dp))
-            Text("${rows.size.fa()} ردیف", color = TextMuted, style = MaterialTheme.typography.labelMedium)
+            Text("${rows.size.fa()} ردیف" + if (sel.isNotEmpty()) " · ${sel.size.fa()} انتخاب‌شده" else "", color = TextMuted, style = MaterialTheme.typography.labelMedium)
         }
         if (table.rows.isEmpty()) {
             Empty(table.empty)
@@ -86,7 +94,9 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
             .horizontalScroll(rememberScrollState())) {
             LazyColumn(Modifier.width(total).fillMaxHeight()) {
                 stickyHeader {
-                    Row(Modifier.background(SurfaceVariant)) {
+                    Row(Modifier.background(SurfaceVariant), verticalAlignment = Alignment.CenterVertically) {
+                        val all = rows.isNotEmpty() && sel.size == rows.size
+                        box(all) { picked = if (all) picked - rows.mapNotNull { pos[it] }.toSet() else picked + rows.mapNotNull { pos[it] } }
                         table.cols.forEachIndexed { i, c ->
                             val arrow = if (sortKey == c.key) (if (asc) " ▲" else " ▼") else ""
                             Text(c.title + arrow, Modifier.width(widths[i]).clickable {
@@ -97,7 +107,9 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
                     }
                 }
                 itemsIndexed(rows) { n, row ->
-                    Row(Modifier.background(if (n % 2 == 0) Surface else Background).clickable { open = row }) {
+                    Row(Modifier.background(if (n % 2 == 0) Surface else Background).clickable { open = row }, verticalAlignment = Alignment.CenterVertically) {
+                        val p = pos[row] ?: -1
+                        box(p in picked) { picked = if (p in picked) picked - p else picked + p }
                         table.cols.forEachIndexed { i, c ->
                             Text(cell(c.kind, row[c.key]), Modifier.width(widths[i]).padding(horizontal = 10.dp, vertical = 9.dp),
                                 style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -107,8 +119,9 @@ fun DataTable(table: Table, modifier: Modifier = Modifier) {
                 }
                 if (table.cols.any { it.total }) item {
                     Row(Modifier.background(SurfaceVariant)) {
+                        Spacer(Modifier.width(tick))
                         table.cols.forEachIndexed { i, c ->
-                            Text(if (c.total) rows.sumOf { it[c.key].num() }.fa() else if (i == 0) "جمع" else "",
+                            Text(if (c.total) sel.ifEmpty { rows }.sumOf { it[c.key].num() }.fa() else if (i == 0) "جمع" else "",
                                 Modifier.width(widths[i]).padding(horizontal = 10.dp, vertical = 10.dp),
                                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Accent)
                         }

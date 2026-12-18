@@ -64,6 +64,8 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   const box = el.querySelector('.scroll'), count = el.querySelector('.count'), q = el.querySelector('.search');
   let rows = [], shown = [], sortKey = null, asc = true, sel = null;
   const addVals = {};
+  const pk = !cols.some(c => c.key === 'pick');  // every table opens with a select box (tables with their own «pick» tick keep theirs)
+  const picked = () => shown.filter(r => r._pk);
   const center = k => k && k !== 'text';
   const cell = (c, v) => {
     if (v == null || v === '') return '';
@@ -78,10 +80,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     const needle = q ? key(q.value) : '';
     shown = needle ? rows.filter(r => cols.some(c => key(r[c.key]).includes(needle))) : rows.slice();
     if (sortKey) shown.sort((a, b) => { const x = a[sortKey] ?? '', y = b[sortKey] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
-    count.textContent = fa(shown.length) + ' ردیف';
+    const np = picked().length, sum = np ? picked() : shown;  // ticked rows: the totals row adds only them
+    count.textContent = fa(shown.length) + ' ردیف' + (np ? ` · ${fa(np)} انتخاب‌شده` : '');
     if (!rows.length && !add && !plus) { box.innerHTML = `<div class="empty">${icon(empty[0])}<b>${esc(empty[1])}</b><br>${esc(empty[2])}</div>`; return; }
-    const tail = add || plus ? '<td></td>' : '';
-    const tot = cols.some(c => c.total) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(shown.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
+    const tail = add || plus ? '<td></td>' : '', lead = pk ? '<td></td>' : '';
+    const tot = cols.some(c => c.total) ? `<tfoot><tr>${lead}${cols.map((c, i) => `<td class="${center(c.kind) ? 'c' : ''}">${c.total ? num(sum.reduce((s, r) => s + (+r[c.key] || 0), 0)) : i === 0 ? 'جمع' : ''}</td>`).join('')}${tail}</tr></tfoot>` : '';
     const addInput = (k, f) => {
       const v = addVals[k] ?? f.value ?? '';
       if (f.type === 'select') {  // type-to-find: part of the name or national ID, ↑↓ to choose, ← or Enter to take it
@@ -91,10 +94,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       if (f.list) return `<input data-add="${k}" value="${esc(fa(v))}" list="dl-${k}"><datalist id="dl-${k}">${f.list().map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
       return `<input data-add="${k}" value="${esc(fa(v))}" ${f.type === 'date' ? 'data-date placeholder="۱۴۰۵/۰۹/۰۱"' : ''} ${f.type === 'num' || f.type === 'money' ? 'class="numin"' : ''}>`;
     };
-    const addRow = add ? `<tr class="addrow">${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (+، یا Enter در خانه آخر)">${icon('plus')}</button></td></tr>` : '';
+    const addRow = add ? `<tr class="addrow">${lead}${cols.map(c => `<td>${add.fields[c.key] ? addInput(c.key, add.fields[c.key]) : ''}</td>`).join('')}<td class="addcell"><button type="button" class="primary plus" title="افزودن این ردیف (+، یا Enter در خانه آخر)">${icon('plus')}</button></td></tr>` : '';
     // shortcut: plain DOM rows (fine for the ~3000-row audit log); switch to windowed rendering if a page passes ~20k rows
-    box.innerHTML = `<table><thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
-      <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${cols.map(c =>
+    box.innerHTML = `<table><thead><tr>${pk ? `<th data-k="_pk" class="c pk" title="انتخاب همه">${shown.length && np === shown.length ? '☑' : '☐'}</th>` : ''}${cols.map(c => `<th data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}">${esc(c.title)}${sortKey === c.key ? `<span class="arrow"> ${asc ? '▲' : '▼'}</span>` : ''}</th>`).join('')}${add || plus ? `<th class="plusth"><button type="button" class="primary plus" title="افزودن">${icon('plus')}</button></th>` : ''}</tr></thead>
+      <tbody>${shown.map((r, i) => `<tr data-i="${i}" class="${r._color || ''}${r === sel ? ' sel' : ''}"${r._tip ? ` title="${esc(r._tip)}"` : ''}>${pk ? `<td class="c pk">${r._pk ? '☑' : '☐'}</td>` : ''}${cols.map(c =>
         `<td data-k="${c.key}" class="${center(c.kind) ? 'c' : ''}${c.edit && onEdit && r._editable !== false ? (c.kind === 'tick' ? ' ed tick' : ' ed') : ''}${c.kind === 'bool' && r._color !== 'muted' ? (r[c.key] ? ' yes' : ' no') : ''}">${cellOf(c, r[c.key])}</td>`).join('')}${tail}</tr>`).join('')}${addRow}</tbody>${tot}</table>`;
     onDraw && onDraw();
     mark();
@@ -107,9 +110,11 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
       const f = box.querySelector('tr.addrow [data-add]:not([data-date])'); if (f) { f.scrollIntoView({ block: 'nearest' }); f.focus(); }
       return;
     }
+    if (e.target.closest('th.pk')) { const all = picked().length < shown.length; shown.forEach(r => r._pk = all); return draw(); }
     const th = e.target.closest('th');
     if (th) { const k = th.dataset.k; if (!k) return; asc = sortKey === k ? !asc : true; sortKey = k; return draw(); }
     const tr = e.target.closest('tr[data-i]');
+    if (tr && e.target.closest('td.pk')) { const r = shown[tr.dataset.i]; r._pk = !r._pk; return draw(); }
     if (tr) {
       sel = shown[tr.dataset.i]; box.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onPick && onPick(sel);
       const td = e.target.closest('td.ed');
@@ -119,7 +124,7 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
   });
   box.addEventListener('dblclick', e => {
     const tr = e.target.closest('tr[data-i]'), td = e.target.closest('td.ed');
-    if (!tr || e.target.closest('input')) return;
+    if (!tr || e.target.closest('input, td.pk')) return;
     if (td && (cols.find(c => c.key === td.dataset.k) || {}).kind === 'tick') return;  // the clicks already flipped it
     if (!td) return onOpen && onOpen(shown[tr.dataset.i]);
     edit(td, null);
@@ -251,10 +256,10 @@ function table(cols, { empty = ['table-off', 'داده‌ای نیست', ''], se
     box.addEventListener('input', e => { const i = e.target.closest('input[data-add].numin'); if (i && add.fields[i.dataset.add].type === 'money') { const d = en(i.value).replace(/\D/g, ''); i.value = d ? num(d) : ''; addVals[i.dataset.add] = i.value; } });
   }
   if (q) q.addEventListener('input', draw);
-  el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, shown);
+  el.querySelector('.xl').onclick = () => exportXlsx(title || document.getElementById('title').textContent, cols, picked().length ? picked() : shown);  // ticked rows only, when any
   el.set = r => { rows = r || []; sel = null; draw(); };
   el.current = () => sel;
-  el.rows = () => shown; el.cols = cols;
+  el.rows = () => shown; el.cols = cols; el.picked = picked;
   return el;
 }
 
@@ -2943,7 +2948,7 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
       [icon('arrow-expand-horizontal') + ' همه ستون‌ها به اندازه متن', () => { [...th.parentNode.cells].forEach(c => saved[tb.dataset.cw + '#' + (c.cellIndex + 1)] !== 0 && fit(tb, c.cellIndex + 1)); done(); }],
       [icon('eye-off') + ' پنهان کردن این ستون', () => { saved[k] = 0; done(); }],
       [icon('format-list-checks') + ' انتخاب ستون‌ها…', () => {  // tick list of every column: ticked = shown (hidden ones keep their header text in textContent)
-        const cs = [...th.parentNode.cells].filter(c => c.textContent.trim()), at = c => tb.dataset.cw + '#' + (c.cellIndex + 1);
+        const cs = [...th.parentNode.cells].filter(c => c.textContent.trim() && !c.classList.contains('pk')), at = c => tb.dataset.cw + '#' + (c.cellIndex + 1);
         dialog('انتخاب ستون‌ها', cs.map(c => ({ key: 'c' + c.cellIndex, type: 'check', text: c.textContent.replace(/[▲▼]/g, '').trim(), value: saved[at(c)] !== 0 })), v => {
           if (!cs.some(c => v['c' + c.cellIndex])) { toast('دست‌کم یک ستون را نگه دارید'); throw 0; }
           cs.forEach(c => { if (!v['c' + c.cellIndex]) saved[at(c)] = 0; else if (saved[at(c)] === 0) delete saved[at(c)]; });
@@ -2972,7 +2977,7 @@ document.addEventListener('keydown', e => { if (dpEl && (e.key === 'Escape' || e
     if (tr) {
       tr.dispatchEvent(new MouseEvent('click', { bubbles: true }));  // select the row, like a left click on it (never flips a tick cell)
       if (td && text(td)) items.push([icon('content-copy') + ' کپی «' + esc(text(td).length > 30 ? text(td).slice(0, 30) + '…' : text(td)) + '»', () => copy(text(td))]);
-      items.push([icon('content-copy') + ' کپی کل ردیف', () => copy([...tr.cells].map(text).filter(Boolean).join('\t'))]);
+      items.push([icon('content-copy') + ' کپی کل ردیف', () => copy([...tr.cells].filter(c => !c.classList.contains('pk')).map(text).filter(Boolean).join('\t'))]);
       if (td && td.classList.contains('ed')) items.push([icon('pencil') + ' ویرایش این خانه', () => td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))]);
     }
     const btns = e.target.closest('.dlg') ? [] : pageButtons();  // in a dialog: row actions only

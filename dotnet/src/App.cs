@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.63";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.64";  // env: test-only, to exercise the updater
         public const string Schema = "0014";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -113,6 +113,7 @@ namespace PileCompile
                     Migrate.RepairDates(Api.Db);
                 }
                 Migrate.Seed(Api.Db);  // seed_defaults: only adds missing master data
+                try { Money.RecalcOnce(); } catch (Exception e) { Log.Write("recalc once failed: " + e); }
                 // --api <route> <json> <outfile>: test-only, writes one route's JSON (parity checks against the Python app)
                 int q = Array.IndexOf(args, "--api");
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }

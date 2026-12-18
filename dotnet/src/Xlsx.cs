@@ -37,13 +37,14 @@ namespace PileCompile
 <xf fontId=""4"" applyFont=""1""/><xf" + B + @"<xf fontId=""3"" fillId=""3"" numFmtId=""164"" applyFont=""1"" applyFill=""1"" applyNumberFormat=""1""" + B + @"</cellXfs>
 <cellStyles count=""1""><cellStyle name=""Normal"" xfId=""0"" builtinId=""0""/></cellStyles><dxfs count=""1""><dxf><fill><patternFill patternType=""solid""><bgColor rgb=""FFF3F7FB""/></patternFill></fill></dxf></dxfs></styleSheet>";
 
-        static string Col(int i) { var s = ""; for (i++; i > 0; i = (i - 1) / 26) s = (char)('A' + (i - 1) % 26) + s; return s; }
+        public static string Col(int i) { var s = ""; for (i++; i > 0; i = (i - 1) / 26) s = (char)('A' + (i - 1) % 26) + s; return s; }
 
         /// <summary>head: index of the header row (rows above it are title lines, merged across the table); total: last row is a totals row.
         /// Adds the filter on the header, banded data rows, landscape fit-to-width printing with the header repeated on every page.</summary>
-        public static void Write(string path, string sheet, List<List<Cell>> rows, double[] widths, string freeze, int head = 0, bool total = false)
+        public static void Write(string path, string sheet, List<List<Cell>> rows, double[] widths, string freeze, int head = 0, bool total = false, List<string> merges = null)
         {
             int ncol = rows.Count > head ? rows[head].Count : 1, last = rows.Count - (total ? 1 : 0);  // last: 1-based last data row
+            int top = Enumerable.Range(0, head + 1).First(r => r == head || rows[r].Count > 1) + 1;  // first header row (1-based), repeated on every printed page
             string lc = Col(Math.Max(ncol, 1) - 1), filter = "A" + (head + 1) + ":" + lc + Math.Max(last, head + 1);
             var x = new StringBuilder();
             x.Append(@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><worksheet xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"">");
@@ -77,7 +78,9 @@ namespace PileCompile
                 x.Append("</row>");
             }
             x.Append("</sheetData><autoFilter ref=\"" + filter + "\"/>");
-            if (head > 0) { x.Append("<mergeCells count=\"" + head + "\">"); for (int r = 1; r <= head; r++) x.Append("<mergeCell ref=\"A" + r + ":" + lc + r + "\"/>"); x.Append("</mergeCells>"); }
+            // title lines (one cell) span the table; merges: more ranges, e.g. a header over two rows
+            var mc = Enumerable.Range(1, head).Where(r => rows[r - 1].Count == 1).Select(r => "A" + r + ":" + lc + r).Concat(merges ?? new List<string>()).ToList();
+            if (mc.Count > 0) { x.Append("<mergeCells count=\"" + mc.Count + "\">"); foreach (var m in mc) x.Append("<mergeCell ref=\"" + m + "\"/>"); x.Append("</mergeCells>"); }
             if (last > head + 2)  // banding: every other data row
                 x.Append("<conditionalFormatting sqref=\"A" + (head + 2) + ":" + lc + last + "\"><cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><formula>MOD(ROW(),2)=" + ((head + 3) % 2) + "</formula></cfRule></conditionalFormatting>");
             x.Append(@"<printOptions horizontalCentered=""1""/><pageMargins left=""0.4"" right=""0.4"" top=""0.5"" bottom=""0.5"" header=""0.3"" footer=""0.3""/>");
@@ -89,7 +92,7 @@ namespace PileCompile
             {
                 Put(z, "[Content_Types].xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Types xmlns=""http://schemas.openxmlformats.org/package/2006/content-types""><Default Extension=""rels"" ContentType=""application/vnd.openxmlformats-package.relationships+xml""/><Default Extension=""xml"" ContentType=""application/xml""/><Override PartName=""/xl/workbook.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml""/><Override PartName=""/xl/worksheets/sheet1.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml""/><Override PartName=""/xl/styles.xml"" ContentType=""application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml""/></Types>");
                 Put(z, "_rels/.rels", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Relationships xmlns=""http://schemas.openxmlformats.org/package/2006/relationships""><Relationship Id=""rId1"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"" Target=""xl/workbook.xml""/></Relationships>");
-                Put(z, "xl/workbook.xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><workbook xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"" xmlns:r=""http://schemas.openxmlformats.org/officeDocument/2006/relationships""><sheets><sheet name=""" + name + @""" sheetId=""1"" r:id=""rId1""/></sheets><definedNames><definedName name=""_xlnm._FilterDatabase"" localSheetId=""0"" hidden=""1"">'" + name.Replace("'", "''") + "'!$A$" + (head + 1) + ":$" + lc + "$" + Math.Max(last, head + 1) + @"</definedName><definedName name=""_xlnm.Print_Titles"" localSheetId=""0"">'" + name.Replace("'", "''") + "'!$" + (head + 1) + ":$" + (head + 1) + @"</definedName></definedNames></workbook>");
+                Put(z, "xl/workbook.xml", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><workbook xmlns=""http://schemas.openxmlformats.org/spreadsheetml/2006/main"" xmlns:r=""http://schemas.openxmlformats.org/officeDocument/2006/relationships""><sheets><sheet name=""" + name + @""" sheetId=""1"" r:id=""rId1""/></sheets><definedNames><definedName name=""_xlnm._FilterDatabase"" localSheetId=""0"" hidden=""1"">'" + name.Replace("'", "''") + "'!$A$" + (head + 1) + ":$" + lc + "$" + Math.Max(last, head + 1) + @"</definedName><definedName name=""_xlnm.Print_Titles"" localSheetId=""0"">'" + name.Replace("'", "''") + "'!$" + top + ":$" + (head + 1) + @"</definedName></definedNames></workbook>");
                 Put(z, "xl/_rels/workbook.xml.rels", @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?><Relationships xmlns=""http://schemas.openxmlformats.org/package/2006/relationships""><Relationship Id=""rId1"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"" Target=""worksheets/sheet1.xml""/><Relationship Id=""rId2"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"" Target=""styles.xml""/></Relationships>");
                 Put(z, "xl/styles.xml", Styles);
                 Put(z, "xl/worksheets/sheet1.xml", x.ToString());

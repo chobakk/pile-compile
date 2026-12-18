@@ -1122,6 +1122,17 @@ function tmList(pg, t, hand) {  // لیست بیمه (hand false: who was presen
   load();
 }
 
+// لیست هفتگی: the company's weekly sheet (two header rows: محل تولد and شهر محل تحصیل span three columns each), landscape
+function weeklyHtml(d) {
+  const B = 'border:1px solid #555;padding:2px 3px;text-align:center;vertical-align:middle', H = B + ';background:#D9E1F2;font-weight:bold';
+  const cols = d.cols, top = [];
+  cols.forEach((c, i) => { if (!c.group) top.push(`<th rowspan="2" style="${H}">${esc(c.title)}</th>`); else if (!i || cols[i - 1].group !== c.group) top.push(`<th colspan="${cols.filter(x => x.group === c.group).length}" style="${H}">${esc(c.group)}</th>`); });
+  return `<div class="pg" dir="rtl" style="font-family:Vazirmatn;font-size:7.5pt;color:#000">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b style="font-size:13pt">${esc(d.title)}</b><span>تاریخ: ${fa(d.date)}</span></div>
+    <table style="border-collapse:collapse;width:100%"><tr>${top.join('')}</tr><tr>${cols.filter(c => c.group).map(c => `<th style="${H}">${esc(c.title)}</th>`).join('')}</tr>
+    ${d.rows.map(r => `<tr>${cols.map(c => `<td style="${B}">${esc(fa(r[c.key] ?? ''))}</td>`).join('')}</tr>`).join('')}</table></div>`;
+}
+
 const PAGES = {
   dashboard: {
     title: 'داشبورد', sub: 'نمای کلی تولید و نیروی انسانی؛ همه اعداد از دیتابیس محاسبه می‌شوند',
@@ -1794,6 +1805,42 @@ ${names}
         tb.set(rows.map(r => { const d = outBy.get(key(r.code)) || outBy.get(key(r.serial)); return { ...r, state: d ? `بیرون از ${d}` : '', _color: d ? 'warn' : null }; }));
       }
       imp.onclick = async () => { const x = await api('asset_import', {}); if (x) { toast(fa(`${x.added} ردیف وارد شد` + (x.skipped ? ` · ${x.skipped} تکراری` : ''))); load(); } };
+      load();
+    } },
+  weekly: {
+    title: 'لیست هفتگی', sub: 'همه پرسنل فعال، به ترتیب بانک اطلاعات پرسنل · کسی را با «حذف از لیست» بردارید یا با نام یا کد ملی و Enter اضافه کنید (فقط از این لیست، در پرسنل چیزی عوض نمی‌شود) · اکسل، PDF و چاپ با ستون‌های برگه لیست هفتگی',
+    build(pg, t) {
+      const bar = $(`<div class="bar"><span>افزودن:</span><input id="wa" list="wa-list" size="30" placeholder="نام یا کد ملی و Enter"><datalist id="wa-list"></datalist><span class="grow"></span></div>`);
+      const rm = $(`<button class="danger">${icon('account-off')} حذف از لیست</button>`), xl = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
+        pdf = $(`<button class="primary">${icon('file-pdf-box')} PDF</button>`), prn = $(`<button>${icon('printer')} چاپ</button>`);
+      bar.append(rm, xl, viewBtn(pdf), prn, pdf);
+      let d = null, tb = null;
+      const c = card(); pg.append(bar, c);
+      const wa = bar.querySelector('#wa');
+      const load = async () => {
+        const x = await api('weekly', {}); if (!live(t)) return; d = x;
+        if (!tb) { tb = table(d.cols.map(c => ({ key: c.key, title: c.group ? `${c.group} (${c.title})` : c.title, kind: c.key === 'row' ? 'num' : ['national_id', 'mobile', 'cert', 'tracking'].includes(c.key) ? 'nid' : ['birth', 'hire'].includes(c.key) ? 'date' : undefined })),
+          { title: 'لیست هفتگی', empty: ['account-group', 'کسی در لیست نیست', 'نام یا کد ملی را بالا بنویسید و Enter بزنید'] }); c.append(tb); }
+        tb.set(d.rows);
+        bar.querySelector('#wa-list').innerHTML = d.others.map(r => `<option value="${esc(`${r.name} – ${fa(r.national_id)}`)}">`).join('');
+      };
+      wa.addEventListener('keydown', async e => {
+        if (e.key !== 'Enter') return;
+        const q = en(wa.value).trim(), nid = (q.match(/\d{8,10}/) || [])[0], name = q.split('–')[0].trim();
+        const hit = d.others.filter(r => nid ? r.national_id === nid.padStart(10, '0') : r.name === name || r.name.includes(name));
+        if (hit.length !== 1) return toast(hit.length ? 'چند نفر پیدا شد: از فهرست انتخاب کنید' : 'این نفر در پرسنل نیست یا همین حالا در لیست است');
+        await api('weekly_set', { id: hit[0].id, on: 'True' }); wa.value = ''; toast(`${hit[0].name} اضافه شد ✓`); load();
+      });
+      rm.onclick = async () => {
+        const rs = tb.picked().length ? tb.picked() : tb.current() ? [tb.current()] : [];
+        if (!rs.length) return toast('یک نفر را انتخاب کنید');
+        if (!await confirmBox(`${rs.length > 1 ? fa(rs.length) + ' نفر' : `${rs[0].first_name} ${rs[0].last_name}`} از لیست هفتگی حذف شود؟`)) return;
+        for (const r of rs) await api('weekly_set', { id: r.id, on: 'False' });
+        toast('از لیست هفتگی حذف شد'); load();
+      };
+      xl.onclick = async () => { if (await api('weekly_xlsx', {})) toast('فایل اکسل ذخیره شد ✓'); };
+      pdf.onclick = () => d && d.rows.length ? printPdf('لیست هفتگی', true, weeklyHtml(d)) : toast('کسی در لیست نیست');
+      prn.onclick = () => toPrinter(pdf);
       load();
     } },
   employees: {
@@ -2524,7 +2571,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['clipboard-edit', 'weekly'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }

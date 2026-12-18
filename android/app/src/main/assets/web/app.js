@@ -129,6 +129,13 @@ const PAGES = {
         .map(c => `<div class="row tap" data-con="${c.id}"><span>${esc(c.name)}<br><span class="m">${esc(c.lbl || '')}</span></span><span class="m">${c.active ? 'فعال' : 'غیرفعال'}</span></div>`).join('')}</div>`;
   },
 
+  weekly() {
+    const rows = weeklyIn(), others = weeklyAll().filter(r => !r.in);
+    return `<div class="actions"><input id="wadd" list="wadd-list" placeholder="افزودن: نام یا کد ملی"><datalist id="wadd-list">${others.map(r => `<option value="${esc(`${r.first_name} ${r.last_name} – ${r.national_id}`)}">`).join('')}</datalist><button id="waddgo">افزودن</button></div>
+      <div class="actions"><button id="wxl">اکسل</button><button id="wpdf">PDF / چاپ</button></div>
+      <p class="msg">${num(rows.length)} نفر · همه پرسنل فعال، کم و زیاد با دست · برای حذف از لیست روی نام بزنید</p>
+      <div class="card">${rows.map(r => `<div class="row tap" data-wk="${r.id}" data-name="${esc(r.first_name + ' ' + r.last_name)}"><span>${num(r.row)}. ${esc(r.first_name + ' ' + r.last_name)}<br><span class="m">${esc(r.job || '')} · ${esc(fa(r.national_id))}</span></span><span class="m">حذف</span></div>`).join('') || '<div class="m">کسی در لیست نیست</div>'}</div>`;
+  },
   fin: () => finPage(),
   forms: () => formsPage(),
 };
@@ -148,6 +155,15 @@ function draw() {
   const xa = $('#xlact'); if (xa) xa.onclick = () => exportActive('xl');
   const pa = $('#pdfact'); if (pa) pa.onclick = () => exportActive('pdf');
   const wp = $('#wpedit'); if (wp) wp.onclick = workplaceForm;
+  el.querySelectorAll('[data-wk]').forEach(r => r.onclick = () => form(`${r.dataset.name} از لیست هفتگی حذف شود؟`, [], () => weeklySet(+r.dataset.wk, false, r.dataset.name), null, 'بله، حذف شود'));
+  const wx = $('#wxl'); if (wx) wx.onclick = () => exportWeekly('xl');
+  const wpf = $('#wpdf'); if (wpf) wpf.onclick = () => exportWeekly('pdf');
+  const wg = $('#waddgo'); if (wg) wg.onclick = () => {
+    const v = en($('#wadd').value), nid = (v.match(/\d{8,10}/) || [])[0], name = v.split('–')[0].trim();
+    const hit = weeklyAll().filter(r => !r.in && (nid ? r.national_id === nid.padStart(10, '0') : name && (r.first_name + ' ' + r.last_name).includes(name)));
+    if (hit.length !== 1) return alertMsg(hit.length ? 'چند نفر پیدا شد: از فهرست انتخاب کنید' : 'این نفر در پرسنل نیست یا همین حالا در لیست است');
+    weeklySet(hit[0].id, true, hit[0].first_name + ' ' + hit[0].last_name);
+  };
   el.querySelectorAll('[data-contract]').forEach(r => r.onclick = () => contractOpen(+r.dataset.contract));
   badge();
   const find = $('#find');

@@ -380,7 +380,6 @@ namespace PileCompile
                             var names = vals.Keys.ToList();
                             if (Db.Exec("INSERT OR IGNORE INTO main.\"" + tb + "\"(" + string.Join(", ", names.Select(c => "\"" + c + "\"")) + ") VALUES(" +
                                         string.Join(", ", names.Select(c => "?")) + ")", names.Select(c => vals[c]).ToArray()) == 0) return null;
-                            n++;
                             return Db.Scalar("SELECT last_insert_rowid()");
                         };
                         foreach (var p in PeriodTables)
@@ -388,6 +387,7 @@ namespace PileCompile
                             {
                                 var nid = copy(p[0], r, null);
                                 if (nid == null) { sk++; continue; }  // same person and day twice in the file (two people matched one here)
+                                n++;  // the month's rows only, not people or work items added on the way
                                 if (!r.ContainsKey("id")) continue;
                                 if (p.Length > 3)
                                     foreach (var c in Db.Query("SELECT * FROM s." + p[3] + " WHERE " + p[4] + " = ?", r["id"])) copy(p[3], c, new Row { { p[4], nid } });

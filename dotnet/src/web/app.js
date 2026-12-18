@@ -1991,7 +1991,7 @@ ${names}
       load();
     } },
   advances: {
-    title: 'مساعده', sub: 'پیش‌پرداخت حقوق؛ از حقوق همان ماه کسر می‌شود',
+    title: 'مساعده', sub: 'پیش‌پرداخت حقوق؛ از حقوق همان ماه کسر می‌شود · تاریخ، مبلغ، حساب، رسید و توضیحات هر ردیف را می‌شود ویرایش کرد',
     async build(pg, t) {
       let d = await api('advances');
       if (!live(t)) return;
@@ -2000,10 +2000,10 @@ ${names}
       const add = $(`<button class="primary">ثبت مساعده</button>`), refresh = $(`<button>${icon('refresh')} بروزرسانی</button>`); bar.append(refresh, add);
       const k = [stat('جمع مساعده ماه', 'ریال'), stat('تعداد نفرات', 'نفر که مساعده گرفته‌اند'), stat('تعداد پرداخت', 'پرداخت در این ماه'), stat('بدهی همه به ما', 'مساعده کسرنشده + بدهی منتقل‌شده')];
       const ks = $(`<div class="stats"></div>`); ks.append(...k);
-      const month = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
-        { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1 }, { key: 'status', title: 'وضعیت' },
-        { key: 'account', title: 'حساب / کارت' }, { key: 'receipt', title: 'رسید' }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات' }],
-        { onOpen: r => receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load), empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
+      const month = table([{ key: 'date', title: 'تاریخ', kind: 'date', edit: 1 }, { key: 'national_id', title: 'کد ملی', kind: 'nid' }, { key: 'name', title: 'نام' },
+        { key: 'job', title: 'سمت' }, { key: 'amount', title: 'مبلغ (ریال)', kind: 'money', total: 1, edit: 1 }, { key: 'status', title: 'وضعیت' },
+        { key: 'account', title: 'حساب / کارت', edit: 1 }, { key: 'receipt', title: 'رسید', edit: 1 }, { key: 'receipts', title: 'فایل رسید', kind: 'num' }, { key: 'notes', title: 'توضیحات', edit: 1 }],
+        { onEdit: (r, key, v) => api('adv_save', { id: r.id, key, text: v }).then(x => { setTimeout(load, 0); return x; }), onOpen: r => receiptsDialog('advance', r.id, `${r.name} – ${num(r.amount)} ریال`, load), empty: ['cash-remove', 'مساعده‌ای در این ماه ثبت نشده', 'از «ثبت مساعده» یا ورود فایل مالی.xlsx'], title: 'مساعده',
           add: { fields: { date: { type: 'date', value: BOOT.todayJ, keep: 1 }, name: { type: 'select', options: () => d.people.map(p => [`${p.name} – ${fa(p.national_id)}`, p.id]) },
             amount: { type: 'money' }, account: { type: 'text' }, notes: { type: 'text' } },
             save: async v => {

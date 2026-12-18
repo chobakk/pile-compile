@@ -727,7 +727,8 @@ function weeklyAll() {
     return { id: e.id, in: typeof xe.weekly === 'boolean' ? xe.weekly : !!e.active, first_name: e.first_name, last_name: e.last_name, national_id: e.national_id,
       job: e.job_title, birth: e.birth_date ? toJal(e.birth_date) : '', cert: first(xe['ش ش'], xe['شماره شناسنامه'], g.id_no), father: e.father_name, tracking: g.tracking,
       birth_place: place, father_place: first(xe['محل تولد پدر'], g.father_place), mother_place: first(xe['محل تولد مادر'], g.mother_place), school1: place, school2: place, school3: place,
-      education: e.education, field: e.field_of_study, marital: e.marital_status, referrer: e.referrer, company: first(g.unit, e.contractor),
+      education: e.education, field: e.field_of_study, marital: e.marital_status, referrer: e.referrer, company: 'احداث - پ محمودیان',  // always (user, 2026-12-18)
+     
       hire: e.hire_date ? toJal(e.hire_date) : '', mobile: e.mobile, address: e.address, face: g.face_place };
   });
 }

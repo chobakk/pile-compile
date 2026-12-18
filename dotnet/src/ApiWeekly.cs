@@ -1,7 +1,7 @@
 // لیست هفتگی (1.9.69): every active person, plus or minus people by hand, in the columns of the company's weekly sheet.
 // The hand choice is employee.extra "weekly" (true = added, false = taken off): it travels with the person through sync and
 // the phone, and an Excel re-import keeps it (extra is merged). Columns the employee table lacks come from the person's
-// extra (columns of the imported personnel sheet) or their row in لیست اصلی گیت پاس.
+// extra (columns of the imported personnel sheet) or their row in لیست اصلی گیت پاس. «نام شرکت» is always the same (user, 2026-12-18).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -46,7 +46,7 @@ namespace PileCompile
                     { "mother_place", first(new[] { ex("محل تولد مادر"), gv("mother_place") }) },
                     { "school1", place }, { "school2", place }, { "school3", place },  // the sheet fills all three with the birthplace
                     { "education", e["education"] }, { "field", e["field_of_study"] }, { "marital", e["marital_status"] }, { "referrer", e["referrer"] },
-                    { "company", first(new[] { gv("unit"), e["contractor"] }) }, { "hire", Jalali.FromIso(e["hire_date"]) }, { "mobile", e["mobile"] },
+                    { "company", "احداث - پ محمودیان" }, { "hire", Jalali.FromIso(e["hire_date"]) }, { "mobile", e["mobile"] },
                     { "address", e["address"] }, { "face", gv("face_place") } });
             }
             return list;

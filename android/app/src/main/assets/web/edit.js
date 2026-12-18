@@ -107,6 +107,7 @@ LOCAL.rec = (k, s, o) => {
   for (const [f, v] of Object.entries(s)) if (REC[k.t].cols.includes(f)) x(`UPDATE ${k.t} SET ${f} = ? WHERE id = ?`, [norm(v) === null && f !== 'active' ? null : v, k.id]);
 };
 LOCAL.call = (k, s, o) => {  // dated prices and base pay: the PC works out the periods; the next copy shows them
+  if (o && o.route === 'weekly_set') setWeekly(o.args.id, o.args.on === 'True');
   if (o && o.route === 'exit_back') x(`UPDATE exit_item SET back_date = ? WHERE form_id = ? AND back_date IS NULL`, [o.args.date, o.args.id]);
 };
 // letters and goods forms: header columns (form arg -> column) and their rows
@@ -704,4 +705,50 @@ function exportActive(kind) {
     h1{font-size:15px;text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:3px 5px;text-align:center}th{background:#eee}</style></head>
     <body><h1>${esc(fa(title))}</h1><table><tr>${ACOLS.map(c => `<th>${c[0]}</th>`).join('')}</tr>${rows.map(r => `<tr>${ACOLS.map(c => `<td>${esc(fa(r[c[1]] ?? ''))}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
   A.print ? A.print(title, html) : alertMsg('برنامه را به‌روز کنید');
+}
+
+// «لیست هفتگی» (1.2.11, PC 1.9.69): active people plus or minus by hand (employee.extra "weekly"), the PC's columns and two-row header
+const WCOLS = [['row', 'ردیف'], ['first_name', 'نام'], ['last_name', 'نام خانوادگی'], ['national_id', 'شماره ملی'], ['job', 'عنوان شغلی'], ['birth', 'تاریخ تولد'],
+  ['cert', 'شماره شناسنامه'], ['father', 'نام پدر'], ['tracking', 'کد رهگیری'], ['birth_place', 'استخدام شده', 'محل تولد'], ['father_place', 'پدر', 'محل تولد'],
+  ['mother_place', 'مادر', 'محل تولد'], ['school1', 'ابتدایی', 'شهر محل تحصیل'], ['school2', 'راهنمایی', 'شهر محل تحصیل'], ['school3', 'متوسطه', 'شهر محل تحصیل'],
+  ['education', 'تحصیلات'], ['field', 'رشته تحصیلی'], ['marital', 'تاهل'], ['referrer', 'معرف'], ['company', 'نام شرکت'], ['hire', 'تاریخ استخدام'],
+  ['mobile', 'شماره موبایل'], ['address', 'آدرس سکونت'], ['face', 'محل زدن فیس']];
+const extraOf = v => { try { return JSON.parse(v || '{}') || {}; } catch (e) { return {}; } };
+function setWeekly(id, on) {
+  const r = q(`SELECT extra FROM employee WHERE id = ?`, [String(id)])[0]; if (!r) return;
+  x(`UPDATE employee SET extra = ? WHERE id = ?`, [JSON.stringify({ ...extraOf(r.extra), weekly: on }), id]);
+}
+/** Everyone in the personnel sheet's order, with in = on the weekly list (same rule and sources as ApiWeekly.cs). */
+function weeklyAll() {
+  const gp = {}; q(`SELECT * FROM gp_pass WHERE kind = 'staff' ORDER BY id`).forEach(g => gp[g.national_id] = g);
+  const first = (...v) => v.find(z => z != null && String(z).trim() !== '') ?? '';
+  return q(`SELECT e.*, c.name contractor FROM employee e LEFT JOIN contractor c ON c.id = e.contractor_id ORDER BY e.id`).map(e => {
+    const xe = extraOf(e.extra), g = gp[e.national_id] || {}, place = first(e.birth_place, g.birth_place);
+    return { id: e.id, in: typeof xe.weekly === 'boolean' ? xe.weekly : !!e.active, first_name: e.first_name, last_name: e.last_name, national_id: e.national_id,
+      job: e.job_title, birth: e.birth_date ? toJal(e.birth_date) : '', cert: first(xe['ش ش'], xe['شماره شناسنامه'], g.id_no), father: e.father_name, tracking: g.tracking,
+      birth_place: place, father_place: first(xe['محل تولد پدر'], g.father_place), mother_place: first(xe['محل تولد مادر'], g.mother_place), school1: place, school2: place, school3: place,
+      education: e.education, field: e.field_of_study, marital: e.marital_status, referrer: e.referrer, company: first(g.unit, e.contractor),
+      hire: e.hire_date ? toJal(e.hire_date) : '', mobile: e.mobile, address: e.address, face: g.face_place };
+  });
+}
+const weeklyIn = () => weeklyAll().filter(r => r.in).map((r, i) => ({ ...r, row: i + 1 }));
+function weeklyTitle() { const w = workplace().name; return (w ? w + ' – ' : '') + 'گزارش هفتگی'; }
+function weeklySet(id, on, name) {
+  askWho(() => { try { setWeekly(id, on); queueCall('weekly_set', { id, on: on ? 'True' : 'False' }, `${on ? 'افزودن به' : 'حذف از'} لیست هفتگی: ${name}`); draw(); } catch (e) { alertMsg(e.message); } });
+}
+function exportWeekly(kind) {
+  const rows = weeklyIn(), date = toJal(today());
+  if (!rows.length) return alertMsg('کسی در لیست نیست');
+  if (kind === 'xl') {
+    const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`, text = new Set(['national_id', 'mobile', 'cert', 'tracking']);
+    const csv = '\ufeff' + [[cell(weeklyTitle())], [cell('تاریخ: ' + date)], WCOLS.map(c => cell(c[2] || c[1])), WCOLS.map(c => cell(c[2] ? c[1] : '')),
+      ...rows.map(r => WCOLS.map(c => text.has(c[0]) && r[c[0]] ? cell(`="${r[c[0]]}"`) : cell(r[c[0]])))].map(l => l.join(',')).join('\r\n');
+    return A.share ? A.share(`لیست هفتگی ${date.replace(/\//g, '-')}.csv`, csv, 'text/csv') : alertMsg('برنامه را به‌روز کنید');
+  }
+  const top = WCOLS.map((c, i) => !c[2] ? `<th rowspan="2">${c[1]}</th>` : !i || WCOLS[i - 1][2] !== c[2] ? `<th colspan="${WCOLS.filter(z => z[2] === c[2]).length}">${c[2]}</th>` : '').join('');
+  const html = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:8mm}body{font-family:Tahoma,sans-serif;font-size:8px}
+    .h{display:flex;justify-content:space-between;font-size:13px;font-weight:bold;margin-bottom:6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:2px 3px;text-align:center}th{background:#D9E1F2}</style></head>
+    <body><div class="h"><span>${esc(weeklyTitle())}</span><span>تاریخ: ${fa(date)}</span></div><table><tr>${top}</tr><tr>${WCOLS.filter(c => c[2]).map(c => `<th>${c[1]}</th>`).join('')}</tr>
+    ${rows.map(r => `<tr>${WCOLS.map(c => `<td>${esc(fa(r[c[0]] ?? ''))}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
+  A.print ? A.print('لیست هفتگی', html) : alertMsg('برنامه را به‌روز کنید');
 }

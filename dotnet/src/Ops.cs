@@ -98,6 +98,17 @@ namespace PileCompile
             Audit(active ? "activate" : "deactivate", "employees", "Employee", id, null, null, reason, (active ? "فعال‌سازی" : "غیرفعال‌سازی") + " " + Name(e));
         }
 
+        /// <summary>لیست هفتگی by hand: extra "weekly" true = on the list, false = off it, whatever «فعال» says.</summary>
+        public static void SetWeekly(long id, bool on)
+        {
+            var e = Db.Query("SELECT * FROM employee WHERE id=?", id)[0];
+            var s = e["extra"] as string;
+            var x = (s == null ? null : Api.Json.DeserializeObject(s) as Row) ?? new Row();
+            x["weekly"] = on;
+            Db.Exec("UPDATE employee SET extra=?, updated_at=? WHERE id=?", Api.PyJson(x), Entry.Now, id);
+            Audit("update", "employees", "Employee", id, null, null, null, (on ? "افزودن به لیست هفتگی: " : "حذف از لیست هفتگی: ") + Name(e));
+        }
+
         public static long SaveContractor(Row data, long? id)
         {
             var name = ((data["name"] as string) ?? "").Trim();

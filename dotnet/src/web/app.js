@@ -275,7 +275,7 @@ function tabs(list) {
     bar.append(b);
     if (!i) b.click();
   });
-  el.title = (i, t) => bar.children[i].textContent = t;
+  el.setTab = (i, t) => bar.children[i].textContent = t;  // not .title: that is the hover tooltip
   el.index = () => [...bar.children].findIndex(b => b.classList.contains('on'));
   return el;
 }
@@ -1398,7 +1398,7 @@ ${names}
         k.entries.set(d.entries);
         daysTb.set(d.days.map(r => ({ ...r, _color: r.status === 'غایب' ? 'bad' : null })));
         sumTb.set(d.totals);
-        tabsEl.title(0, `روز به روز (${fa(d.days.length)})`); tabsEl.title(1, `جمع هر کار (${fa(d.totals.length)})`);
+        tabsEl.setTab(0, `روز به روز (${fa(d.days.length)})`); tabsEl.setTab(1, `جمع هر کار (${fa(d.totals.length)})`);
       };
       bar.querySelector('.go').onclick = show;
       bar.addEventListener('keydown', e => e.key === 'Enter' && show());

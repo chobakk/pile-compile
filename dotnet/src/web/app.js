@@ -1770,7 +1770,7 @@ ${names}
       load();
     } },
   statements: {
-    title: 'صورت وضعیت', sub: 'هر ماه یک صورت وضعیت؛ «جدید» ردیف‌های آخری را برمی‌دارد، شماره و ماه را یکی جلو می‌برد و تعداد شمع را از تولید تا آخر ماه می‌گیرد · دوبار کلیک = ویرایش',
+    title: 'صدور صورت وضعیت', sub: 'هر ماه یک صورت وضعیت؛ «جدید» ردیف‌های آخری را برمی‌دارد، شماره و ماه را یکی جلو می‌برد و تعداد شمع را از تولید تا آخر ماه می‌گیرد · دوبار کلیک = ویرایش',
     build(pg, t) {
       const bar = $(`<div class="bar"><span class="grow"></span></div>`);
       const imp = $(`<button>${icon('database-import')} ورود از اکسل</button>`), xls = $(`<button>${icon('microsoft-excel')} اکسل</button>`),
@@ -1795,6 +1795,19 @@ ${names}
         toast(fa(`${x.added.length} صورت وضعیت وارد شد` + (x.skipped.length ? ` · ${x.skipped.length} تکراری کنار گذاشته شد` : '') + (x.bad.length ? ` · خطا: ${x.bad.join('، ')}` : '')), 6000);
         load();
       };
+      load();
+    } },
+  taxfile: {
+    title: 'فایل مالیاتی', sub: 'هزینه‌های دفتر «هزینه مالیاتی» در یک ماه، با ستون‌های برگه مالیاتی اکسل مالی · «خروجی اکسل» فایل را می‌سازد · ثبت و ویرایش در «هزینه و درآمد»',
+    async build(pg, t) {
+      const mp = monthPicker(BOOT.month, () => load());
+      const bar = $(`<div class="bar"><span>ماه:</span></div>`); bar.append(mp);
+      const tb = table([{ key: 'date', title: 'تاریخ', kind: 'date' }, { key: 'category', title: 'نوع هزینه' }, { key: 'title', title: 'بابت' },
+        { key: 'person', title: 'نام و نام خانوادگی' }, { key: 'account', title: 'شماره حساب / کارت / شبا' }, { key: 'qty', title: 'تعداد', kind: 'num' }, { key: 'unit', title: 'واحد' },
+        { key: 'unit_price', title: 'مبلغ واحد', kind: 'money' }, { key: 'amount', title: 'مبلغ پرداختی ریال', kind: 'money', total: 1 }, { key: 'receipt_ref', title: 'رسید' }, { key: 'notes', title: 'توضیحات' }],
+        { title: 'فایل مالیاتی', empty: ['cash-remove', 'هزینه مالیاتی در این ماه نیست', 'در «هزینه و درآمد» با دفتر «هزینه مالیاتی» ثبت کنید'] });
+      const c = card(); c.append(tb); pg.append(bar, c);
+      async function load() { const d = await api('fin_month', { month: mp.value() }); if (live(t)) tb.set(d.expenses.filter(r => r.ledger === 'tax').reverse()); }  // oldest first, as in the sheet
       load();
     } },
   assets: {
@@ -2584,7 +2597,7 @@ ${names}
     } },
 };
 
-const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['clipboard-edit', 'weekly'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['file-document-outline', 'statements'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
+const NAV = [['view-dashboard-variant', 'dashboard'], ['chart-timeline-variant', 'project'], 'تولید و نیرو', ['calendar-check', 'attendance'], ['file-document-outline', 'dailyform'], ['hammer-wrench', 'piecework'], ['pillar', 'production'], ['printer', 'forms'], ['account-search', 'search'], ['account-hard-hat', 'employees'], ['clipboard-edit', 'weekly'], ['domain', 'contractors'], 'مالی', ['cash-fast', 'advances'], ['cash-check', 'payments'], ['scale-balance', 'finance'], ['cash-multiple', 'payroll'], ['cash-check', 'payday'], ['tag-multiple', 'prices'], 'صورت وضعیت', ['file-document-outline', 'statements'], ['microsoft-excel', 'taxfile'], 'اموال', ['clipboard-edit', 'exits'], ['tag-multiple', 'assets'], 'گیت پاس', ['card-account-details', 'gatepass'], ['printer', 'gporder'], ['account-group', 'gpguests'], ['file-document-outline', 'gpmedical'], ['shield-check', 'gpclass'], 'نامه و ورودی', ['email', 'letters'], ['truck', 'inbound'], 'بیمه', ['shield-check', 'insurance'], ['shield-check', 'tamin'], ['cash-check', 'tampay'], ['account-hard-hat', 'tampeople'], ['file-document-outline', 'tammonths'], 'گزارشات', ['chart-timeline-variant', 'repmandays'], 'داده و سیستم', ['database-import', 'importer'], ['shield-check', 'checks'], ['delete', 'cleanup'], ['backup-restore', 'backup'], ['history', 'audit'], ['office-building', 'workplace'], ['information', 'settings']];  // default order (the user's own, 1.8.2); each PC can still drag its own
 
 function open(id, a) {
   if (!finShown(id)) { id = 'dashboard'; a = document.querySelector('#nav a[data-id="dashboard"]'); }
@@ -2729,7 +2742,7 @@ function navOrder() {
   });
   return g;
 }
-const FIN = new Set((navDefault().find(x => x[0] === 'مالی') || ['', []])[1]);
+const FIN = new Set(navDefault().filter(x => x[0] === 'مالی' || x[0] === 'صورت وضعیت').flatMap(x => x[1]));
 const finOn = () => localStorage.getItem('fin') === '1';
 const finShown = id => finOn() || !FIN.has(id);  // بیمه pages show on every PC; without the Tamin DB they say so (user, 2026-12-17)
 function drawNav() {

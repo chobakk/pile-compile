@@ -2743,7 +2743,8 @@ function navOrder() {
   return g;
 }
 const FIN = new Set(navDefault().filter(x => x[0] === 'مالی' || x[0] === 'صورت وضعیت').flatMap(x => x[1]));
-const finOn = () => localStorage.getItem('fin') === '1';
+localStorage.removeItem('fin');  // 1.9.73: the switch lasts only until the app closes (user); drop the old saved one
+const finOn = () => sessionStorage.getItem('fin') === '1';
 const finShown = id => finOn() || !FIN.has(id);  // بیمه pages show on every PC; without the Tamin DB they say so (user, 2026-12-17)
 function drawNav() {
   const nav = document.getElementById('nav'), on = document.querySelector('#nav a.on'), cur = on && on.dataset.id;
@@ -3084,7 +3085,7 @@ document.addEventListener('keydown', e => {
     setTimeout(() => {
       const d = dialog('منوی توسعه‌دهنده', [{ key: 'fin', type: 'check', text: 'نمایش منوی «مالی» در این رایانه', value: finOn() },
         { type: 'html', html: '<div class="devlist muted">فهرست رایانه‌ها در حال خواندن…</div>' }],
-        x => { localStorage.setItem('fin', x.fin ? '1' : '0'); drawNav(); toast(x.fin ? 'منوی مالی نمایش داده شد ✓' : 'منوی مالی پنهان شد ✓');
+        x => { sessionStorage.setItem('fin', x.fin ? '1' : '0'); drawNav(); toast(x.fin ? 'منوی مالی نمایش داده شد ✓' : 'منوی مالی پنهان شد ✓');
           if (!x.fin && FIN.has((document.querySelector('#nav a.on') || {}).dataset?.id || '')) go('dashboard'); }, { ok: 'ذخیره' });
       d.querySelector('.dlg').classList.add('dev');
       const box = d.querySelector('.devlist');

@@ -248,6 +248,30 @@ jobs:
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
           $o = Get-Content "$d\wkop-out.json" -Raw -Encoding UTF8; $o
           if (($o | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone weekly_set not applied' }
+      - name: Phone statement / asset check (st_save with rows, asset_save, st_delete from the phone)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'; $env:PILECOMPILE_SAVE_DIR = $d
+          $line = @{ description = 'row A'; unit = 'u'; quantity = '3'; weight = '1'; unit_price = '100'; approved = $null; item_code = $null; notes = $null }
+          $ops = @(@{ id = 'st1'; kind = 'call'; route = 'st_save'; args = @{ number = '901'; period = 'p'; month = '1405-08'; contractor = 'c'; lines = @($line) }; key = @{ tmp = -5 }; set = @{}; seen = @{}; title = 'x' },
+            @{ id = 'as1'; kind = 'call'; route = 'asset_save'; args = @{ name = 'drill'; code = '77' }; key = @{ tmp = -6 }; set = @{}; seen = @{}; title = 'x' })
+          [IO.File]::WriteAllText("$d\stop.json", (ConvertTo-Json @{ device = 'ci'; who = 'ci'; ops = $ops } -Depth 8 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--phone-apply', "$d\stop.json", "$d\stop-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $o = Get-Content "$d\stop-out.json" -Raw -Encoding UTF8; $o
+          if (@($o | ConvertFrom-Json | Where-Object { $_.status -ne 'ok' }).Count) { throw 'phone st_save / asset_save not applied' }
+          [IO.File]::WriteAllText("$d\stq.json", '[["st_list", {}], ["asset_list", {}]]')
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\stq.json", "$d\stq-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $r = Get-Content "$d\stq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          $st = @($r[0].data | Where-Object { $_.number -eq 901 })
+          if ($st.Count -ne 1 -or $st[0].total -ne 300) { throw 'phone statement missing or wrong total' }
+          if (@($r[1].data | Where-Object { $_.name -eq 'drill' }).Count -ne 1) { throw 'phone asset missing' }
+          $del = @{ device = 'ci'; who = 'ci'; ops = @(@{ id = 'st2'; kind = 'call'; route = 'st_delete'; args = @{ id = $st[0].id }; key = @{}; set = @{}; seen = @{}; title = 'x' }) }
+          [IO.File]::WriteAllText("$d\stdel.json", (ConvertTo-Json $del -Depth 6 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--phone-apply', "$d\stdel.json", "$d\stdel-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          if (((Get-Content "$d\stdel-out.json" -Raw -Encoding UTF8) | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone st_delete not applied' }
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

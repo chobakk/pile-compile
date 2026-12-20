@@ -107,6 +107,7 @@ LOCAL.rec = (k, s, o) => {
   for (const [f, v] of Object.entries(s)) if (REC[k.t].cols.includes(f)) x(`UPDATE ${k.t} SET ${f} = ? WHERE id = ?`, [norm(v) === null && f !== 'active' ? null : v, k.id]);
 };
 LOCAL.call = (k, s, o) => {  // dated prices and base pay: the PC works out the periods; the next copy shows them
+  if (o && LOCAL_CALL[o.route]) LOCAL_CALL[o.route](o);
   if (o && o.route === 'weekly_set') setWeekly(o.args.id, o.args.on === 'True');
   if (o && o.route === 'exit_back') x(`UPDATE exit_item SET back_date = ? WHERE form_id = ? AND back_date IS NULL`, [o.args.date, o.args.id]);
 };
@@ -407,13 +408,15 @@ function toJal(iso) {
 
 // ---------------------------------------------------------------- «مالی» page: advances, payments, expenses, income, prices
 let finTab = 'advance';
-const FIN_TABS = [['advance', 'مساعده'], ['payment', 'پرداخت'], ['expense', 'هزینه'], ['income', 'درآمد'], ['pay', 'حقوق'], ['price', 'قیمت‌ها']];
+const FIN_TABS = [['advance', 'مساعده'], ['payment', 'پرداخت'], ['expense', 'هزینه'], ['income', 'درآمد'], ['pay', 'حقوق'], ['price', 'قیمت‌ها'], ['st', 'صورت وضعیت'], ['tax', 'فایل مالیاتی']];
 const PRICE_GROUPS = { basket: 'سبد بافی', concrete: 'بتن ریزی', rebar_cut: 'برش میلگرد', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 const today = () => new Date().toISOString().slice(0, 10);
 function finPage() {
   let h = `<div class="actions">${FIN_TABS.map(([k, t]) => `<button data-fintab="${k}"${k === finTab ? ' class="primary"' : ''}>${t}</button>`).join('')}</div>`;
   if (finTab === 'price') return h + pricePage();
   if (finTab === 'pay') return h + payPage();
+  if (finTab === 'st') return h + stPage();
+  if (finTab === 'tax') return h + taxPage();
   const r = REC[finTab], mk = monthKey(day);
   h += `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>`;
   const label = { advance: `(SELECT first_name || ' ' || last_name FROM employee WHERE id = t.employee_id)`, payment: 'payee', expense: `coalesce(title, category, person, '')`, income: `coalesce(payer, kind, '')` }[finTab];
@@ -483,7 +486,7 @@ function wageForm(id, name, v) {
 }
 // ---------------------------------------------------------------- «فرم‌ها» page: letters, goods in, goods out, gate passes
 let formTab = 'letter', formFilter = '';
-const FORM_TABS = [['letter', 'نامه'], ['entry_form', 'ورود کالا'], ['exit_form', 'خروج موقت'], ['gp_pass', 'گیت پاس'], ['gp_medical', 'طب کار'], ['gp_class', 'کلاس ایمنی']];
+const FORM_TABS = [['letter', 'نامه'], ['entry_form', 'ورود کالا'], ['exit_form', 'خروج موقت'], ['gp_pass', 'گیت پاس'], ['gp_medical', 'طب کار'], ['gp_class', 'کلاس ایمنی'], ['asset', 'اموال']];
 function formsPage() {
   let h = `<div class="actions">${FORM_TABS.map(([k, t]) => `<button data-formtab="${k}"${k === formTab ? ' class="primary"' : ''}>${t}</button>`).join('')}</div>
     <div class="actions"><button data-newform="${formTab}">+ ${FORM_TABS.find(z => z[0] === formTab)[1]} جدید</button></div>
@@ -497,6 +500,7 @@ function formsPage() {
     gp_pass: () => q(`SELECT id, NULL d, national_id no, coalesce(first_name, '') || ' ' || coalesce(last_name, '') a, CASE kind WHEN 'guest' THEN 'مهمان' ELSE 'لیست اصلی' END || coalesce(' · ' || role, '') || coalesce(' · از ' || start_date, '') b
                       FROM gp_pass ORDER BY kind DESC, last_name, first_name`),
     gp_medical: () => q(`SELECT id, NULL d, coalesce(national_id, '') no, coalesce(name, '') a, 'انقضا ' || coalesce(expiry, '—') || coalesce(' · ' || company, '') b FROM gp_medical ORDER BY id DESC`),
+    asset: () => assetRows(),
     gp_class: () => q(`SELECT id, NULL d, coalesce(national_id, '') no, coalesce(name, '') a, 'کلاس ' || coalesce(class_date, '—') || coalesce(' · ' || notes, '') b FROM gp_class ORDER BY id DESC`),
   }[formTab]();
   const f = formFilter.trim(), shown = f ? rows.filter(r => `${r.no} ${r.a} ${r.b}`.includes(f) || fa(`${r.no}`).includes(f)) : rows;
@@ -505,6 +509,7 @@ function formsPage() {
 }
 function formEdit(t, id) {
   if (t === 'gp_pass') return gpForm(id);
+  if (t === 'asset') return assetForm(id);
   if (t === 'gp_medical' || t === 'gp_class') return gpDocForm(t, id);
   const f = FORM[t], cur = id != null ? q(`SELECT * FROM ${t} WHERE id = ?`, [String(id)])[0] : null;
   const items = f.items ? (id != null ? q(`SELECT * FROM ${f.items} WHERE form_id = ? ORDER BY row_no, id`, [String(id)]) : []) : [];
@@ -586,6 +591,9 @@ function bindFin(el) {
   el.querySelectorAll('[data-rcpt]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t, id] = b.dataset.rcpt.split(':'); receiptPick(t, +id); });
   el.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => payForm(+b.dataset.pay));
   el.querySelectorAll('[data-price]').forEach(b => b.onclick = () => priceForm(+b.dataset.price, b.dataset.name, b.dataset.v));
+  el.querySelectorAll('[data-stmt]').forEach(b => b.onclick = () => stForm(b.dataset.stmt === '' ? null : +b.dataset.stmt));
+  el.querySelectorAll('[data-stpdf]').forEach(b => b.onclick = e => { e.stopPropagation(); stPdf(+b.dataset.stpdf); });
+  el.querySelectorAll('[data-taxxl]').forEach(b => b.onclick = () => taxCsv());
   el.querySelectorAll('[data-wage]').forEach(b => b.onclick = () => wageForm(+b.dataset.wage, b.dataset.name, b.dataset.v));
 }
 
@@ -753,3 +761,156 @@ function exportWeekly(kind) {
     ${rows.map(r => `<tr>${WCOLS.map(c => `<td>${esc(fa(r[c[0]] ?? ''))}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
   A.print ? A.print('لیست هفتگی', html) : alertMsg('برنامه را به‌روز کنید');
 }
+
+// ---------------------------------------------------------------- 1.2.13 (PC 1.9.72-1.9.74): «صورت وضعیت», «فایل مالیاتی», «اموال»
+// ops are "call"s through the PC's own routes (st_save, st_delete, asset_save); key.tmp = the negative id of a row made on this phone
+const LOCAL_CALL = {};
+const hasT = t => q(`SELECT 1 x FROM sqlite_master WHERE name = ?`, [t]).length > 0;
+const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+const stTotal = ls => ls.reduce((a, l) => a + (+l.quantity || 0) * (l.weight == null || l.weight === '' ? 1 : +l.weight) * (+l.unit_price || 0), 0);
+const stLines = id => q(`SELECT * FROM statement_line WHERE statement_id = ? ORDER BY row_no, id`, [String(id)]);
+/** "1405-08" -> the last day of that month (ISO), the cut-off of the production counts (StMonthEnd on the PC) */
+const stMonthEnd = mo => { const [y, m] = mo.split('-').map(Number); return addDays(j2iso(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1), -1); };
+function stCounts(mo) {
+  return Object.fromEntries(q(`SELECT w.code c, sum(l.quantity) n FROM daily_report_line l JOIN daily_report d ON d.id = l.report_id JOIN work_item w ON w.id = l.work_item_id
+                               WHERE w."group" = 'concrete' AND substr(d.report_date, 1, 10) <= ? GROUP BY w.code`, [stMonthEnd(mo)]).map(r => [r.c, r.n]));
+}
+function stPage() {
+  if (!hasT('statement')) return '<div class="card"><div class="m">این اطلاعات هنوز صورت وضعیت ندارد (برنامه رایانه اصلی را به‌روز کنید)</div></div>';
+  const rows = q(`SELECT * FROM statement ORDER BY number DESC, id DESC`);
+  return `<div class="actions"><button data-stmt="">+ صورت وضعیت جدید</button></div>
+    <p class="msg">${num(rows.length)} صورت وضعیت · «جدید» ردیف‌های آخری را برمی‌دارد و تعداد شمع را از تولید تا آخر ماه می‌گیرد · برای ویرایش روی هر ردیف بزنید</p>
+    <div class="card">${rows.map(r => { const ls = stLines(r.id); return `<div class="row tap" data-stmt="${r.id}"><span>شماره ${esc(fa(r.number))} · ${esc(r.period || '')}<br>
+      <span class="m">${esc(fa(ls.filter(l => l.description).map(l => `${l.description}: ${l.quantity ?? 0}`).join('، ')))}</span></span>
+      <b>${num(stTotal(ls))}<br><span class="chip" data-stpdf="${r.id}">PDF</span></b></div>`; }).join('') || '<div class="m">صورت وضعیتی نیست</div>'}</div>`;
+}
+/** id null = a new one: the last one's header and rows, next number and month, pile counts from production (StGet on the PC) */
+function stForm(id) {
+  if (id != null && id < 0) return alertMsg('این صورت وضعیت هنوز روی رایانه اصلی ثبت نشده؛ بعد از ثبت ویرایش کنید');
+  const last = q(`SELECT * FROM statement ORDER BY number DESC, id DESC LIMIT 1`)[0];
+  if (id == null && !last) return alertMsg('اولین صورت وضعیت را روی رایانه اصلی بسازید');
+  const cur = id != null ? q(`SELECT * FROM statement WHERE id = ?`, [String(id)])[0] : null;
+  let mo = cur ? cur.month : null, lines;
+  if (cur) lines = stLines(id).filter(l => l.description);
+  else {
+    let [y, m] = (last.month || monthKey(today())).split('-').map(Number);
+    if (last.month && ++m > 12) { m = 1; y++; }
+    mo = `${y}-${String(m).padStart(2, '0')}`;
+    const counts = stCounts(mo);
+    lines = stLines(last.id).filter(l => l.description).map(l => ({ ...l, id: null, approved: null, quantity: l.item_code ? counts[l.item_code] || 0 : l.quantity }));
+  }
+  const base = cur || last;
+  const fields = [{ k: 'number', label: 'شماره', type: 'num', value: cur ? cur.number : last.number + 1 },
+    { k: 'month', label: 'ماه کارکرد (مثل ۱۴۰۵/۰۸)', value: mo ? fa(mo.replace('-', '/')) : '' }, { k: 'contractor', label: 'پیمانکار', value: base.contractor || '' },
+    ...lines.flatMap((l, i) => [{ k: 'q' + i, label: `${l.description} – مقدار`, type: 'num', value: l.quantity }, { k: 'p' + i, label: `${l.description} – بهای واحد (ریال)`, type: 'num', value: l.unit_price },
+      { k: 'a' + i, label: `${l.description} – مقدار تایید شده`, type: 'num', value: l.approved }]),
+    { k: 'notes', label: 'توضیحات', type: 'area', value: cur ? cur.notes || '' : '' }];
+  askWho(() => form(cur ? `صورت وضعیت شماره ${fa(cur.number)}` : 'صورت وضعیت جدید', fields, v => {
+    const mm = /^(1[34]\d\d)[\/-](\d{1,2})$/.exec(en(v.month));
+    if (!mm || +mm[2] < 1 || +mm[2] > 12) throw new Error('ماه کارکرد را مثل ۱۴۰۵/۰۸ بنویسید');
+    if (!v.number) throw new Error('شماره صورت وضعیت را بنویسید');
+    if (q(`SELECT 1 x FROM statement WHERE number = ? AND id IS NOT ?`, [String(v.number), String(id ?? 0)]).length) throw new Error(`صورت وضعیت شماره ${fa(v.number)} قبلاً ثبت شده است`);
+    const month = `${mm[1]}-${mm[2].padStart(2, '0')}`, period = MONTHS[+mm[2] - 1] + mm[1];
+    const args = { ...(id != null ? { id } : {}), number: String(v.number), period, month, contract_no: base.contract_no, subject: base.subject, contractor: v.contractor, notes: v.notes,
+      lines: lines.map((l, i) => ({ ...(l.id ? { id: l.id } : {}), description: l.description, unit: l.unit, weight: l.weight == null ? null : String(l.weight), item_code: l.item_code, notes: l.notes,
+        quantity: v['q' + i] == null ? null : String(v['q' + i]), unit_price: v['p' + i] == null ? null : String(v['p' + i]), approved: v['a' + i] == null ? null : String(v['a' + i]) })) };
+    const op = { kind: 'call', route: 'st_save', args, key: id == null ? { tmp: -Date.now() } : {}, set: {}, seen: {}, title: `صورت وضعیت شماره ${fa(v.number)} – ${period}` };
+    LOCAL_CALL.st_save(op);
+    queue(op);
+  }, cur ? { text: 'حذف', onClick: () => sure(`صورت وضعیت شماره ${fa(cur.number)} و همه ردیف‌هایش حذف شود؟`, () => {
+    const op = { kind: 'call', route: 'st_delete', args: { id }, key: {}, set: {}, seen: {}, title: `حذف صورت وضعیت شماره ${fa(cur.number)}` };
+    LOCAL_CALL.st_delete(op); queue(op);
+  }) } : null));
+}
+LOCAL_CALL.st_save = o => {
+  const a = o.args, sid = a.id ?? o.key.tmp, [y, m] = a.month.split('-').map(Number);
+  if (sid < 0) fillRow('statement', sid, { number: +a.number, period: a.period });
+  x(`UPDATE statement SET number = ?, period = ?, month = ?, sheet_date = ?, contract_no = ?, subject = ?, contractor = ?, notes = ? WHERE id = ?`,
+    [+a.number, a.period, a.month, `${y}/${String(m).padStart(2, '0')}/${toJal(stMonthEnd(a.month)).slice(-2)}`, a.contract_no, a.subject, a.contractor || null, a.notes || null, sid]);
+  a.lines.forEach((l, i) => {
+    const lid = l.id ?? sid * 100 - i;
+    if (!l.id) fillRow('statement_line', lid, { statement_id: sid, row_no: i + 1 });
+    x(`UPDATE statement_line SET row_no = ?, description = ?, unit = ?, quantity = ?, weight = ?, unit_price = ?, approved = ?, item_code = ?, notes = ? WHERE id = ?`,
+      [i + 1, l.description, l.unit, l.quantity, l.weight, l.unit_price, l.approved, l.item_code, l.notes, lid]);
+  });
+};
+LOCAL_CALL.st_delete = o => { x(`DELETE FROM statement_line WHERE statement_id = ?`, [o.args.id]); x(`DELETE FROM statement WHERE id = ?`, [o.args.id]); };
+// the PC's statementHtml (web/app.js): sheet WPA, then the monthly sheet with signatures
+function stPdf(id) {
+  const s = q(`SELECT * FROM statement WHERE id = ?`, [String(id)])[0]; if (!s) return;
+  const lines = stLines(id).filter(l => l.description), B = 'border:1px solid #000;padding:5px;text-align:center;vertical-align:middle';
+  const n = v => v == null || v === '' ? '' : num(v), w = l => l.weight == null || l.weight === '' ? 1 : +l.weight;
+  const tot = l => (+l.quantity || 0) * w(l) * (+l.unit_price || 0), m = (s.month || '').split(/[-/]/);
+  const monthTxt = m.length === 2 ? `${MONTHS[+m[1] - 1]} ماه ${fa(m[0])}` : esc(s.period || '');
+  const info = [['شماره قرارداد :', s.contract_no], ['موضوع قرارداد :', s.subject], ['شرکت / پیمانکاری :', s.contractor], ['شماره صورت وضعیت :', fa(s.number ?? '')], ['دوره :', s.period]];
+  const wpa = `<div class="pg">
+    <div style="text-align:center;font-weight:bold;font-size:13pt">پروژه شمع کوبی و سویل مخازن ناحیه شمال شرقی پالایشگاه آبادان</div>
+    <div style="text-align:center;font-weight:bold;font-size:12pt;margin:4px 0 10px">صورت مجلس احجام کار (قرار داد عملیات اجرائی ساخت شمع) ${esc(s.contractor || '')}</div>
+    <table style="border-collapse:collapse;width:100%;margin-bottom:10px">${info.map(([k, v], i) => `<tr><td style="padding:3px 6px;width:24%;font-weight:bold">${k}</td><td style="padding:3px 6px">${esc(v == null ? '' : String(v))}</td>${i === 4 ? '<td style="padding:3px 6px">موقت : □ &nbsp;&nbsp; قطعی : □</td>' : '<td></td>'}</tr>`).join('')}</table>
+    <table style="border-collapse:collapse;width:100%"><tr>${['ردیف', 'شرح', 'واحد', 'مقدار', 'ضریب وزنی', 'بهای واحد (ریال)', 'بهای کل (ریال)', 'توضیحات'].map(h => `<th style="${B};background:#D9E1F2">${h}</th>`).join('')}</tr>
+    ${lines.map((l, i) => `<tr><td style="${B}">${fa(i + 1)}</td><td style="${B};text-align:right">${esc(l.description)}</td><td style="${B}">${esc(l.unit || '')}</td><td style="${B}">${n(l.quantity)}</td><td style="${B}">${fa(w(l))}</td><td style="${B}">${n(l.unit_price)}</td><td style="${B}">${n(tot(l))}</td><td style="${B}">${esc(l.notes || '')}</td></tr>`).join('')}
+    <tr><td colspan="6" style="${B};font-weight:bold;text-align:right">جمع کل :</td><td style="${B};font-weight:bold">${n(lines.reduce((a, l) => a + tot(l), 0))}</td><td style="${B}"></td></tr></table>
+    <div style="margin:40px 0 0 0;text-align:left;line-height:2.4">پیمانکار:<br>مهر، امضا و تاریخ:</div></div>`;
+  const rows = []; for (let i = 0; i < 10; i++) rows.push(lines[i] || {});
+  const mon = `<div class="pg">
+    <table style="border-collapse:collapse;width:100%;margin-bottom:8px"><tr><td style="font-weight:bold;font-size:14pt">صورت وضعیت کارگاهی پیمانکاران</td><td style="text-align:left">تاریخ: <b>${fa(s.sheet_date || '')}</b></td></tr>
+      <tr><td>نام پیمانکاری: آقای ${esc(s.contractor || '')}</td><td style="text-align:left">کارکرد : <b>${monthTxt}</b></td></tr></table>
+    <table style="border-collapse:collapse;width:100%"><tr>${['ردیف', 'شرح عملیات', 'واحد', 'مقدار انجام شده', 'مقدار تایید شده', 'توضیحات'].map(h => `<th style="${B};background:#D9E1F2">${h}</th>`).join('')}</tr>
+    ${rows.map((l, i) => `<tr style="height:26px"><td style="${B}">${fa(i + 1)}</td><td style="${B};text-align:right">${esc(l.description || '')}</td><td style="${B}">${esc(l.unit || '')}</td><td style="${B}">${n(l.quantity)}</td><td style="${B}">${n(l.approved)}</td><td style="${B}">${esc(l.notes || '')}</td></tr>`).join('')}</table>
+    <table style="border-collapse:collapse;width:100%;margin-top:14px"><tr>${['نماینده پیمانکاری', 'سرپرست اجرا', 'سرپرست کنترل کیفیت', 'سرپرست دفتر فنی', 'سرپرست کارگاه'].map(h => `<td style="${B};height:90px;vertical-align:top;font-weight:bold">${h}</td>`).join('')}</tr></table></div>`;
+  const title = `صورت وضعیت ${s.number} ${s.period || ''}`;
+  const html = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm}body{font-family:Tahoma,sans-serif;font-size:10pt;color:#000}.pg{page-break-after:always}</style></head><body>${wpa}${mon}</body></html>`;
+  A.print ? A.print(title, html) : alertMsg('برنامه را به‌روز کنید');
+}
+
+// «فایل مالیاتی»: expenses of the ledger «هزینه مالیاتی» (tax) in the month, the columns of the finance workbook's tax sheet, oldest first
+const TCOLS = [['spent_on', 'تاریخ'], ['category', 'نوع هزینه'], ['title', 'بابت'], ['person', 'نام و نام خانوادگی'], ['account', 'شماره حساب / کارت / شبا'], ['qty', 'تعداد'],
+  ['unit', 'واحد'], ['unit_price', 'مبلغ واحد'], ['amount', 'مبلغ پرداختی ریال'], ['notes', 'توضیحات']];
+const taxRows = () => q(`SELECT * FROM expense WHERE ledger = 'tax' AND spent_on BETWEEN ? AND ? ORDER BY spent_on, id`, [addDays(day, -40), addDays(day, 40) + 'z'])
+  .filter(r => monthKey(String(r.spent_on).slice(0, 10)) === monthKey(day)).map(r => ({ ...r, spent_on: toJal(r.spent_on) }));
+function taxPage() {
+  const rows = taxRows();
+  return `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>
+    <div class="actions"><button data-taxxl>اکسل</button></div>
+    <p class="msg">${num(rows.length)} هزینه مالیاتی · جمع ${num(rows.reduce((a, r) => a + (+r.amount || 0), 0))} ریال · ثبت و ویرایش در «هزینه» با دفتر «هزینه مالیاتی»</p>
+    <div class="card">${rows.map(r => `<div class="row"><span>${esc(r.title || r.category || '—')}<br><span class="m">${esc(fa(r.spent_on))}${r.person ? ' · ' + esc(r.person) : ''}</span></span><b>${num(r.amount)}</b></div>`).join('') || '<div class="m">هزینه مالیاتی در این ماه نیست</div>'}</div>`;
+}
+function taxCsv() {
+  const rows = taxRows(); if (!rows.length) return alertMsg('هزینه مالیاتی در این ماه نیست');
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = '\ufeff' + [TCOLS.map(c => cell(c[1])), ...rows.map(r => TCOLS.map(c => c[0] === 'account' && r.account ? cell(`="${r.account}"`) : cell(r[c[0]])))].map(l => l.join(',')).join('\r\n');
+  A.share ? A.share(`فایل مالیاتی ${monthKey(day)}.csv`, csv, 'text/csv') : alertMsg('برنامه را به‌روز کنید');
+}
+
+// «اموال»: the assets list; «بیرون» when its code or serial is in an exit form not yet back (as on the PC)
+const AKEYS = [['name', 'نام کالا *'], ['code', 'کد اموال'], ['serial', 'شماره سریال'], ['model', 'مدل دستگاه'], ['brand', 'نام شرکت'], ['notes', 'توضیحات']];
+const akey = v => en(v).toLowerCase();
+function assetRows() {
+  if (!hasT('asset')) return [];
+  const out = new Map();
+  q(`SELECT f.form_date d, group_concat(coalesce(i.serial, ''), ' ') s FROM exit_form f JOIN exit_item i ON i.form_id = f.id WHERE i.back_date IS NULL GROUP BY f.id`)
+    .forEach(f => akey(f.s).split(/[^0-9a-z]+/).forEach(t => t && !out.has(t) && out.set(t, f.d)));
+  return q(`SELECT * FROM asset ORDER BY id`).map(r => { const d = out.get(akey(r.code)) || out.get(akey(r.serial));
+    return { id: r.id, d: null, no: r.code || '', a: r.name, b: [r.serial, r.model, r.brand].filter(Boolean).join(' · ') + (d ? ` · بیرون از ${toJal(d)}` : '') }; });
+}
+function assetForm(id) {
+  if (id != null && id < 0) return alertMsg('این کالا هنوز روی رایانه اصلی ثبت نشده؛ بعد از ثبت ویرایش کنید');
+  const cur = id != null ? q(`SELECT * FROM asset WHERE id = ?`, [String(id)])[0] || {} : {};
+  askWho(() => form(id != null ? 'ویرایش کالا' : 'کالای جدید', AKEYS.map(([k, label]) => ({ k, label, value: cur[k] ?? '' })), v => {
+    if (!v.name) throw new Error('نام کالا را بنویسید');
+    if (id == null) {
+      const op = { kind: 'call', route: 'asset_save', args: v, key: { tmp: -Date.now() }, set: {}, seen: {}, title: `اموال جدید: ${v.name}` };
+      LOCAL_CALL.asset_save(op); return queue(op);
+    }
+    for (const [k, label] of AKEYS) {
+      if (same(v[k], cur[k])) continue;
+      const op = { kind: 'call', route: 'asset_save', args: { id, key: k, text: v[k] }, key: {}, set: {}, seen: {}, title: `اموال ${v.name}: ${label.replace(' *', '')}` };
+      LOCAL_CALL.asset_save(op); queue(op);
+    }
+  }));
+}
+LOCAL_CALL.asset_save = o => {
+  const a = o.args;
+  if (a.id == null) { fillRow('asset', o.key.tmp, { name: a.name }); AKEYS.forEach(([k]) => x(`UPDATE asset SET ${k} = ? WHERE id = ?`, [a[k] || null, o.key.tmp])); }
+  else if (AKEYS.some(([k]) => k === a.key)) x(`UPDATE asset SET ${a.key} = ? WHERE id = ?`, [a.text || null, a.id]);
+};

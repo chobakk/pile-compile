@@ -267,7 +267,7 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
         static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back",
-            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag", "weekly_set" };  // 1.9.69: لیست هفتگی  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
+            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag", "weekly_set", "st_save", "st_delete", "asset_save" };  // 1.9.74: صورت وضعیت and اموال from the phone  // 1.9.69: لیست هفتگی  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
         static object CallOp(string route, Row args)
         {
             if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";

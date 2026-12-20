@@ -891,12 +891,13 @@ function assetRows() {
   q(`SELECT f.form_date d, group_concat(coalesce(i.serial, ''), ' ') s FROM exit_form f JOIN exit_item i ON i.form_id = f.id WHERE i.back_date IS NULL GROUP BY f.id`)
     .forEach(f => akey(f.s).split(/[^0-9a-z]+/).forEach(t => t && !out.has(t) && out.set(t, f.d)));
   return q(`SELECT * FROM asset ORDER BY id`).map(r => { const d = out.get(akey(r.code)) || out.get(akey(r.serial));
-    return { id: r.id, d: null, no: r.code || '', a: r.name, b: [r.serial, r.model, r.brand].filter(Boolean).join(' · ') + (d ? ` · بیرون از ${toJal(d)}` : '') }; });
+    return { id: r.id, d: null, no: r.code || '', a: r.name, b: [r.serial, r.model, r.brand].filter(Boolean).join(' · ') + (d ? ` · بیرون از ${fa(toJal(d))}` : '') }; });
 }
 function assetForm(id) {
   if (id != null && id < 0) return alertMsg('این کالا هنوز روی رایانه اصلی ثبت نشده؛ بعد از ثبت ویرایش کنید');
   const cur = id != null ? q(`SELECT * FROM asset WHERE id = ?`, [String(id)])[0] || {} : {};
   askWho(() => form(id != null ? 'ویرایش کالا' : 'کالای جدید', AKEYS.map(([k, label]) => ({ k, label, value: cur[k] ?? '' })), v => {
+    v.code = en(v.code); v.serial = en(v.serial);  // Latin digits, as the PC stores them
     if (!v.name) throw new Error('نام کالا را بنویسید');
     if (id == null) {
       const op = { kind: 'call', route: 'asset_save', args: v, key: { tmp: -Date.now() }, set: {}, seen: {}, title: `اموال جدید: ${v.name}` };

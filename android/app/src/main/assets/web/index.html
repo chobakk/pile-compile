@@ -18,7 +18,7 @@
   button:disabled { opacity:.5; }
   main { padding:12px 12px 80px; }
   nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--line); }
-  nav a { flex:1; text-align:center; padding:12px 0 14px; color:var(--muted); text-decoration:none; font-size:14px; }
+  nav a { flex:1; text-align:center; padding:12px 0 14px; color:var(--muted); text-decoration:none; font-size:13px; }
   nav a.on { color:var(--acc); font-weight:bold; box-shadow:inset 0 3px 0 var(--acc); }
   .day { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
   .day b { flex:1; text-align:center; }
@@ -57,6 +57,9 @@
   header { border-bottom:2px solid var(--acc); }
   .card, .kpi { border-radius:14px; } .kpi b { color:var(--acc); }
   button { border-radius:10px; } nav a.on { background:rgba(232,146,12,.10); }
+  /* 1.2.15: tables of the PC pages (more.js) */
+  .tbl { overflow-x:auto; } table.g { border-collapse:collapse; font-size:12px; min-width:100%; } .g th, .g td { border:1px solid var(--line); padding:4px 6px; white-space:nowrap; text-align:center; }
+  .g th { color:var(--muted); font-weight:normal; } .g tr.ft td { font-weight:bold; color:var(--acc); } .g tr.tap:active { background:var(--line); }
 </style>
 </head>
 <body>
@@ -67,10 +70,11 @@
 </header>
 <main id="page"></main>
 <nav id="nav">
-  <a data-p="sum" class="on">خلاصه</a><a data-p="att">حضور</a><a data-p="prod">تولید</a><a data-p="emp">پرسنل</a><a data-p="weekly">هفتگی</a><a data-p="fin">مالی</a><a data-p="forms">فرم‌ها</a>
+  <a data-p="sum" class="on">خلاصه</a><a data-p="att">حضور</a><a data-p="prod">تولید</a><a data-p="emp">پرسنل</a><a data-p="weekly">هفتگی</a><a data-p="fin">مالی</a><a data-p="forms">فرم‌ها</a><a data-p="more">بیشتر</a>
 </nav>
 <script src="contract.js"></script>
 <script src="edit.js"></script>
+<script src="more.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

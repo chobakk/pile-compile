@@ -72,6 +72,11 @@ namespace PileCompile
                     }
                     v.Exec("COMMIT");
                     v.Exec("DETACH DATABASE src");
+                    // 1.9.75: the PC's own sums for the phone (ApiPhone.cs), worked out on the window's thread like phone edits
+                    var w = MainForm.Instance;
+                    var views = w != null && w.IsHandleCreated ? Sync.Ui(() => Api.PhoneViews()) : Api.PhoneViews();
+                    v.Exec("CREATE TABLE phone_view (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+                    foreach (var kv in views) v.Exec("INSERT INTO phone_view(k, v) VALUES(?, ?)", kv.Key, kv.Value);
                     v.Exec("VACUUM");
                 }
                 using (var ms = new MemoryStream())

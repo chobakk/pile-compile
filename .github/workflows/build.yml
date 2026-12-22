@@ -272,6 +272,26 @@ jobs:
           $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--phone-apply', "$d\stdel.json", "$d\stdel-out.json") -PassThru
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
           if (((Get-Content "$d\stdel-out.json" -Raw -Encoding UTF8) | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone st_delete not applied' }
+      - name: Phone copy check (the PC's sums in phone_view; save_day from the phone)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'; $env:PILECOMPILE_SAVE_DIR = $d
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--viewer-snapshot', "$d\phone.db.gz") -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $in = [IO.File]::OpenRead("$d\phone.db.gz"); $z = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
+          $ms = New-Object IO.MemoryStream; $z.CopyTo($ms); $z.Close(); $in.Close()
+          $text = [Text.Encoding]::UTF8.GetString($ms.ToArray())
+          foreach ($k in @('CREATE TABLE phone_view', 'payroll_months', 'rep_mandays', 'checks', 'project_day|')) { if (-not $text.Contains($k)) { throw "phone copy lacks $k" } }
+          $op = @{ device = 'ci'; who = 'ci'; ops = @(@{ id = 'pd1'; kind = 'call'; route = 'save_day'; args = @{ date = '2026-12-02'; problems = 'rain' }; key = @{}; set = @{}; seen = @{}; title = 'x' }) }
+          [IO.File]::WriteAllText("$d\pdop.json", (ConvertTo-Json $op -Depth 6 -Compress))
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--phone-apply', "$d\pdop.json", "$d\pdop-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          $o = Get-Content "$d\pdop-out.json" -Raw -Encoding UTF8; $o
+          if (($o | ConvertFrom-Json)[0].status -ne 'ok') { throw 'phone save_day not applied' }
+          [IO.File]::WriteAllText("$d\pdq.json", '[["project_day", {"date": "1405/09/11"}]]')
+          $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\pdq.json", "$d\pdq-out.json") -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          if ((Get-Content "$d\pdq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].data.problems -ne 'rain') { throw 'phone problems not saved' }
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

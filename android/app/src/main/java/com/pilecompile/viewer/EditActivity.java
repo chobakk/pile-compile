@@ -111,17 +111,32 @@ public class EditActivity extends Activity {
             } catch (Exception e) { js("alertMsg", "فایل ساخته نشد: " + e.getMessage()); }
         }
 
+        /** «فرم خام» (1.2.15): a blank PDF from assets/web/forms, to a PDF app to view or print */
+        @JavascriptInterface public void asset(String path) {
+            if (!path.matches("forms/(daily|kolli)/[^/]+\\.pdf")) return;  // only the shipped forms
+            try {
+                File d = new File(getCacheDir(), "share"); d.mkdirs();
+                File f = new File(d, path.substring(path.lastIndexOf('/') + 1));
+                try (InputStream in = getAssets().open("web/" + path); java.io.OutputStream o = new java.io.FileOutputStream(f)) { o.write(Fetch.readAll(in)); }
+                Uri u = FileProvider.getUriForFile(EditActivity.this, getPackageName() + ".files", f);
+                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> startActivity(Intent.createChooser(i, f.getName())));
+            } catch (Exception e) { js("alertMsg", "فرم باز نشد: " + e.getMessage()); }
+        }
+
         /** PDF / print (1.2.0): Android's print screen, where «ذخیره به‌صورت PDF» or a printer is chosen; A4 landscape */
-        @JavascriptInterface public void print(String title, String html) {
+        @JavascriptInterface public void print(String title, String html) { print3(title, html, true); }
+        /** 1.2.15: portrait too (daily form, statements) */
+        @JavascriptInterface public void print3(String title, String html, boolean landscape) {
             runOnUiThread(() -> {
                 printView = new WebView(EditActivity.this);
                 printView.setWebViewClient(new WebViewClient() {
                     @Override public void onPageFinished(WebView v, String url) {
                         PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                        pm.print(title, v.createPrintDocumentAdapter(title), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4.asLandscape()).build());
+                        pm.print(title, v.createPrintDocumentAdapter(title), new PrintAttributes.Builder().setMediaSize(landscape ? PrintAttributes.MediaSize.ISO_A4.asLandscape() : PrintAttributes.MediaSize.ISO_A4.asPortrait()).build());
                     }
                 });
-                printView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+                printView.loadDataWithBaseURL("file:///android_asset/web/", html, "text/html", "UTF-8", null);  // logo.jpg, vazir.ttf
             });
         }
 

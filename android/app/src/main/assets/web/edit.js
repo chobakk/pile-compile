@@ -363,7 +363,7 @@ function bindEdits(el) {
   }));
   el.querySelectorAll('[data-emp]').forEach(b => b.onclick = () => empForm(b.dataset.emp === '' ? null : +b.dataset.emp));
   el.querySelectorAll('[data-con]').forEach(b => b.onclick = () => recForm('contractor', b.dataset.con === '' ? null : +b.dataset.con));
-  bindFin(el); bindForms(el);
+  bindFin(el); bindForms(el); bindMore(el);
 }
 function alertMsg(t) { const s = $('#stamp'); s.textContent = t; s.classList.add('bad'); setTimeout(() => { s.classList.remove('bad'); s.textContent = stamp(); }, 4000); }
 
@@ -408,13 +408,14 @@ function toJal(iso) {
 
 // ---------------------------------------------------------------- «مالی» page: advances, payments, expenses, income, prices
 let finTab = 'advance';
-const FIN_TABS = [['advance', 'مساعده'], ['payment', 'پرداخت'], ['expense', 'هزینه'], ['income', 'درآمد'], ['pay', 'حقوق'], ['price', 'قیمت‌ها'], ['st', 'صورت وضعیت'], ['tax', 'فایل مالیاتی']];
+const FIN_TABS = [['advance', 'مساعده'], ['payment', 'پرداخت'], ['expense', 'هزینه'], ['income', 'درآمد'], ['pay', 'حقوق'], ['payday', 'روز پرداخت'], ['price', 'قیمت‌ها'], ['st', 'صورت وضعیت'], ['tax', 'فایل مالیاتی']];
 const PRICE_GROUPS = { basket: 'سبد بافی', concrete: 'بتن ریزی', rebar_cut: 'برش میلگرد', stirrup: 'خاموت', box_weld: 'فول جوش باکس', box_assembly: 'مونتاژ باکس' };
 const today = () => new Date().toISOString().slice(0, 10);
 function finPage() {
   let h = `<div class="actions">${FIN_TABS.map(([k, t]) => `<button data-fintab="${k}"${k === finTab ? ' class="primary"' : ''}>${t}</button>`).join('')}</div>`;
   if (finTab === 'price') return h + pricePage();
-  if (finTab === 'pay') return h + payPage();
+  if (finTab === 'pay') return h + (payView() || payPage());
+  if (finTab === 'payday') return h + payDayPage();
   if (finTab === 'st') return h + stPage();
   if (finTab === 'tax') return h + taxPage();
   const r = REC[finTab], mk = monthKey(day);

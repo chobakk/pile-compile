@@ -32,7 +32,7 @@ namespace PileCompile
 
     public static class App
     {
-        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.74";  // env: test-only, to exercise the updater
+        public static readonly string Version = Environment.GetEnvironmentVariable("PILECOMPILE_FAKE_VERSION") ?? "1.9.75";  // env: test-only, to exercise the updater
         public const string Schema = "0014";  // Alembic revision this build reads and writes
         public static string Work, Bin;
 
@@ -120,6 +120,8 @@ namespace PileCompile
                 if (q >= 0) { File.WriteAllText(args[q + 3], Api.Call(args[q + 1], args[q + 2]), new UTF8Encoding(false)); return 0; }
                 int vp = Array.IndexOf(args, "--viewer-publish");  // test-only: --viewer-publish <release tag> <outfile>, one upload of this DB
                 if (vp >= 0) { File.WriteAllText(args[vp + 2], Viewer.Publish(Api.Db.Path, args[vp + 1])); return 0; }
+                int vs = Array.IndexOf(args, "--viewer-snapshot");  // test-only: --viewer-snapshot <out.db.gz>, the copy the phone gets (no upload)
+                if (vs >= 0) { File.WriteAllBytes(args[vs + 1], Viewer.Snapshot(Api.Db.Path)); return 0; }
                 int pa = Array.IndexOf(args, "--phone-apply");  // test-only: --phone-apply <ops.json> <outfile>, applies one phone file (no backup), writes phone_op
                 if (pa >= 0)
                 {

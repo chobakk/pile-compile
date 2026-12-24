@@ -112,9 +112,10 @@ namespace PileCompile
             var k = S(a, "key");
             var text = S(a, "text");
             var col = k == "date" ? "paid_on" : k;
-            if (!new[] { "paid_on", "amount", "account", "receipt", "notes" }.Contains(col)) throw new ArgumentException("ستون نامعتبر");
-            object v = col == "paid_on" ? Jalali.ToIso(text) : col == "amount" ? (object)PayAmount(text) : col == "account" || col == "receipt" ? T(Jalali.En(text)) : T(text);
+            if (!new[] { "paid_on", "amount", "account", "receipt", "notes", "employee_id" }.Contains(col)) throw new ArgumentException("ستون نامعتبر");
+            object v = col == "paid_on" ? Jalali.ToIso(text) : col == "amount" ? (object)PayAmount(text) : col == "account" || col == "receipt" ? T(Jalali.En(text)) : col == "employee_id" ? N(a, "text") : (object)T(text);
             if (col == "paid_on" && v == null) throw new ArgumentException("تاریخ را درست بنویسید");
+            if (col == "employee_id" && Db.Scalar("SELECT 1 FROM employee WHERE id=?", v) == null) throw new ArgumentException("پرسنل را انتخاب کنید");
             var old = Db.Scalar("SELECT \"" + col + "\" FROM advance WHERE id=?", id);
             Db.Exec("UPDATE advance SET \"" + col + "\"=?, updated_at=? WHERE id=?", v, Entry.Now, id);
             AddAudit("update", "advances", "Advance", id, PyJson(new Row { { col, old ?? "None" } }), PyJson(new Row { { col, v ?? "None" } }), null, "مساعده شماره " + id + ": " + k + " = " + (T(text) ?? "خالی"));

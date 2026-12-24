@@ -20,7 +20,7 @@ namespace PileCompile
         {
             { "boot", Boot }, { "dev_login", a => { if (!Usage.Login(S(a, "user"), S(a, "pass"))) throw new ArgumentException("نام کاربری یا رمز اشتباه است"); return true; } }, { "dev_usage", a => { if (!Usage.Login(S(a, "user"), S(a, "pass"))) throw new ArgumentException("نام کاربری یا رمز اشتباه است"); return Usage.List(); } }, { "set_theme", SetTheme }, { "undo", Undo.UndoRoute }, { "redo", Undo.RedoRoute },
             { "employees", Employees }, { "contractors", Contractors },
-            { "prices", Prices }, { "price_history", PriceHistory }, { "wages", Wages }, { "wage_set", WageSet }, { "audit", Audit },
+            { "prices", Prices }, { "price_history", PriceHistory }, { "rate_edit", RateEdit }, { "report_move", ReportMove }, { "piece_move", PieceMove }, { "plan_save", PlanSave }, { "machine_save", MachineSave }, { "employee_more", EmployeeMore }, { "wages", Wages }, { "wage_set", WageSet }, { "audit", Audit },
             { "payroll", Payroll }, { "set_payroll_input", SetPayrollInput }, { "contractor_pay", ContractorPayRoute },
             { "pay_day", PayDayRoute }, { "advances", Advances }, { "set_deducted", SetDeducted }, { "save_advance", SaveAdvance },
             { "money_dump", MoneyDump }, { "export_xlsx", ExportXlsx },
@@ -319,8 +319,9 @@ namespace PileCompile
         // production_service.price_history: voided same-day rows (to < from) hidden
         static object PriceHistory(Dictionary<string, object> a)
         {
-            var rows = Db.Query(@"SELECT effective_from AS ""from"", effective_to AS ""to"", unit_price AS price, notes FROM price
-                WHERE work_item_id = ? AND (effective_to IS NULL OR effective_to >= effective_from)
+            bool wage = S(a, "t") == "wage";  // the same list for a person's base pay (id = the person)
+            var rows = Db.Query(@"SELECT id, effective_from AS ""from"", effective_to AS ""to"", " + (wage ? "daily_wage" : "unit_price") + " AS price, notes FROM " + (wage ? "wage_rate" : "price") +
+                " WHERE " + (wage ? "employee_id" : "work_item_id") + @" = ? AND (effective_to IS NULL OR effective_to >= effective_from)
                 ORDER BY effective_from DESC, id DESC", N(a, "id"));
             foreach (var r in rows) { r["from"] = Jalali.FromIso(r["from"]); r["to"] = Jalali.FromIso(r["to"]); }
             return rows;

@@ -326,6 +326,8 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- payroll: _app_months / _calc / compute_payroll / ensure_payroll
         static readonly string[] PayInputs = { "contract_days", "disciplinary_h", "hourly_deduction_h", "incentive_ot_h", "hourly_ot_h", "bonus" };
+        // a month from a «کارکرد» file is never recomputed, so there these counts are typed values too (1.9.78)
+        static readonly string[] ImportInputs = { "daily_wage", "attendance_days", "piecework_amount" };
         const string ManualCdays = "روز کنتراتی دستی";
         // paid outside this app (managers: احمدرضا کاروان، عنایت اله محمودیان مهر): attendance only, never on money pages (user 2026-12-08)
         public const string NoMoney = "e.national_id NOT IN ('1284721191','4240090954')";
@@ -450,18 +452,33 @@ namespace PileCompile
 
         public static void SetPayrollInput(long employeeId, int year, int month, string key, double? value)
         {
-            if (!PayInputs.Contains(key)) throw new ArgumentException("این ستون قابل ویرایش نیست");
             if (value < 0) throw new ArgumentException("مقدار منفی مجاز نیست");
             var rs = Db.Query("SELECT * FROM payroll_record WHERE employee_id=? AND year=? AND month=?", employeeId, year, month);
-            if (rs.Count == 0 || (string)rs[0]["source"] == "import")
-                throw new ArgumentException("حقوق این ماه از فایل «کارکرد» وارد شده و پرداخت شده است؛ قابل ویرایش نیست");
+            if (rs.Count == 0) throw new ArgumentException("برای این نفر در این ماه حقوقی ساخته نشده؛ اول حضور یا تولیدش را ثبت کنید");
+            bool import = (string)rs[0]["source"] == "import";
+            if (!PayInputs.Contains(key) && !(import && ImportInputs.Contains(key))) throw new ArgumentException("این ستون قابل ویرایش نیست");
             var r = rs[0];
+            if (import) { SetImported(r, key, value ?? 0); return; }
             object old = r[key];
             string notes = key == "contract_days" ? (value.HasValue ? ManualCdays : null) : (string)r["notes"];
             Db.Exec("UPDATE payroll_record SET " + key + "=?, notes=?, updated_at=? WHERE id=?", value ?? 0, notes, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ".000000", r["id"]);
             Api.AddAudit("update", "payroll", "PayrollRecord", L(r["id"]), Api.PyJson(new Row { { key, old } }), Api.PyJson(new Row { { key, value } }),
                          null, "کارکرد " + year + "/" + month.ToString("00"));
             ComputePayroll(year, month);
+        }
+
+        /// <summary>One typed value of one person in an imported month: ساعت نهایی and حقوق نهایی move only by the difference it makes; nothing is counted again from حضور or تولید.</summary>
+        static void SetImported(Row r, string key, double value)
+        {
+            var nid = (string)Db.Scalar("SELECT national_id FROM employee WHERE id=?", r["employee_id"]);
+            object v = key == "daily_wage" || key == "piecework_amount" || key == "bonus" ? (object)Round(value) : value;
+            Row was = new Row(r), now = new Row(r); now[key] = v;
+            Calc(was, nid); Calc(now, nid);
+            double hours = D(r["final_hours"]) + D(now["final_hours"]) - D(was["final_hours"]);
+            long pay = L(r["final_pay"]) + L(now["final_pay"]) - L(was["final_pay"]);
+            Db.Exec("UPDATE payroll_record SET " + key + "=?, final_hours=?, final_pay=?, updated_at=? WHERE id=?", v, hours, pay, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ".000000", r["id"]);
+            Api.AddAudit("update", "payroll", "PayrollRecord", L(r["id"]), Api.PyJson(new Row { { key, r[key] }, { "final_pay", r["final_pay"] } }), Api.PyJson(new Row { { key, v }, { "final_pay", pay } }),
+                         null, "کارکرد " + r["year"] + "/" + Convert.ToInt32(r["month"]).ToString("00") + " (ماه واردشده از فایل)");
         }
 
         // ---------------------------------------------------------------- payroll_month / carried_debt

@@ -22,12 +22,13 @@ function norm(v) {
   if (v == null) return null;
   const s = String(v).trim();
   if (s === '') return null;
-  return s !== '' && !isNaN(+s) ? (+s === 0 ? null : +s) : s;
+  return s.length < 16 && !isNaN(+s) ? (+s === 0 ? null : +s) : s;  // a card or شبا number is longer than a JS number is exact
 }
 const same = (a, b) => norm(a) === norm(b);
 
 // ---------------------------------------------------------------- the phone copy's values (same fields as Phone.Current)
-const EMP_FIELDS = ['first_name', 'last_name', 'national_id', 'personnel_no', 'job_title', 'contractor_id', 'mobile', 'notes', 'active'];
+const EMP_FIELDS = ['first_name', 'last_name', 'national_id', 'father_name', 'personnel_no', 'job_title', 'contractor_id', 'mobile', 'gender', 'birth_date', 'birth_place', 'education', 'field_of_study', 'marital_status',
+  'children', 'address', 'postal_code', 'hire_date', 'termination_date', 'referrer', 'card_no', 'iban', 'insurance_no', 'notes', 'active'];
 const CUR = {
   att: k => { const r = q(`SELECT status, lunch FROM attendance WHERE employee_id = ? AND work_date LIKE ?`, [String(k.employee_id), k.date + '%'])[0];
               return { status: r ? r.status : null, lunch: r ? r.lunch : 0 }; },
@@ -173,6 +174,8 @@ function delReport(k, title) {
   queue({ kind: 'report', key: k, set, seen: cur, del: true, title });
 }
 const delPiece = (id, name) => edit('piece', { date: day, employee_id: id }, blank(CUR.piece({ date: day, employee_id: id })), `حذف تولید ${name} ${dayName(day)}`);
+/** A route call that also shows on this phone at once (LOCAL_CALL); key.tmp = the id of a row it makes here. */
+function act(route, args, title, key = {}) { const op = { kind: 'call', route, args, key, set: {}, seen: {}, title }; LOCAL_CALL[route](op); queue(op); }
 /** A route call with no "before" (price_set, wage_set): last one applied wins, like typing it on the PC. */
 function queueCall(route, args, title) { queue({ kind: 'call', route, args, key: {}, set: {}, seen: {}, title }); }
 function queue(op) {
@@ -290,26 +293,39 @@ function form(title, fields, onSave, extra, okText) {
 
 // ---------------------------------------------------------------- the edit buttons of each page (draw() calls this)
 const KIND = { 'سبد باف': 'basket', 'بتن ریز': 'concrete' };
+const monthBar = () => `<div class="day"><button data-m="-1">ماه قبل</button><b class="tap" data-goday>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>`;
+const goDay = () => form('رفتن به تاریخ', [{ k: 'd', label: 'تاریخ (هر روزی، گذشته یا آینده)', type: 'date', value: day }], v => { if (!v.d) throw new Error('تاریخ را بنویسید'); day = v.d; }, null, 'نمایش');
+/** People for a select: active first, then the inactive ones (their old entries are editable too). */
+const peopleOpts = where => q(`SELECT e.id, e.first_name || ' ' || e.last_name name, e.national_id, e.active FROM employee e ${where || ''} ORDER BY e.active DESC, e.last_name, e.first_name`)
+  .map(e => ({ ...e, text: e.name + (e.active ? '' : ' (غیرفعال)') }));
 function reportForm(cid, cname, kind) {
   const k = { date: day, contractor_id: cid }, cur = CUR.report(k);
-  const items = q(`SELECT id, title, unit FROM work_item WHERE active = 1 AND per_person = 0 AND "group" IN (?, 'consumption') ORDER BY sort, id`, [kind]);
+  const items = q(`SELECT id, title, unit FROM work_item WHERE per_person = 0 AND "group" IN (?1, 'consumption') AND (active = 1 OR id IN (SELECT l.work_item_id FROM daily_report_line l JOIN daily_report r ON r.id = l.report_id WHERE r.contractor_id = ?2 AND r.report_date LIKE ?3)) ORDER BY sort, id`, [kind, String(cid), day + '%']);
   const isNew = !Object.keys(cur).length, n0 = isNew ? presentCount(day, cid) || null : cur.headcount;  // a new report starts from attendance, as on the PC
-  const fields = [{ k: 'headcount', label: 'تعداد نفرات', type: 'num', value: n0 },
+  const fields = [{ k: 'date', label: 'تاریخ گزارش', type: 'date', value: day }, { k: 'headcount', label: 'تعداد نفرات', type: 'num', value: n0 },
     ...(kind === 'basket' ? [{ k: 'transport', label: 'سرویس ایاب‌وذهاب', type: 'num', value: isNew ? servicesFor(n0) : cur.transport }] : []),
     ...items.map(i => ({ k: 'l' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['l' + i.id] })),
     { k: 'problems', label: 'مشکلات', type: 'area', value: cur.problems }, { k: 'notes', label: 'توضیحات', type: 'area', value: cur.notes }];
   const del = Object.keys(cur).length ? { text: 'حذف گزارش', onClick: () => sure(`گزارش ${cname} – ${dayName(day)} با همه عددهایش حذف شود؟`, () => delReport(k, `حذف گزارش ${cname} ${dayName(day)}`)) } : null;
   askWho(() => {
-    const f = form(`گزارش ${cname} – ${dayName(day)}`, fields, v => edit('report', k, v, `گزارش ${cname} ${dayName(day)}`), del);
+    const f = form(`گزارش ${cname} – ${dayName(day)}`, fields, v => {
+      const { date: to, ...vals } = v;
+      if (!to) throw new Error('تاریخ را بنویسید');
+      if (to !== day && Object.keys(CUR.report({ ...k, date: to })).length) throw new Error(`${dayName(to)} برای ${cname} گزارش دارد؛ همان را ویرایش کنید`);
+      if (isNew) k.date = to;
+      edit('report', k, vals, `گزارش ${cname} ${dayName(k.date)}`);
+      if (to !== k.date) act('report_move', { contractor_id: cid, date: day, to }, `گزارش ${cname}: از ${dayName(day)} به ${dayName(to)}`);
+      day = to;
+    }, del);
     const h = f.querySelector('[data-k=headcount]'), t = f.querySelector('[data-k=transport]');
     if (t) h.oninput = () => { t.value = fa(servicesFor(en(h.value)) ?? ''); };
   });
 }
 function pieceForm(empId) {
-  const items = q(`SELECT id, title, unit, "group" grp FROM work_item WHERE active = 1 AND per_person = 1 ORDER BY sort, id`);
+  const items = q(`SELECT id, title, unit, "group" grp FROM work_item WHERE per_person = 1 AND (active = 1 OR id IN (SELECT work_item_id FROM piecework_entry WHERE work_date LIKE ?)) ORDER BY sort, id`, [day + '%']);
   const FLAGS = [['solo', 'تکی'], ['day_wage', 'روز مزد']].filter(([c]) => colsOf('piecework_entry').some(z => z.name === c));
   const groups = [...new Set(items.map(i => i.grp))];
-  const emps = q(`SELECT e.id, e.first_name || ' ' || e.last_name name FROM employee e JOIN contractor c ON c.id = e.contractor_id AND (c.workshop_label = 'محمودیان' OR c.name = 'محمودیان') WHERE e.active = 1 ORDER BY e.last_name, e.first_name`);
+  const emps = peopleOpts(`LEFT JOIN contractor c ON c.id = e.contractor_id WHERE c.workshop_label = 'محمودیان' OR c.name = 'محمودیان' OR e.id IN (SELECT employee_id FROM piecework_entry WHERE work_date LIKE '${day}%')`);
   const open = id => {
     const cur = id ? CUR.piece({ date: day, employee_id: id }) : {}, note = id ? CUR.piecenote({ date: day, employee_id: id }).notes : null;
     const flagOf = (e, g, c) => !!(q(`SELECT MAX(${c}) v FROM piecework_entry WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (SELECT id FROM work_item WHERE "group" = ?)`, [String(e), day + '%', g])[0] || {}).v;
@@ -321,13 +337,16 @@ function pieceForm(empId) {
     const crewOf = e => (cutters.find(c => c.id == e) || {}).crew || null;
     const crew0 = id ? crewOf(id) : null;
     const mates = cutters.filter(c => c.id != id && emps.some(e => e.id == c.id));
-    const f = form(`تولید پرسنل – ${dayName(day)}`, [{ k: 'emp', label: 'پرسنل', type: 'select', value: id ?? '', options: [['— انتخاب کنید —', ''], ...emps.map(e => [e.name, e.id])] },
+    const f = form(`تولید پرسنل – ${dayName(day)}`, [{ k: 'emp', label: 'پرسنل', type: 'select', value: id ?? '', options: [['— انتخاب کنید —', ''], ...emps.map(e => [e.text, e.id])] },
       ...groups.flatMap(g => [...items.filter(i => i.grp === g).map(i => ({ k: 'q' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['q' + i.id] })),
         ...FLAGS.map(([c, t]) => ({ k: `f|${g}|${c}`, label: `${PRICE_GROUPS[g]}: ${t}`, type: 'check', value: id && flagOf(id, g, c) }))]),
       { k: 'notes', label: 'توضیحات', type: 'area', value: note },
-      ...mates.map(m => ({ k: 'm' + m.id, label: `برش با هم: ${(emps.find(e => e.id == m.id) || {}).name}`, type: 'check', value: crew0 && m.crew == crew0 }))], v => {
+      ...mates.map(m => ({ k: 'm' + m.id, label: `برش با هم: ${(emps.find(e => e.id == m.id) || {}).name}`, type: 'check', value: crew0 && m.crew == crew0 })),
+      ...(Object.keys(cur).length ? [{ k: 'to', label: 'تاریخ (برای انتقال عوض کنید)', type: 'date', value: day }, { k: 'toemp', label: 'مال چه کسی است (برای انتقال عوض کنید)', type: 'select', value: id, options: emps.map(e => [e.text, e.id]) }] : [])], v => {
         if (!v.emp) throw new Error('پرسنل را انتخاب کنید');
-        const { emp, ...rest } = v;
+        const { emp, to, toemp, ...rest } = v, moved = to !== undefined && (to !== day || +toemp !== +emp);
+        if (to === '') throw new Error('تاریخ را بنویسید');
+        if (moved && Object.keys(CUR.piece({ date: to, employee_id: +toemp })).length) throw new Error('این نفر در آن تاریخ تولید دارد؛ همان را ویرایش کنید');
         const vals = Object.fromEntries(Object.entries(rest).filter(([k]) => k[0] === 'q'));
         const pname = (emps.find(e => e.id == emp) || {}).name || name;
         const key = { date: day, employee_id: +emp }, has = g => items.some(i => i.grp === g && norm(vals['q' + i.id]));
@@ -339,7 +358,8 @@ function pieceForm(empId) {
           const on = !!v[`f|${g}|${c}`];
           if (has(g) && on !== flagOf(emp, g, c)) pieceFlag({ date: day, employee_id: +emp, group: g, flag: c, on: on ? '1' : '' }, `${t} ${PRICE_GROUPS[g]} ${pname} ${dayName(day)}: ${on ? 'روشن' : 'خاموش'}`);
         }
-        if (!hasCrew) return;
+        const move = () => { if (moved && groups.some(has)) { act('piece_move', { date: day, employee_id: +emp, to, to_employee: +toemp }, `انتقال تولید ${pname} ${dayName(day)} به ${(emps.find(e => e.id == toemp) || {}).name} ${dayName(to)}`); day = to; } };
+        if (!hasCrew) return move();
         const own = crewOf(+emp), picked = mates.filter(m => m.id != emp && rest['m' + m.id]).map(m => m.id);
         const n = picked.length ? own || Math.max(0, ...cutters.map(c => c.crew || 0)) + 1 : null;
         const want = new Map(cutters.filter(c => own && c.crew == own).map(c => [c.id, null]));  // his old group: out unless ticked
@@ -350,6 +370,7 @@ function pieceForm(empId) {
           const nm = (emps.find(z => z.id == e) || {}).name || '';
           pieceFlag({ date: day, employee_id: e, group: 'rebar_cut', flag: 'crew', on: c == null ? '' : String(c) }, `گروه برش ${nm} ${dayName(day)}: ${c == null ? '—' : fa(c)}`);
         }
+        move();
       }, id && Object.keys(cur).length ? { text: 'حذف', onClick: () => sure(`تولید ${name} در ${dayName(day)} حذف شود؟`, () => delPiece(id, name)) } : null);
     f.querySelector('[data-k=emp]').onchange = e => { f.remove(); open(e.target.value ? +e.target.value : null); };
   };
@@ -357,25 +378,31 @@ function pieceForm(empId) {
 }
 function pieceFlag(args, title) { LOCAL_CALL.piece_flag({ args }); queueCall('piece_flag', args, title); }
 function empForm(id) {
-  const cur = id != null ? CUR.emp({ id }) : { active: 1 };
-  const cons = q(`SELECT id, name FROM contractor WHERE active = 1 ORDER BY id`);
-  const L = { first_name: 'نام *', last_name: 'نام خانوادگی *', national_id: 'کد ملی *', personnel_no: 'شماره پرسنلی', job_title: 'سمت', mobile: 'موبایل', notes: 'توضیحات' };
-  const fields = Object.entries(L).map(([k, label]) => ({ k, label, type: k === 'notes' ? 'area' : k === 'national_id' || k === 'mobile' ? 'num' : 'text', value: cur[k] }));
+  const xe = id != null ? extraOf((q(`SELECT extra FROM employee WHERE id = ?`, [String(id)])[0] || {}).extra) : {};
+  const cur = { ...(id != null ? CUR.emp({ id }) : { active: 1 }), cert: xe['ش ش'], father_place: xe['محل تولد پدر'], mother_place: xe['محل تولد مادر'] };
+  const cons = q(`SELECT id, name FROM contractor WHERE active = 1 OR id = ? ORDER BY id`, [String(cur.contractor_id ?? 0)]);
+  const L = { first_name: 'نام *', last_name: 'نام خانوادگی *', national_id: 'کد ملی *', personnel_no: 'شماره پرسنلی', job_title: 'سمت', mobile: 'موبایل', father_name: 'نام پدر', cert: 'شماره شناسنامه', gender: 'جنسیت',
+    birth_date: 'تاریخ تولد', birth_place: 'محل تولد', father_place: 'محل تولد پدر', mother_place: 'محل تولد مادر', education: 'تحصیلات', field_of_study: 'رشته', marital_status: 'وضعیت تأهل', children: 'تعداد فرزند',
+    hire_date: 'تاریخ استخدام', termination_date: 'تاریخ ترک کار', referrer: 'معرف', card_no: 'شماره کارت', iban: 'شبا', insurance_no: 'شماره بیمه', postal_code: 'کد پستی', address: 'آدرس', notes: 'توضیحات' };
+  const fields = Object.entries(L).map(([k, label]) => ({ k, label, type: k === 'notes' || k === 'address' ? 'area' : k.endsWith('_date') ? 'date' : k === 'children' ? 'num' : 'text', value: cur[k] }));
   fields.splice(5, 0, { k: 'contractor_id', label: 'پیمانکار / کارگاه', type: 'select', value: cur.contractor_id ?? '', options: [['—', ''], ...cons.map(c => [c.name, c.id])] });
-  fields.forEach(f => { if (f.k === 'national_id' || f.k === 'mobile') f.type = 'text'; });  // keep leading zeros
   if (id != null) fields.push({ k: 'active', label: 'وضعیت', type: 'check', text: 'فعال', value: !!cur.active });
   askWho(() => form(id != null ? 'ویرایش پرسنل' : 'پرسنل جدید', fields, v => {
-    v.national_id = en(v.national_id); v.mobile = en(v.mobile);
+    for (const k of ['national_id', 'mobile', 'personnel_no', 'cert', 'card_no', 'iban', 'insurance_no', 'postal_code']) v[k] = en(v[k]);
     if (!v.first_name || !v.last_name) throw new Error('نام و نام خانوادگی الزامی است');
     if (!/^\d{10}$/.test(v.national_id)) throw new Error('کد ملی باید ۱۰ رقم باشد');
     v.contractor_id = v.contractor_id === '' ? null : +v.contractor_id;
     const key = { id: id != null ? id : -Date.now() };
     if (id == null) v.active = 1;
-    edit('emp', key, v, (id != null ? 'ویرایش ' : 'پرسنل جدید: ') + v.first_name + ' ' + v.last_name);
+    const { cert, father_place, mother_place, ...main } = v, name = v.first_name + ' ' + v.last_name;
+    edit('emp', key, main, (id != null ? 'ویرایش ' : 'پرسنل جدید: ') + name);
+    const more = Object.fromEntries(Object.entries({ cert, father_place, mother_place }).filter(([k, z]) => !same(z, cur[k])));
+    if (Object.keys(more).length) act('employee_more', { id: key.id, ...more }, 'ویرایش ' + name);
   }));
 }
 
 function bindEdits(el) {
+  el.querySelectorAll('[data-goday]').forEach(b => b.onclick = goDay);
   el.querySelectorAll('[data-att]').forEach(r => r.onclick = e => askWho(() => {
     const id = +r.dataset.att, name = r.dataset.name, lunch = e.target.closest('[data-lunch]');
     try {
@@ -453,7 +480,7 @@ function finPage() {
   if (finTab === 'st') return h + stPage();
   if (finTab === 'tax') return h + taxPage();
   const r = REC[finTab], mk = monthKey(day);
-  h += `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>`;
+  h += `${monthBar()}`;
   const label = { advance: `(SELECT first_name || ' ' || last_name FROM employee WHERE id = t.employee_id)`, payment: 'payee', expense: `coalesce(title, category, person, '')`, income: `coalesce(payer, kind, '')` }[finTab];
   const sub = { advance: `coalesce(notes, '')`, payment: `coalesce(purpose, '')`, expense: `coalesce(category, '')`, income: `coalesce(kind, '')` }[finTab];
   const rc = q(`SELECT 1 x FROM sqlite_master WHERE name = 'receipt'`).length ? `(SELECT count(*) FROM receipt WHERE owner = '${finTab}' AND owner_id = t.id)` : '0';
@@ -469,20 +496,54 @@ function pricePage() {
   const items = q(`SELECT w.id, w."group" g, w.title, w.unit, (SELECT unit_price FROM price p WHERE p.work_item_id = w.id AND p.effective_from <= ?1 AND (p.effective_to IS NULL OR p.effective_to >= ?1) ORDER BY p.id DESC LIMIT 1) price
                    FROM work_item w WHERE w.active = 1 AND w."group" IN (${Object.keys(PRICE_GROUPS).map(g => `'${g}'`).join(',')}) ORDER BY w.sort, w.id`, [today()]);
   const wages = q(`SELECT e.id, e.first_name || ' ' || e.last_name name, (SELECT daily_wage FROM wage_rate w WHERE w.employee_id = e.id AND w.effective_from <= ?1 AND (w.effective_to IS NULL OR w.effective_to >= ?1)
-                   ORDER BY w.effective_from DESC, w.id DESC LIMIT 1) daily FROM employee e JOIN contractor c ON c.id = e.contractor_id AND c.workshop_label = 'محمودیان' WHERE e.active = 1 ORDER BY e.last_name`, [today()]);
-  return `<p class="msg">قیمت امروز · برای قیمت جدید روی هر ردیف بزنید (از تاریخی که می‌نویسید اعمال می‌شود)</p>
+                   ORDER BY w.effective_from DESC, w.id DESC LIMIT 1) daily, e.active FROM employee e JOIN contractor c ON c.id = e.contractor_id AND c.workshop_label = 'محمودیان' WHERE e.active = 1 OR e.id IN (SELECT employee_id FROM wage_rate) ORDER BY e.active DESC, e.last_name`, [today()]);
+  return `<p class="msg">قیمت امروز · روی هر ردیف بزنید: همه قیمت‌های گذشته و آینده‌اش را می‌بینید و ویرایش می‌کنید</p>
     <div class="card"><h2>قیمت کارها (ریال)</h2>${items.map(i => `<div class="row tap" data-price="${i.id}" data-name="${esc(i.title)}" data-v="${i.price ?? ''}"><span>${esc(i.title)}<br><span class="m">${esc(PRICE_GROUPS[i.g])} · هر ${esc(i.unit)}</span></span><b>${i.price == null ? '—' : num(i.price)}</b></div>`).join('')}</div>
-    ${wages.length ? `<div class="card"><h2>حقوق پایه محمودیان (روزانه، ریال)</h2>${wages.map(w => `<div class="row tap" data-wage="${w.id}" data-name="${esc(w.name)}" data-v="${w.daily ?? ''}"><span>${esc(w.name)}</span><b>${w.daily == null ? '—' : num(w.daily)}</b></div>`).join('')}</div>` : ''}`;
+    ${wages.length ? `<div class="card"><h2>حقوق پایه محمودیان (روزانه، ریال)</h2>${wages.map(w => `<div class="row tap" data-wage="${w.id}" data-name="${esc(w.name)}" data-v="${w.daily ?? ''}"><span>${esc(w.name)}${w.active ? '' : ' <span class="m">(غیرفعال)</span>'}</span><b>${w.daily == null ? '—' : num(w.daily)}</b></div>`).join('')}</div>` : ''}
+    <div class="card"><h2>سرویس ایاب‌وذهاب</h2><div class="row tap" data-svc><span>قیمت هر سرویس (ریال)</span><b>${num(servicePrice())}</b></div></div>`;
+}
+const servicePrice = () => +(q(`SELECT value v FROM app_setting WHERE key = 'service_price'`)[0] || {}).v || 0;
+const setSetting = (k, v) => x(`INSERT OR REPLACE INTO app_setting(key, value) VALUES(?, ?)`, [k, JSON.stringify(v)]);
+const serviceForm = () => askWho(() => form('سرویس ایاب‌وذهاب', [{ k: 'p', label: 'قیمت هر سرویس (ریال)', type: 'num', value: servicePrice() }], v => {
+  if (v.p == null) throw new Error('مبلغ را بنویسید');
+  if (v.p !== servicePrice()) act('settings_save', { service_price: String(v.p) }, `قیمت سرویس: ${num(v.p)}`);
+}));
+/** A dialog with a list: rows [html, onTap], buttons [text, onTap] */
+function listBox(title, rows, buttons) {
+  const bg = document.createElement('div'); bg.className = 'modal';
+  bg.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div style="max-height:60vh;overflow:auto">${rows.map(([h], i) => `<div class="row tap" data-i="${i}">${h}</div>`).join('') || '<div class="m">چیزی ثبت نشده</div>'}</div>
+    <div style="display:flex;gap:8px;margin-top:10px">${buttons.map(([t], i) => `<button data-b="${i}">${esc(t)}</button>`).join('')}<span style="flex:1"></span><button data-close>بستن</button></div></div>`;
+  document.body.append(bg);
+  bg.onclick = e => { const r = e.target.closest('[data-i]'), b = e.target.closest('[data-b]');
+    if (r) { bg.remove(); rows[r.dataset.i][1](); } else if (b) { bg.remove(); buttons[b.dataset.b][1](); } else if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); };
+}
+// every period of a price / a base pay (rate_edit, PC 1.9.78)
+const RATE = { price: ['price', 'work_item_id', 'unit_price'], wage: ['wage_rate', 'employee_id', 'daily_wage'] };
+const ratesOf = (t, own) => q(`SELECT id, ${RATE[t][2]} v, substr(effective_from, 1, 10) a, substr(effective_to, 1, 10) b, notes FROM ${RATE[t][0]} WHERE ${RATE[t][1]} = ? AND (effective_to IS NULL OR effective_to >= effective_from) ORDER BY effective_from, id`, [String(own)]);
+function rateList(t, own, name, now) {
+  listBox(name, ratesOf(t, own).reverse().map(r => [`<span>${esc(fa(toJal(r.a)))} تا ${r.b ? esc(fa(toJal(r.b))) : 'امروز به بعد'}<br><span class="m">${esc(r.notes || '')}</span></span><b>${num(r.v)}</b>`, () => rateForm(t, own, name, r)]),
+    [['+ مبلغ جدید از یک تاریخ', () => (t === 'price' ? priceForm : wageForm)(own, name, now)]]);
+}
+function rateForm(t, own, name, r) {
+  if (r.id < 0) return alertMsg('این مبلغ هنوز روی رایانه اصلی ثبت نشده؛ بعد از ثبت ویرایش کنید');
+  const title = `${t === 'price' ? 'قیمت' : 'حقوق پایه'} ${name}`;
+  askWho(() => form(`ویرایش ${title}`, [{ k: 'v', label: 'مبلغ (ریال)', type: 'num', value: r.v }, { k: 'a', label: 'از تاریخ', type: 'date', value: r.a }, { k: 'b', label: 'تا تاریخ (خالی = تا تغییر بعدی)', type: 'date', value: r.b },
+    { k: 'n', label: 'توضیحات', value: r.notes }], v => {
+      if (!v.v) throw new Error('مبلغ را بنویسید');
+      act('rate_edit', { t, id: r.id, value: String(v.v), start: v.a, end: v.b || null, notes: v.n }, `${title}: ${num(v.v)} از ${v.a ? fa(toJal(v.a)) : ''}`);
+    }, { text: 'حذف', onClick: () => sure(`${title}: ${num(r.v)} از ${fa(toJal(r.a))} حذف شود؟ بازه کناری جای آن را می‌گیرد.`, () => act('rate_edit', { t, id: r.id, del: 'True' }, `حذف ${title}: ${num(r.v)} از ${fa(toJal(r.a))}`)) }));
 }
 function recForm(t, id) {
   const r = REC[t], cur = id != null ? CUR.rec({ t, id }) : { [r.date]: day, ledger: 'card', active: 1 };
-  const emps = () => q(`SELECT id, first_name || ' ' || last_name name, national_id FROM employee WHERE active = 1 ORDER BY last_name, first_name`);
+  const emps = () => peopleOpts();
+  if (t === 'advance' && id != null) Object.assign(cur, q(`SELECT * FROM advance WHERE id = ?`, [String(id)])[0]);
   const distinct = (col, tb) => q(`SELECT DISTINCT ${col} v FROM ${tb} WHERE ${col} IS NOT NULL ORDER BY ${col}`).map(x => x.v);
   const F = {
-    advance: () => [{ k: 'paid_on', label: 'تاریخ', type: 'date' }, { k: 'employee_id', label: 'پرسنل', type: 'select', options: [['— انتخاب کنید —', ''], ...emps().map(e => [e.name, e.id])] },
-      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'account', label: 'حساب / کارت' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
+    advance: () => [{ k: 'paid_on', label: 'تاریخ', type: 'date' }, { k: 'employee_id', label: 'پرسنل', type: 'select', options: [['— انتخاب کنید —', ''], ...emps().map(e => [e.text, e.id])] },
+      { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'account', label: 'حساب / کارت' }, { k: 'receipt', label: 'رسید (شماره پیگیری)' },
+      ...(id > 0 ? [{ k: 'deducted_on', label: '', type: 'check', text: 'کسر شد (جای دیگر تسویه شده؛ از حقوق کم نمی‌شود)' }] : []), { k: 'notes', label: 'توضیحات', type: 'area' }],
     payment: () => [{ k: 'paid_on', label: 'تاریخ', type: 'date' }, { k: 'payee', label: 'گیرنده (پرسنل، پیمانکار یا نام دیگر)', type: 'list',
-        options: [...emps().map(e => `${e.name} – ${e.national_id}`), ...distinct('name', 'contractor')] },
+        options: [...emps().map(e => `${e.name} – ${e.national_id}`), ...distinct('name', 'contractor')] }, { k: 'national_id', label: 'کد ملی گیرنده' },
       { k: 'amount', label: 'مبلغ (ریال)', type: 'num' }, { k: 'method', label: 'روش پرداخت', type: 'list', options: ['کارت به کارت', 'نقد', 'چک', 'حواله', 'پایا', 'ساتنا'] },
       { k: 'account', label: 'شماره کارت / حساب' }, { k: 'ref_no', label: 'شماره پیگیری' }, { k: 'purpose', label: 'بابت' }, { k: 'notes', label: 'توضیحات', type: 'area' }],
     expense: () => [{ k: 'spent_on', label: 'تاریخ', type: 'date' }, { k: 'ledger', label: 'دفتر', type: 'select', options: [['هزینه کارت', 'card'], ['هزینه مالیاتی', 'tax']] },
@@ -503,20 +564,28 @@ function recForm(t, id) {
     if (t === 'advance' && !v.employee_id) throw new Error('پرسنل را انتخاب کنید');
     if (t === 'payment' && !v.payee) throw new Error('گیرنده را بنویسید');
     if (v.employee_id !== undefined) v.employee_id = v.employee_id === '' ? null : +v.employee_id;
-    edit('rec', { t, id: id != null ? id : -Date.now() }, v, `${r.name} ${what(v)}${r.date ? ' ' + fa(toJal(v[r.date])) : ''}`.trim());
+    if (v.national_id) v.national_id = en(v.national_id);
+    const key = { t, id: id != null ? id : -Date.now() }, title = `${r.name} ${what(v)}${r.date ? ' ' + fa(toJal(v[r.date])) : ''}`.trim();
+    const { receipt, deducted_on, ...main } = v;
+    if (t === 'advance' && id != null) delete main.employee_id;
+    edit('rec', key, main, title);
+    if (t !== 'advance') return;
+    if (id != null && !same(v.employee_id, cur.employee_id)) act('adv_save', { id, key: 'employee_id', text: String(v.employee_id) }, title + ': تغییر نفر');
+    if (!same(receipt, cur.receipt)) act('adv_save', { id: key.id, key: 'receipt', text: en(receipt) }, title + ': رسید');
+    if (id > 0 && !!deducted_on !== !!cur.deducted_on) act('set_deducted', { ids: [id], deducted: deducted_on ? 'True' : 'False' }, title + (deducted_on ? ': کسر شد' : ': کسر نشده'));
   }, canDel ? { text: 'حذف', onClick: () => form(`این ${r.name} حذف شود؟`, [], () => delRec(t, id, `حذف ${r.name} ${what(cur)}`), null, 'بله، حذف شود') } : null));
 }
 function priceForm(id, name, v) {
   askWho(() => form(`قیمت جدید: ${name}`, [{ k: 'price', label: `قیمت فعلی ${v ? num(v) : '—'} · قیمت جدید (ریال)`, type: 'num' }, { k: 'start', label: 'از تاریخ', type: 'date', value: today() },
     { k: 'group', label: '', type: 'check', text: 'همه کارهای همین گروه' }, { k: 'notes', label: 'توضیحات' }], f => {
       if (!f.price) throw new Error('قیمت را بنویسید');
-      queueCall('price_set', { id, price: String(f.price), start: f.start, end: null, group: f.group ? 'True' : 'False', notes: f.notes }, `قیمت ${name}: ${num(f.price)} از ${fa(toJal(f.start))}`);
+      act('price_set', { id, price: String(f.price), start: f.start, end: null, group: f.group ? 'True' : 'False', notes: f.notes }, `قیمت ${name}: ${num(f.price)} از ${fa(toJal(f.start))}`);
     }));
 }
 function wageForm(id, name, v) {
   askWho(() => form(`حقوق پایه: ${name}`, [{ k: 'value', label: `مزد روزانه فعلی ${v ? num(v) : '—'} · مزد روزانه جدید (ریال)`, type: 'num' }, { k: 'start', label: 'از تاریخ', type: 'date', value: today() }], f => {
     if (!f.value) throw new Error('مبلغ را بنویسید');
-    queueCall('wage_set', { employee_id: id, key: 'daily', value: String(f.value), start: f.start }, `حقوق پایه ${name}: ${num(f.value)} از ${fa(toJal(f.start))}`);
+    act('wage_set', { employee_id: id, key: 'daily', value: String(f.value), start: f.start }, `حقوق پایه ${name}: ${num(f.value)} از ${fa(toJal(f.start))}`);
   }));
 }
 // ---------------------------------------------------------------- «فرم‌ها» page: letters, goods in, goods out, gate passes
@@ -527,11 +596,11 @@ function formsPage() {
     <div class="actions"><button data-newform="${formTab}">+ ${FORM_TABS.find(z => z[0] === formTab)[1]} جدید</button></div>
     <input type="search" id="find2" placeholder="جستجو" value="${esc(formFilter)}">`;
   const rows = {
-    letter: () => q(`SELECT id, letter_date d, coalesce(number, '') no, coalesce(subject, '') a, coalesce(recipient_title, '') || ' ' || coalesce(recipient_name, '') b FROM letter ORDER BY letter_date DESC, id DESC LIMIT 300`),
+    letter: () => q(`SELECT id, letter_date d, coalesce(number, '') no, coalesce(subject, '') a, coalesce(recipient_title, '') || ' ' || coalesce(recipient_name, '') b FROM letter ORDER BY letter_date DESC, id DESC`),
     entry_form: () => q(`SELECT f.id, f.form_date d, coalesce(f.code, f.number, '') no, coalesce(group_concat(i.description, '، '), '') a, coalesce(f.notes, '') b FROM entry_form f LEFT JOIN entry_item i ON i.form_id = f.id
-                        GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC LIMIT 300`),
+                        GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC`),
     exit_form: () => q(`SELECT f.id, f.form_date d, '' no, coalesce(group_concat(i.description, '، '), '') a, f.person || coalesce(' · ' || f.company, '') ||
-                        CASE WHEN sum(i.back_date IS NULL AND i.id IS NOT NULL) > 0 THEN ' · بیرون' ELSE ' · عودت شد' END b FROM exit_form f LEFT JOIN exit_item i ON i.form_id = f.id GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC LIMIT 300`),
+                        CASE WHEN sum(i.back_date IS NULL AND i.id IS NOT NULL) > 0 THEN ' · بیرون' ELSE ' · عودت شد' END b FROM exit_form f LEFT JOIN exit_item i ON i.form_id = f.id GROUP BY f.id ORDER BY f.form_date DESC, f.id DESC`),
     gp_pass: () => q(`SELECT id, NULL d, national_id no, coalesce(first_name, '') || ' ' || coalesce(last_name, '') a, CASE kind WHEN 'guest' THEN 'مهمان' ELSE 'لیست اصلی' END || coalesce(' · ' || role, '') || coalesce(' · از ' || start_date, '') b
                       FROM gp_pass ORDER BY kind DESC, last_name, first_name`),
     gp_medical: () => q(`SELECT id, NULL d, coalesce(national_id, '') no, coalesce(name, '') a, 'انقضا ' || coalesce(expiry, '—') || coalesce(' · ' || company, '') b FROM gp_medical ORDER BY id DESC`),
@@ -555,13 +624,12 @@ function formEdit(t, id) {
       { k: 'signer', label: 'امضاکننده', type: 'select', options: [['عنایت اله محمودیان مهر', 'mahmoudian'], ['احمدرضا کاروان', 'karvan']] },
       { k: 'recipient_title', label: 'عنوان گیرنده' }, { k: 'recipient_name', label: 'نام گیرنده' }, { k: 'subject', label: 'موضوع *' }, { k: 'greeting', label: 'سلام / خطاب' },
       { k: 'body', label: 'متن نامه', type: 'area' }, { k: 'closing', label: 'پایان' }, { k: 'attachment', label: '', type: 'check', text: 'پیوست دارد' }, { k: 'notes', label: 'یادداشت' }],
-    entry_form: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'number', label: 'شماره فرم *', type: 'num' }, { k: 'notes', label: 'توضیحات' }],
+    entry_form: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'number', label: 'شماره فرم *', type: 'num' }, { k: 'code', label: 'کد فرم (خالی = خودکار)' }, { k: 'notes', label: 'توضیحات' }],
     exit_form: [{ k: 'date', label: 'تاریخ', type: 'date' }, { k: 'person', label: 'نماینده *' }, { k: 'company', label: 'شرکت' }, { k: 'gate', label: 'گیت' }, { k: 'purpose', label: 'منظور' }, { k: 'notes', label: 'توضیحات' }],
   }[t].map(z => ({ ...z, value: z.k === 'attachment' ? !!head.attachment : head[z.k] }));
-  const IL = { description: 'شرح کالا', quantity: 'تعداد', unit: 'واحد', serial: 'سریال', reason: 'علت' };
-  const shownCols = t === 'entry_form' ? ['description', 'quantity', 'unit', 'serial'] : ['description', 'serial', 'quantity', 'unit', 'reason'];
+  const IL = { description: 'شرح کالا', quantity: 'تعداد', unit: 'واحد', serial: 'سریال', reason: 'علت', registry: 'شماره ثبت', out_date: 'تاریخ خروج', back_date: 'تاریخ عودت', notes: 'توضیحات' };
   const rowsAll = [...items, ...Array.from({ length: 3 }, () => ({ id: null }))];
-  const itemFields = f.items ? rowsAll.flatMap((it, n) => shownCols.map(c => ({ k: `i${n}_${c}`, label: `ردیف ${fa(n + 1)} – ${IL[c]}`, type: c === 'quantity' ? 'num' : 'text', value: it[c] }))) : [];
+  const itemFields = f.items ? rowsAll.flatMap((it, n) => f.cols.map(c => ({ k: `i${n}_${c}`, label: `ردیف ${fa(n + 1)} – ${IL[c]}`, type: c === 'quantity' ? 'num' : c.endsWith('_date') ? 'date' : 'text', value: it[c] }))) : [];
   const extra = t === 'exit_form' && id != null && items.some(i => !i.back_date) ? { text: 'عودت شد', onClick: () => askWho(() => {
     queueCall('exit_back', { id, date: today() }, `عودت کالاهای خروج موقت ${fa(toJal(cur.form_date))} – ${cur.person}`); LOCAL.call({}, {}, { route: 'exit_back', args: { id, date: today() } }); draw(); }) } : null;
   askWho(() => form((id != null ? 'ویرایش ' : '') + f.name + (id != null ? '' : ' جدید'), [...H, ...itemFields], v => {
@@ -575,7 +643,7 @@ function formEdit(t, id) {
     if (f.items) {
       args.items = rowsAll.map((it, n) => {
         const r = { id: it.id ?? -(Date.now() * 10 + n) };
-        for (const c of f.cols) r[c] = shownCols.includes(c) ? v[`i${n}_${c}`] : it[c] ?? null;
+        for (const c of f.cols) r[c] = v[`i${n}_${c}`];
         if (r.quantity != null) r.quantity = String(r.quantity);
         return r;
       }).filter(r => r.id > 0 || r.description || r.serial);
@@ -588,23 +656,36 @@ function formEdit(t, id) {
   }, extra));
 }
 function gpForm(id) {
-  const cur = id != null ? CUR.rec({ t: 'gp_pass', id }) : { kind: 'staff' };
+  const cur = id != null ? q(`SELECT * FROM gp_pass WHERE id = ?`, [String(id)])[0] : { kind: 'staff' };
   const L = [['first_name', 'نام'], ['last_name', 'نام خانوادگی'], ['father', 'نام پدر'], ['id_no', 'شماره شناسنامه'], ['unit', 'واحد / بخش'], ['role', 'سمت'],
              ['start_date', 'تاریخ (مثل ۱۴۰۵/۰۹/۱۷)'], ['days', 'مدت (روز)'], ['face_place', 'محل زدن فیس'], ['tracking', 'کد رهگیری']];
-  const fields = [...(id == null ? [{ k: 'kind', label: 'فهرست', type: 'select', options: [['لیست اصلی (پرسنل)', 'staff'], ['مهمان', 'guest']] }, { k: 'national_id', label: 'کد ملی *' }] : []),
-    ...L.map(([k, label]) => ({ k, label, type: k === 'days' ? 'num' : 'text' })), { k: 'yellow', label: '', type: 'check', text: 'پاس زرد' }, { k: 'white', label: '', type: 'check', text: 'پاس سفید' },
+  const MORE_GP = [['b_day', 'روز تولد'], ['b_month', 'ماه تولد'], ['b_year', 'سال تولد'], ['birth_place', 'محل تولد'], ['issue_place', 'محل صدور'], ['father_place', 'محل تولد پدر'], ['mother_place', 'محل تولد مادر'], ['coding', 'کدینگ'],
+                   ['remark', 'متن طب کار و کلاس ایمنی (خالی = خودکار)']].filter(([k]) => colsOf('gp_pass').some(c => c.name === k));
+  const fields = [{ k: 'kind', label: 'فهرست', type: 'select', options: [['لیست اصلی (پرسنل)', 'staff'], ['مهمان', 'guest']] }, { k: 'national_id', label: 'کد ملی *' },
+    ...L.map(([k, label]) => ({ k, label, type: k === 'days' ? 'num' : 'text' })), ...MORE_GP.map(([k, label]) => ({ k, label })), { k: 'yellow', label: '', type: 'check', text: 'پاس زرد' }, { k: 'white', label: '', type: 'check', text: 'پاس سفید' },
     { k: 'notes', label: 'یادداشت', type: 'area' }].map(f => ({ ...f, value: cur[f.k] }));
   const name = `${cur.first_name || ''} ${cur.last_name || ''}`.trim();
   askWho(() => form(id != null ? `گیت پاس ${name}` : 'گیت پاس جدید', fields, v => {
-    if (id == null) {
-      v.national_id = en(v.national_id);
+    v.national_id = en(v.national_id);
+    if (id == null || v.national_id !== cur.national_id || v.kind !== cur.kind) {
       if (!/^\d{8,12}$/.test(v.national_id)) throw new Error('کد ملی را بنویسید');
       if (v.kind === 'staff' && !q(`SELECT 1 x FROM employee WHERE national_id = ?`, [v.national_id]).length) throw new Error('این کد ملی در پرسنل نیست؛ اول در «پرسنل» ثبتش کنید یا «مهمان» را انتخاب کنید');
       const e = q(`SELECT first_name, last_name, father_name FROM employee WHERE national_id = ?`, [v.national_id])[0];
       if (e) { v.first_name = v.first_name || e.first_name; v.last_name = v.last_name || e.last_name; v.father = v.father || e.father_name; }
     }
     if (v.start_date) { v.start_date = en(v.start_date); if (!toIso(v.start_date)) throw new Error('تاریخ را مثل ۱۴۰۵/۰۹/۱۷ بنویسید'); }
-    edit('rec', { t: 'gp_pass', id: id != null ? id : -Date.now() }, v, `گیت پاس ${`${v.first_name || ''} ${v.last_name || ''}`.trim() || name}`);
+    const gid = id != null ? id : -Date.now(), title = `گیت پاس ${`${v.first_name || ''} ${v.last_name || ''}`.trim() || name}`, main = { ...v };
+    MORE_GP.forEach(([k]) => delete main[k]);
+    if (id != null) {
+      if (v.national_id !== cur.national_id || v.kind !== cur.kind) {
+        if (q(`SELECT 1 x FROM gp_pass WHERE kind = ? AND national_id = ? AND id <> ?`, [v.kind, v.national_id, String(id)]).length) throw new Error('این کد ملی در همان فهرست هست');
+        if (v.national_id !== cur.national_id) act('gp_save', { id, key: 'national_id', text: v.national_id }, title + ': کد ملی');
+        if (v.kind !== cur.kind) act('gp_move', { id, to: v.kind }, `${title}: انتقال به ${v.kind === 'guest' ? 'مهمان' : 'لیست اصلی'}`);
+      }
+      delete main.national_id; delete main.kind;
+    }
+    edit('rec', { t: 'gp_pass', id: gid }, main, title);
+    for (const [k, label] of MORE_GP) if (!same(v[k], cur[k])) act('gp_save', { id: gid, key: k, text: k === 'remark' ? v[k] : en(v[k]) }, `${title}: ${label}`);
   }, id != null ? { text: 'حذف', onClick: () => form(`گیت پاس ${name} حذف شود؟`, [], () => delRec('gp_pass', id, `حذف گیت پاس ${name}`), null, 'بله، حذف شود') } : null));
 }
 function bindForms(el) {
@@ -623,17 +704,24 @@ function bindFin(el) {
   });
   el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => recForm(b.dataset.new, null));
   el.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => { const [t, id] = b.dataset.rec.split(':'); recForm(t, +id); });
-  el.querySelectorAll('[data-rcpt]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t, id] = b.dataset.rcpt.split(':'); receiptPick(t, +id); });
+  el.querySelectorAll('[data-rcpt]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t, id] = b.dataset.rcpt.split(':'); receiptList(t, +id); });
   el.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => payForm(+b.dataset.pay));
-  el.querySelectorAll('[data-price]').forEach(b => b.onclick = () => priceForm(+b.dataset.price, b.dataset.name, b.dataset.v));
+  el.querySelectorAll('[data-price]').forEach(b => b.onclick = () => rateList('price', +b.dataset.price, b.dataset.name, b.dataset.v));
+  el.querySelectorAll('[data-svc]').forEach(b => b.onclick = serviceForm);
   el.querySelectorAll('[data-stmt]').forEach(b => b.onclick = () => stForm(b.dataset.stmt === '' ? null : +b.dataset.stmt));
   el.querySelectorAll('[data-stpdf]').forEach(b => b.onclick = e => { e.stopPropagation(); stPdf(+b.dataset.stpdf); });
   el.querySelectorAll('[data-taxxl]').forEach(b => b.onclick = () => taxCsv());
-  el.querySelectorAll('[data-wage]').forEach(b => b.onclick = () => wageForm(+b.dataset.wage, b.dataset.name, b.dataset.v));
+  el.querySelectorAll('[data-wage]').forEach(b => b.onclick = () => rateList('wage', +b.dataset.wage, b.dataset.name, b.dataset.v));
 }
 
 // ---------------------------------------------------------------- 1.2.0: what the PC app has that the phone lacked (PC 1.9.27 applies these)
 // receipt photo for an advance / payment / expense / income: shrunk to a JPEG, queued as op "receipt" (bytes in base64)
+function receiptList(t, id) {
+  const rows = hasT('receipt') ? q(`SELECT id, file_name f, size_bytes n FROM receipt WHERE owner = ? AND owner_id = ? ORDER BY id`, [t, String(id)]) : [];
+  if (!rows.length) return receiptPick(t, id);
+  listBox('رسیدها (دیدن فایل روی رایانه است)', rows.map(r => [`<span>${esc(r.f)}<br><span class="m">${fa(Math.max(1, Math.round(r.n / 1024)))} KB</span></span><span class="m">حذف</span>`, () => r.id < 0 ? alertMsg('این رسید هنوز روی رایانه اصلی ثبت نشده')
+    : askWho(() => sure(`رسید «${r.f}» حذف شود؟`, () => act('receipt_delete', { id: r.id }, `حذف رسید ${r.f}`)))]), [['+ عکس رسید', () => receiptPick(t, id)]]);
+}
 function receiptPick(t, id) {
   askWho(() => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -646,7 +734,7 @@ function receiptPick(t, id) {
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
         const data = c.toDataURL('image/jpeg', 0.8).split(',')[1];
         const name = `رسید گوشی ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`;
-        try { x(`INSERT INTO receipt(owner, owner_id, file_name, data, size_bytes, created_at) VALUES(?, ?, ?, '', ?, ?)`, [t, id, name, Math.round(data.length * 3 / 4), stampNow()]); } catch (e) { /* older copy: shown after the PC applies it */ }
+        try { x(`INSERT INTO receipt(id, owner, owner_id, file_name, data, size_bytes, created_at) VALUES(?, ?, ?, ?, '', ?, ?)`, [-Date.now(), t, id, name, Math.round(data.length * 3 / 4), stampNow()]); } catch (e) { /* older copy: shown after the PC applies it */ }
         queue({ kind: 'receipt', args: { owner: t, id, name, data }, key: {}, set: {}, seen: {}, title: `رسید ${REC[t].name}` });
         draw();
       };
@@ -658,27 +746,27 @@ function receiptPick(t, id) {
 }
 LOCAL.receipt = () => {};
 
-// «حقوق»: the hand-typed cells of کارکرد و حقوق (set_payroll_input); months imported from «کارکرد» files are closed, as on the PC
+// «حقوق»: the hand-typed cells of کارکرد و حقوق (set_payroll_input); in a month imported from a «کارکرد» file the counts are typed too (PC 1.9.78)
 const PAY_IN = [['contract_days', 'روز کنتراتی'], ['hourly_deduction_h', 'کسر ساعتی'], ['incentive_ot_h', 'اضافه‌کار تشویقی'], ['hourly_ot_h', 'اضافه‌کار ساعتی'], ['bonus', 'پاداش (ریال)']];
+const PAY_IMP = [['daily_wage', 'مزد روزانه (ریال)'], ['attendance_days', 'روز حضور'], ['piecework_amount', 'کنتراتی (ریال)']];
 const NO_MONEY = `e.national_id NOT IN ('1284721191','4240090954')`;
 function payMonth() { const [y, m] = monthKey(day).split('-').map(Number); return { y, m, text: `${y}/${m}` }; }
 function payPage() {
   const { y, m } = payMonth(), has = c => colsOf('payroll_record').some(z => z.name === c);
   const rows = q(`SELECT p.id, p.source, e.first_name || ' ' || e.last_name name, ${PAY_IN.map(([k]) => has(k) ? 'p.' + k : 'NULL ' + k).join(', ')}, p.final_pay
                   FROM payroll_record p JOIN employee e ON e.id = p.employee_id WHERE p.year = ? AND p.month = ? AND ${NO_MONEY} ORDER BY e.last_name`, [String(y), String(m)]);
-  return `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>
+  return `${monthBar()}
     <p class="msg">${num(rows.length)} نفر · برای روز کنتراتی، اضافه‌کار، کسر ساعتی و پاداش روی نام بزنید (حقوق نهایی را رایانه اصلی دوباره حساب می‌کند)</p>
-    <div class="card">${rows.map(r => `<div class="row${r.source === 'import' ? '' : ' tap'}" ${r.source === 'import' ? '' : `data-pay="${r.id}"`}><span>${esc(r.name)}<br><span class="m">${PAY_IN.filter(([k]) => r[k]).map(([k, t]) => `${t}: ${num(r[k])}`).join(' · ') || (r.source === 'import' ? 'از فایل «کارکرد»؛ بسته' : '—')}</span></span><b>${num(r.final_pay)}</b></div>`).join('') || '<div class="m">برای این ماه حقوقی روی رایانه اصلی ساخته نشده</div>'}</div>`;
+    <div class="card">${rows.map(r => `<div class="row tap" data-pay="${r.id}"><span>${esc(r.name)}<br><span class="m">${PAY_IN.filter(([k]) => r[k]).map(([k, t]) => `${t}: ${num(r[k])}`).join(' · ') || (r.source === 'import' ? 'از فایل «کارکرد»' : '—')}</span></span><b>${num(r.final_pay)}</b></div>`).join('') || '<div class="m">برای این ماه حقوقی روی رایانه اصلی ساخته نشده</div>'}</div>`;
 }
 function payForm(id) {
   const r = q(`SELECT p.*, e.first_name || ' ' || e.last_name name FROM payroll_record p JOIN employee e ON e.id = p.employee_id WHERE p.id = ?`, [String(id)])[0];
   if (!r) return;
-  const mo = `${r.year}/${r.month}`;
-  askWho(() => form(`${r.name} – ${fa(mo)}`, PAY_IN.map(([k, t]) => ({ k, label: t, type: 'num', value: r[k] || null })), v => {
-    for (const [k, t] of PAY_IN) {
+  const mo = `${r.year}/${r.month}`, IN = r.source === 'import' ? [...PAY_IMP, ...PAY_IN] : PAY_IN;
+  askWho(() => form(`${r.name} – ${fa(mo)}`, IN.map(([k, t]) => ({ k, label: t, type: 'num', value: r[k] || null })), v => {
+    for (const [k, t] of IN) {
       if (same(v[k], r[k])) continue;
-      try { x(`UPDATE payroll_record SET ${k} = ? WHERE id = ?`, [v[k] ?? 0, id]); } catch (e) { /* column not in this copy */ }
-      queueCall('set_payroll_input', { employee_id: r.employee_id, month: mo, key: k, value: v[k] == null ? '' : String(v[k]) }, `${t} ${r.name} ${fa(mo)}: ${v[k] == null ? '—' : num(v[k])}`);
+      act('set_payroll_input', { employee_id: r.employee_id, month: mo, key: k, value: v[k] == null ? '' : String(v[k]) }, `${t} ${r.name} ${fa(mo)}: ${v[k] == null ? '—' : num(v[k])}`);
     }
   }));
 }
@@ -802,7 +890,58 @@ function exportWeekly(kind) {
 const LOCAL_CALL = {
   piece_flag: ({ args: a }) => x(`UPDATE piecework_entry SET ${{ crew: 'crew', solo: 'solo', day_wage: 'day_wage' }[a.flag]} = ? WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (SELECT id FROM work_item WHERE "group" = ?)`,
     [a.flag === 'crew' ? +a.on || null : a.on ? 1 : 0, a.employee_id, a.date + '%', a.group]),
+  // 1.2.18: the same change the PC route of that name makes (ApiEdit.cs, Ops.EditRate, Ops.SetPrice)
+  report_move: ({ args: a }) => x(`UPDATE daily_report SET report_date = ? WHERE contractor_id = ? AND report_date LIKE ?`, [a.to, a.contractor_id, a.date + '%']),
+  piece_move: ({ args: a }) => x(`UPDATE piecework_entry SET work_date = ?, employee_id = ?${a.to !== a.date && colsOf('piecework_entry').some(c => c.name === 'crew') ? ', crew = NULL' : ''} WHERE employee_id = ? AND work_date LIKE ?`,
+    [a.to, a.to_employee, a.employee_id, a.date + '%']),
+  employee_more: ({ args: a }) => {
+    const r = q(`SELECT extra FROM employee WHERE id = ?`, [String(a.id)])[0], K = { cert: 'ش ش', father_place: 'محل تولد پدر', mother_place: 'محل تولد مادر' };
+    if (r) x(`UPDATE employee SET extra = ? WHERE id = ?`, [JSON.stringify({ ...extraOf(r.extra), ...Object.fromEntries(Object.entries(K).filter(([k]) => k in a).map(([k, h]) => [h, a[k] || null])) }), a.id]);
+  },
+  set_payroll_input: ({ args: a }) => {
+    if (colsOf('payroll_record').some(c => c.name === a.key)) x(`UPDATE payroll_record SET ${a.key} = ? WHERE employee_id = ? AND year || '/' || month = ?`, [+a.value || 0, a.employee_id, a.month]);
+  },
+  adv_save: ({ args: a }) => x(`UPDATE advance SET ${a.key === 'employee_id' ? 'employee_id' : 'receipt'} = ? WHERE id = ?`, [a.key === 'employee_id' ? +a.text : a.text || null, a.id]),
+  set_deducted: ({ args: a }) => a.ids.forEach(i => x(`UPDATE advance SET deducted_on = ? WHERE id = ?`, [a.deducted === 'True' ? today() : null, i])),
+  receipt_delete: ({ args: a }) => x(`DELETE FROM receipt WHERE id = ?`, [a.id]),
+  settings_save: ({ args: a }) => setSetting('service_price', +a.service_price),
+  gp_save: ({ args: a }) => { if (colsOf('gp_pass').some(c => c.name === a.key)) x(`UPDATE gp_pass SET ${a.key} = ? WHERE id = ?`, [a.text || null, a.id]); },
+  gp_move: ({ args: a }) => x(`UPDATE gp_pass SET kind = ? WHERE id = ?`, [a.to, a.id]),
+  machine_save: ({ args: a }) => x(`UPDATE machine SET ${{ name: 'name', unit: 'unit', total: 'total' }[a.key]} = ? WHERE id = ?`, [a.key === 'total' ? +a.text || 0 : a.text, a.id]),
+  plan_save: ({ args: a }) => { setSetting('plan_daily_target', +a.plan_daily_target); setSetting('plan_baseline', +a.plan_baseline); setSetting('plan_baseline_date', a.date); },
+  price_set: ({ args: a }) => {
+    const ids = a.group === 'True' ? q(`SELECT id FROM work_item WHERE active = 1 AND "group" = (SELECT "group" FROM work_item WHERE id = ?)`, [String(a.id)]).map(r => r.id) : [a.id];
+    ids.forEach(i => newRate('price', i, +a.price, a.start, a.notes));
+  },
+  wage_set: ({ args: a }) => newRate('wage', a.employee_id, +a.value, a.start, null),
+  rate_edit: ({ args: a }) => {
+    const [t, own] = RATE[a.t], o = q(`SELECT ${own} o FROM ${t} WHERE id = ?`, [String(a.id)])[0], all = o ? ratesOf(a.t, o.o) : [], i = all.findIndex(r => r.id === a.id), r = all[i];
+    if (!r) return;
+    const prev = all[i - 1], next = all[i + 1], to = (d, id) => x(`UPDATE ${t} SET effective_to = ? WHERE id = ?`, [d, id]), from = (d, id) => x(`UPDATE ${t} SET effective_from = ? WHERE id = ?`, [d, id]);
+    const jp = prev && (!prev.b || prev.b >= addDays(r.a, -1)), jn = next && (!r.b || r.b >= addDays(next.a, -1));
+    if (a.del) {
+      if (all.length === 1) throw new Error('این تنها مبلغ ثبت‌شده است؛ آن را ویرایش کنید');
+      to(addDays(r.a, -1), r.id); if (jp) to(r.b, prev.id); else if (jn) from(r.a, next.id); return;
+    }
+    if (!a.start) throw new Error('تاریخ شروع را بنویسید');
+    if (a.end && a.end < a.start) throw new Error('تاریخ پایان قبل از تاریخ شروع است');
+    if (prev && a.start <= (jp ? prev.a : prev.b)) throw new Error('تاریخ شروع روی بازه قبلی می‌افتد');
+    if (next && (!a.end || (jn ? next.b && a.end >= next.b : a.end >= next.a))) throw new Error('تاریخ پایان روی بازه بعدی می‌افتد');
+    x(`UPDATE ${t} SET ${RATE[a.t][2]} = ?, effective_from = ?, effective_to = ?, notes = ? WHERE id = ?`, [+a.value, a.start, a.end || null, a.notes || null, r.id]);
+    if (jp) to(addDays(a.start, -1), prev.id); if (jn) from(addDays(a.end, 1), next.id);
+  },
 };
+let rateTmp = 0;
+/** A new amount from a day until the next change (Ops.SetPrice / WageSet with no end). */
+function newRate(kind, own, value, start, notes) {
+  if (!start) throw new Error('تاریخ شروع را بنویسید');
+  const [t, ownCol, col] = RATE[kind], all = ratesOf(kind, own), at = all.find(r => r.a === start), next = all.find(r => r.a > start);
+  if (at) return x(`UPDATE ${t} SET ${col} = ?, notes = ? WHERE id = ?`, [value, notes || at.notes, at.id]);
+  all.filter(r => r.a < start && (!r.b || r.b >= start)).forEach(r => x(`UPDATE ${t} SET effective_to = ? WHERE id = ?`, [addDays(start, -1), r.id]));
+  const id = -(Date.now() * 100 + rateTmp++ % 100);
+  fillRow(t, id, { [ownCol]: own, [col]: value, effective_from: start, ...(kind === 'price' ? { basis: (q(`SELECT basis b FROM price WHERE work_item_id = ? LIMIT 1`, [String(own)])[0] || { b: 'per_piece' }).b } : {}) });
+  x(`UPDATE ${t} SET effective_to = ?, notes = ? WHERE id = ?`, [next ? addDays(next.a, -1) : null, notes || null, id]);
+}
 const hasT = t => q(`SELECT 1 x FROM sqlite_master WHERE name = ?`, [t]).length > 0;
 const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 const stTotal = ls => ls.reduce((a, l) => a + (+l.quantity || 0) * (l.weight == null || l.weight === '' ? 1 : +l.weight) * (+l.unit_price || 0), 0);
@@ -822,6 +961,7 @@ function stPage() {
       <span class="m">${esc(fa(ls.filter(l => l.description).map(l => `${l.description}: ${l.quantity ?? 0}`).join('، ')))}</span></span>
       <b>${num(stTotal(ls))}<br><span class="chip" data-stpdf="${r.id}">PDF</span></b></div>`; }).join('') || '<div class="m">صورت وضعیتی نیست</div>'}</div>`;
 }
+const ST_LINE = [['description', 'شرح'], ['unit', 'واحد'], ['quantity', 'مقدار', 'num'], ['weight', 'ضریب وزنی', 'num'], ['unit_price', 'بهای واحد (ریال)', 'num'], ['approved', 'مقدار تایید شده', 'num'], ['notes', 'توضیحات']];
 /** id null = a new one: the last one's header and rows, next number and month, pile counts from production (StGet on the PC) */
 function stForm(id) {
   if (id != null && id < 0) return alertMsg('این صورت وضعیت هنوز روی رایانه اصلی ثبت نشده؛ بعد از ثبت ویرایش کنید');
@@ -838,20 +978,21 @@ function stForm(id) {
     lines = stLines(last.id).filter(l => l.description).map(l => ({ ...l, id: null, approved: null, quantity: l.item_code ? counts[l.item_code] || 0 : l.quantity }));
   }
   const base = cur || last;
+  lines = [...lines, ...Array.from({ length: 3 }, () => ({ id: null }))];  // empty rows to add; an emptied شرح takes its row off, as on the PC
   const fields = [{ k: 'number', label: 'شماره', type: 'num', value: cur ? cur.number : last.number + 1 },
-    { k: 'month', label: 'ماه کارکرد (مثل ۱۴۰۵/۰۸)', value: mo ? fa(mo.replace('-', '/')) : '' }, { k: 'contractor', label: 'پیمانکار', value: base.contractor || '' },
-    ...lines.flatMap((l, i) => [{ k: 'q' + i, label: `${l.description} – مقدار`, type: 'num', value: l.quantity }, { k: 'p' + i, label: `${l.description} – بهای واحد (ریال)`, type: 'num', value: l.unit_price },
-      { k: 'a' + i, label: `${l.description} – مقدار تایید شده`, type: 'num', value: l.approved }]),
+    { k: 'month', label: 'ماه کارکرد (مثل ۱۴۰۵/۰۸)', value: mo ? fa(mo.replace('-', '/')) : '' }, { k: 'period', label: 'دوره (خالی = از روی ماه)', value: cur ? cur.period : '' },
+    { k: 'contractor', label: 'پیمانکار', value: base.contractor || '' }, { k: 'contract_no', label: 'شماره قرارداد', value: base.contract_no }, { k: 'subject', label: 'موضوع قرارداد', value: base.subject },
+    ...lines.flatMap((l, i) => ST_LINE.map(([c, label, type]) => ({ k: c + i, label: `ردیف ${fa(i + 1)} – ${label}`, type, value: l[c] }))),
     { k: 'notes', label: 'توضیحات', type: 'area', value: cur ? cur.notes || '' : '' }];
   askWho(() => form(cur ? `صورت وضعیت شماره ${fa(cur.number)}` : 'صورت وضعیت جدید', fields, v => {
     const mm = /^(1[34]\d\d)[\/-](\d{1,2})$/.exec(en(v.month));
     if (!mm || +mm[2] < 1 || +mm[2] > 12) throw new Error('ماه کارکرد را مثل ۱۴۰۵/۰۸ بنویسید');
     if (!v.number) throw new Error('شماره صورت وضعیت را بنویسید');
     if (q(`SELECT 1 x FROM statement WHERE number = ? AND id IS NOT ?`, [String(v.number), String(id ?? 0)]).length) throw new Error(`صورت وضعیت شماره ${fa(v.number)} قبلاً ثبت شده است`);
-    const month = `${mm[1]}-${mm[2].padStart(2, '0')}`, period = MONTHS[+mm[2] - 1] + mm[1];
-    const args = { ...(id != null ? { id } : {}), number: String(v.number), period, month, contract_no: base.contract_no, subject: base.subject, contractor: v.contractor, notes: v.notes,
-      lines: lines.map((l, i) => ({ ...(l.id ? { id: l.id } : {}), description: l.description, unit: l.unit, weight: l.weight == null ? null : String(l.weight), item_code: l.item_code, notes: l.notes,
-        quantity: v['q' + i] == null ? null : String(v['q' + i]), unit_price: v['p' + i] == null ? null : String(v['p' + i]), approved: v['a' + i] == null ? null : String(v['a' + i]) })) };
+    const month = `${mm[1]}-${mm[2].padStart(2, '0')}`, auto = MONTHS[+mm[2] - 1] + mm[1], period = !v.period || (cur && v.period === cur.period && month !== cur.month) ? auto : v.period;
+    const args = { ...(id != null ? { id } : {}), number: String(v.number), period, month, contract_no: v.contract_no, subject: v.subject, contractor: v.contractor, notes: v.notes,
+      lines: lines.map((l, i) => ({ ...(l.id ? { id: l.id } : {}), item_code: v['description' + i] === l.description ? l.item_code : null,
+        ...Object.fromEntries(ST_LINE.map(([c]) => [c, v[c + i] == null || v[c + i] === '' ? null : String(v[c + i])])) })).filter(l => l.id || l.description) };
     const op = { kind: 'call', route: 'st_save', args, key: id == null ? { tmp: -Date.now() } : {}, set: {}, seen: {}, title: `صورت وضعیت شماره ${fa(v.number)} – ${period}` };
     LOCAL_CALL.st_save(op);
     queue(op);
@@ -908,10 +1049,10 @@ const taxRows = () => q(`SELECT * FROM expense WHERE ledger = 'tax' AND spent_on
   .filter(r => monthKey(String(r.spent_on).slice(0, 10)) === monthKey(day)).map(r => ({ ...r, spent_on: toJal(r.spent_on) }));
 function taxPage() {
   const rows = taxRows();
-  return `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>
+  return `${monthBar()}
     <div class="actions"><button data-taxxl>اکسل</button></div>
-    <p class="msg">${num(rows.length)} هزینه مالیاتی · جمع ${num(rows.reduce((a, r) => a + (+r.amount || 0), 0))} ریال · ثبت و ویرایش در «هزینه» با دفتر «هزینه مالیاتی»</p>
-    <div class="card">${rows.map(r => `<div class="row"><span>${esc(r.title || r.category || '—')}<br><span class="m">${esc(fa(r.spent_on))}${r.person ? ' · ' + esc(r.person) : ''}</span></span><b>${num(r.amount)}</b></div>`).join('') || '<div class="m">هزینه مالیاتی در این ماه نیست</div>'}</div>`;
+    <p class="msg">${num(rows.length)} هزینه مالیاتی · جمع ${num(rows.reduce((a, r) => a + (+r.amount || 0), 0))} ریال · برای ویرایش روی هر ردیف بزنید؛ ثبت جدید در «هزینه» با دفتر «هزینه مالیاتی»</p>
+    <div class="card">${rows.map(r => `<div class="row tap" data-rec="expense:${r.id}"><span>${esc(r.title || r.category || '—')}<br><span class="m">${esc(fa(r.spent_on))}${r.person ? ' · ' + esc(r.person) : ''}</span></span><b>${num(r.amount)}</b></div>`).join('') || '<div class="m">هزینه مالیاتی در این ماه نیست</div>'}</div>`;
 }
 function taxCsv() {
   const rows = taxRows(); if (!rows.length) return alertMsg('هزینه مالیاتی در این ماه نیست');

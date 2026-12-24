@@ -61,6 +61,8 @@ namespace PileCompile
             {
                 e = Db.Query("SELECT * FROM employee WHERE id=?", id)[0];
                 foreach (var k in DateFields) e[k] = Jalali.FromIso(e[k]);
+                var x = Extra(e["extra"]);
+                foreach (var k in ExtraKeys) { object v; e[k.Key] = x.TryGetValue(k.Value, out v) ? v : null; }
                 e.Remove("extra");
             }
             return new Row { { "employee", e }, { "contractors", choices } };
@@ -76,7 +78,9 @@ namespace PileCompile
                 else if (DateFields.Contains(k)) data[k] = Jiso(k == "birth_date" ? "تاریخ تولد" : k == "hire_date" ? "تاریخ استخدام" : "تاریخ ترک کار", v);
                 else data[k] = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
             }
-            return Ops.SaveEmployee(data, N(a, "id"));
+            var id = Ops.SaveEmployee(data, N(a, "id"));
+            a["id"] = id; EmployeeMore(a);
+            return id;
         }
 
         static object EmployeeActive(Dictionary<string, object> a)
@@ -181,7 +185,7 @@ namespace PileCompile
                 FROM employee e JOIN contractor c ON c.id = e.contractor_id AND c.workshop_label = 'محمودیان'
                 LEFT JOIN wage_rate w ON w.id = (SELECT id FROM wage_rate q WHERE q.employee_id = e.id AND q.effective_from <= ?1
                     AND (q.effective_to IS NULL OR q.effective_to >= ?1) ORDER BY q.effective_from DESC, q.id DESC LIMIT 1)
-                WHERE e.active = 1 ORDER BY e.last_name, e.first_name", on);
+                WHERE e.active = 1 OR w.id IS NOT NULL ORDER BY e.active DESC, e.last_name, e.first_name", on);
             foreach (var r in rows) WageRow(r);
             return rows;
         }

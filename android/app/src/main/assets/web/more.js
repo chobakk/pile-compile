@@ -40,14 +40,14 @@ function payView() {
   const { y, m } = payMonth(), d = view(`payroll|${y}/${m}`);
   if (!d) return null;
   const subs = [['staff', 'حقوق پرسنل'], ['basket', 'کارکرد ' + d.basket.name], ['concrete', 'کارکرد ' + d.concrete.name], ['piece', 'مبلغ تولید پرسنل']];
-  let h = `<div class="day"><button data-m="-1">ماه قبل</button><b>${esc(monthName(day))}</b><button data-m="1">ماه بعد</button></div>
+  let h = `${monthBar()}
     <div class="actions">${subs.map(([k, t]) => `<button data-paysub="${k}"${k === paySub ? ' class="primary"' : ''}>${esc(t)}</button>`).join('')}</div>`;
   if (paySub === 'staff') {
     const short = d.staff.filter(r => r.att_short).map(r => r.name), dw = d.staff.filter(r => r.dw_no_att).map(r => r.name);
     h += `<div class="actions"><button data-paypdf>PDF / چاپ</button></div>
-      <p class="msg">فقط پرسنل محمودیان · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی + پاداش · خالص = حقوق نهایی − مساعده − بدهی ماه قبل · برای روز کنتراتی، اضافه‌کار، کسر ساعتی و پاداش روی نام بزنید</p>
+      <p class="msg">فقط پرسنل محمودیان · حقوق نهایی = ساعت نهایی × مزد روزانه ÷ ۱۰ + کنتراتی + پاداش · خالص = حقوق نهایی − مساعده − بدهی ماه قبل · برای روز کنتراتی، اضافه‌کار، کسر ساعتی و پاداش روی نام بزنید (در ماه‌های واردشده از فایل، مزد روزانه، روز حضور و کنتراتی هم)</p>
       ${short.length ? `<p class="msg bad">حضور ناقص (روز کنتراتی بیشتر از حضور): ${esc(short.join('، '))}</p>` : ''}${dw.length ? `<p class="msg bad">«روز مزد» بدون حضور: ${esc(dw.join('، '))}</p>` : ''}
-      <div class="card">${grid(PAY_COLS, d.staff, r => r.source === 'app' ? r.employee_id : null)}</div>`;
+      <div class="card">${grid(PAY_COLS, d.staff, r => r.employee_id)}</div>`;
   } else if (paySub === 'piece') h += `<div class="card">${grid(PIECE_COLS, d.piece)}</div>`;
   else {
     const x = d[paySub], sc = [['label', ''], ...x.summary.months.map((mm, i) => ['m' + i, MONTHS[mm - 1], 'n']), ['total', 'جمع کل', 'n']];
@@ -65,7 +65,7 @@ function payDayPage() {
   if (!d) return h + '<div class="card"><div class="m">روز پرداخت روی گوشی فقط برای ۶ ماه آخر حقوق است؛ بازه قدیمی‌تر را روی رایانه ببینید</div></div>';
   const r = d.result, sum = k => r.rows.reduce((s, x) => s + (+x[k] || 0), 0);
   return h + `<div class="kpis"><div class="kpi"><span>جمع پرداختی</span><b>${num(sum('pay'))}</b><small>ریال – به پرسنل</small></div><div class="kpi"><span>بدهی به ما</span><b>${num(sum('owed'))}</b><small>ریال</small></div></div>
-    <div class="actions"><button data-pdpdf>PDF / چاپ</button></div><div class="card">${grid(payDayCols(r), r.rows)}</div>`;
+    <div class="actions"><button data-pdpdf>PDF / چاپ</button></div><p class="msg">برای شماره کارت و شبا روی نام بزنید</p><div class="card">${grid(payDayCols(r), r.rows, z => z.national_id)}</div>`;
 }
 const ymNum = m => m.split('/').reduce((s, v) => s * 100 + +v, 0);
 const payDayView = () => { const [f, t] = [pdFrom, pdTo].sort((a, b) => ymNum(a) - ymNum(b)); return view(`pay_day|${f}|${t}`); };
@@ -110,7 +110,7 @@ function dayReport(d) {
   q(`SELECT machines m FROM project_day WHERE day < ? AND machines IS NOT NULL ORDER BY day`, [next]).forEach(r => Object.assign(saved, JSON.parse(r.m)));
   const machines = q(`SELECT * FROM machine WHERE active = 1 ORDER BY sort, id`).map(m => {
     const active = +(saved[m.id] ?? m.default_active);
-    return { id: m.id, name: m.name, unit: m.unit, active, ready: m.kind === 'equipment' ? Math.max(m.total - active, 0) : null };
+    return { id: m.id, name: m.name, unit: m.unit, kind: m.kind, total: m.total, active, ready: m.kind === 'equipment' ? Math.max(m.total - active, 0) : null };
   });
   const pours = q(`SELECT substr(r.report_date, 1, 10) d, sum(l.quantity) n FROM daily_report r JOIN daily_report_line l ON l.report_id = r.id JOIN work_item w ON w.id = l.work_item_id
                    WHERE w."group" = 'concrete' AND r.report_date >= ? AND r.report_date < ? GROUP BY 1`, [plan.plan_baseline_date, next]).filter(r => r.n);
@@ -127,7 +127,7 @@ const MOREP = {
       ${k('اختلاف امروز برنامه', r.dev_today, 'برنامه روزانه ' + fa(r.plan.plan_daily_target))}
       ${k('اختلاف کلی برنامه', r.dev_all, 'از ' + fa(r.baseJ))}</div>
       <p class="msg">برای ویرایش روی هر ردیف بزنید: کارهای اجرایی و تعداد نفرات، حضور، ماشین‌آلات و موانع</p>
-      <div class="actions"><button data-pjpdf="0">PDF این روز</button><button data-pjpdf="1">PDF کل ماه</button></div>
+      <div class="actions"><button data-pjpdf="0">PDF این روز</button><button data-pjpdf="1">PDF کل ماه</button><button data-pjplan>برنامه تولید</button></div>
       <div class="card">${grid([['label', 'کار های اجرایی'], ['before', 'تا دیروز', 'n'], ['today', 'امروز', 'n'], ['total', 'مجموع', 'n'], ['unit', 'واحد'], ['stock', 'کیج آماده', 'n']], r.work, w => w.tap)}</div>
       <div class="card">${grid([['role', 'نیروی انسانی'], ['total', 'تعداد کلی', 'n', 1], ['present', 'حضور', 'n', 1]], r.staff, s => s.tap)}</div>
       <div class="card"><h2>ماشین آلات</h2>${grid([['name', 'ماشین'], ['active', 'فعال', 'n'], ['ready', 'آماده به کار', 'n'], ['unit', 'واحد']], r.machines, m => m.id)}</div>
@@ -136,8 +136,8 @@ const MOREP = {
   dailyform() {  // DailyForm + dailyFormHtml: printed from the day's attendance
     const d = dailyData(day), any = d.rows.length;
     return dayBar() + `<div class="actions"><button data-dfpdf${any ? '' : ' disabled'}>PDF / چاپ</button></div>
-      <p class="msg">صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران · ناهار را در «حضور» بزنید</p>
-      <div class="card">${any ? grid([['name', 'نام'], ['job', 'سمت'], ['con', 'پیمانکار'], ['ln', 'ناهار']], d.rows.map(r => ({ ...r, ln: dfLunch(d, r) ? '✓' : '' }))) : '<div class="m">برای این روز حضور و غیابی ثبت نشده است</div>'}</div>`;
+      <p class="msg">صفحه ۱ محمودیان، صفحه ۲ سایر پیمانکاران · برای تغییر حضور و ناهار روی ردیف بزنید</p>
+      <div class="card">${any ? grid([['name', 'نام'], ['job', 'سمت'], ['con', 'پیمانکار'], ['ln', 'ناهار']], d.rows.map(r => ({ ...r, ln: dfLunch(d, r) ? '✓' : '' })), () => 'att') : '<div class="m">برای این روز حضور و غیابی ثبت نشده است</div>'}</div>`;
   },
   search() {  // PersonJobs
     const people = q(`SELECT id, first_name || ' ' || last_name name, national_id FROM employee ORDER BY last_name, first_name`);
@@ -148,10 +148,10 @@ const MOREP = {
     const hit = people.filter(p => p.name + ' – ' + p.national_id === srch.who || p.national_id.includes(t) || p.name.includes(srch.who.trim()));
     if (hit.length !== 1) return h + `<div class="card"><div class="m">${hit.length ? fa(hit.length) + ' نفر پیدا شد؛ از فهرست یکی را انتخاب کنید' : 'نفری با این نام پیدا نشد'}</div></div>`;
     const d = personJobs(hit[0].id, srch.from ? isoJ(srch.from) : null, srch.to ? isoJ(srch.to) : null);
-    return h + `<p class="msg">${esc(hit[0].name)} · کد ملی ${fa(hit[0].national_id)}</p><div class="kpis"><div class="kpi"><span>حاضر</span><b>${num(d.present)}</b><small>روز</small></div>
+    return h + `<p class="msg">${esc(hit[0].name)} · کد ملی ${fa(hit[0].national_id)}</p><div class="actions"><button data-emp="${hit[0].id}">ویرایش مشخصات</button></div><div class="kpis"><div class="kpi"><span>حاضر</span><b>${num(d.present)}</b><small>روز</small></div>
       <div class="kpi"><span>غایب</span><b>${num(d.absent)}</b><small>روز</small></div></div>
       <div class="card"><h2>جمع هر کار</h2>${grid([['group', 'گروه'], ['item', 'کار'], ['unit', 'واحد'], ['quantity', 'جمع تعداد', 'n', 1], ['days', 'تعداد روز', 'n', 1]], d.totals)}</div>
-      <div class="card"><h2>روز به روز</h2>${grid([['date', 'تاریخ', 'f'], ['status', 'حضور'], ['jobs', 'کارها'], ['notes', 'توضیحات']], d.days.map(r => ({ ...r, _bad: r.status === 'غایب' })))}</div>`;
+      <div class="card"><h2>روز به روز</h2><p class="msg">برای ویرایش آن روز روی ردیف بزنید</p>${grid([['date', 'تاریخ', 'f'], ['status', 'حضور'], ['jobs', 'کارها'], ['notes', 'توضیحات']], d.days.map(r => ({ ...r, _bad: r.status === 'غایب' })), r => 'day:' + r.date)}</div>`;
   },
   gporder() {  // GpOrder: the people's dates and days are set and the request is kept; the PC prints its Excel form, the phone a plain list
     const list = q(`SELECT * FROM gp_pass WHERE kind = ? AND id > 0 ORDER BY last_name, first_name`, [gpKind === 'guest' ? 'guest' : 'staff']).map(r => ({ ...r, name: `${r.first_name || ''} ${r.last_name || ''}`.trim(), left: gpLeft(r) }));
@@ -169,7 +169,7 @@ const MOREP = {
       <button class="primary" id="igo">نمایش</button></div>`;
     if (!ins.from || !ins.to) return h;
     const rows = insList();
-    return h + `<div class="actions"><button data-inspdf>PDF / چاپ</button></div><p class="msg">${num(rows.length)} نفر</p><div class="card">${grid(INS_COLS, rows)}</div>`;
+    return h + `<div class="actions"><button data-inspdf>PDF / چاپ</button></div><p class="msg">${num(rows.length)} نفر</p><div class="card">${grid(INS_COLS, rows, r => r.national_id)}</div>`;
   },
   repmandays() {
     const d = view('rep_mandays'); if (!d) return NOVIEW;
@@ -183,7 +183,7 @@ const MOREP = {
     const rows = view('checks'); if (!rows) return NOVIEW;
     const SEVT = { bad: 'مهم', warn: 'هشدار', info: 'اطلاع' };
     return `<p class="msg">${['bad', 'warn', 'info'].map(s => `${SEVT[s]}: ${fa(rows.filter(r => r.sev === s).length)}`).join(' · ')} · ادغام نفر تکراری روی رایانه</p>
-      <div class="card">${rows.map(r => `<div class="row"><span>${esc(r.kind)} · ${esc(r.name || '')}<br><span class="m">${esc(fa(r.detail || ''))}</span></span><span class="${r.sev === 'info' ? 'm' : 'bad'}">${SEVT[r.sev]}</span></div>`).join('') || '<div class="m">مشکلی پیدا نشد ✓</div>'}</div>`;
+      <div class="card">${rows.map(r => `<div class="row${(r.ids || []).length ? ` tap" data-emp="${r.ids[0]}` : ''}"><span>${esc(r.kind)} · ${esc(r.name || '')}<br><span class="m">${esc(fa(r.detail || ''))}</span></span><span class="${r.sev === 'info' ? 'm' : 'bad'}">${SEVT[r.sev]}</span></div>`).join('') || '<div class="m">مشکلی پیدا نشد ✓</div>'}</div>`;
   },
   audit() {
     const rows = q(`SELECT at, action, module, summary FROM audit_log ORDER BY id DESC LIMIT 300`);
@@ -287,12 +287,20 @@ function bindMore(el) {
   el.querySelectorAll('[data-paysub]').forEach(b => b.onclick = () => { paySub = b.dataset.paysub; draw(); });
   el.querySelectorAll('tr[data-tap]').forEach(r => r.onclick = () => {
     if (page === 'fin' && finTab === 'pay') { const { y, m } = payMonth(), p = q(`SELECT id FROM payroll_record WHERE employee_id = ? AND year = ? AND month = ?`, [r.dataset.tap, String(y), String(m)])[0]; if (p) payForm(p.id); }
+    const who = () => { const e = q(`SELECT id FROM employee WHERE national_id = ?`, [r.dataset.tap])[0]; if (e) empForm(e.id); };
+    if (page === 'fin' && finTab === 'payday') who();
+    if (page === 'more' && moreTab === 'insurance') who();
+    if (page === 'more' && (moreTab === 'dailyform' || moreTab === 'search')) { if (moreTab === 'search') day = toIso(r.dataset.tap.slice(4)); back.push(page); page = moreTab === 'search' ? 'prod' : 'att'; draw(); return scrollTo(0, 0); }
     if (page === 'more' && moreTab === 'project') {
       const tap = r.dataset.tap, c = kindContractors()[tap];
       if (tap === 'att') { back.push(page); page = 'att'; draw(); return scrollTo(0, 0); }
       if (tap === 'basket' || tap === 'concrete') return c ? reportForm(c.id, c.name, tap) : alertMsg('پیمانکار این بخش تعریف نشده');
       const mm = dayReport(day).machines.find(z => String(z.id) === r.dataset.tap);
-      askWho(() => form(mm.name, [{ k: 'n', label: 'تعداد فعال', type: 'num', value: mm.active }], v => {
+      askWho(() => form(mm.name, [{ k: 'n', label: `تعداد فعال در ${dayName(day)}`, type: 'num', value: mm.active }, { k: 'name', label: 'نام ماشین', value: mm.name }, { k: 'unit', label: 'واحد', value: mm.unit },
+        ...(mm.kind === 'equipment' ? [{ k: 'total', label: 'تعداد کل', type: 'num', value: mm.total }] : [])], v => {
+        if (!v.name) throw new Error('نام ماشین را بنویسید');
+        for (const k of ['name', 'unit', 'total']) if (k in v && !same(v[k], mm[k])) act('machine_save', { id: mm.id, key: k, text: String(v[k] ?? 0) }, `ماشین آلات: ${v.name}`);
+        if (same(v.n, mm.active)) return;
         const op = { kind: 'call', route: 'save_day', args: { date: day, machine_id: mm.id, text: String(v.n ?? 0) }, key: {}, set: {}, seen: {}, title: `${mm.name} ${dayName(day)}: ${fa(v.n ?? 0)}` };
         LOCAL_CALL.save_day(op); queue(op); })); }
   });
@@ -300,6 +308,11 @@ function bindMore(el) {
   on('[data-paypdf]', () => { const { y, m } = payMonth(); gridPdf(`کارکرد و حقوق پرسنل – ${monthName(day)}`, PAY_COLS, view(`payroll|${y}/${m}`).staff); });
   on('[data-pdpdf]', () => { const d = payDayView(); gridPdf(`پرداخت حقوق ${fa(pdFrom)} تا ${fa(pdTo)}`, payDayCols(d.result), d.result.rows); });
   ['pdfrom', 'pdto'].forEach(i => { const s = el.querySelector('#' + i); if (s) s.onchange = () => { pdFrom = $('#pdfrom').value; pdTo = $('#pdto').value; draw(); }; });
+  on('[data-pjplan]', () => { const { plan } = dayReport(day); askWho(() => form('برنامه تولید (روی همه گزارش‌ها اثر دارد)', [{ k: 't', label: 'برنامه روزانه (شمع)', type: 'num', value: plan.plan_daily_target },
+    { k: 'b', label: 'اختلاف اولیه (منفی = عقب‌ماندگی)', value: fa(plan.plan_baseline) }, { k: 'd', label: 'شروع از تاریخ', type: 'date', value: plan.plan_baseline_date }], v => {
+      const b = en(v.b).replace('−', '-');
+      if (v.t == null || !/^-?\d+$/.test(b) || !v.d) throw new Error('هر سه را درست بنویسید');
+      act('plan_save', { plan_daily_target: String(v.t), plan_baseline: b, date: v.d }, `برنامه تولید: ${fa(v.t)} در روز`); })); });
   on('[data-pjprob]', () => { const r = dayReport(day); askWho(() => form('موانع و مشکلات ' + dayName(day), [{ k: 'p', label: 'موانع و مشکلات', type: 'area', value: r.problems || '' }], v => {
     const op = { kind: 'call', route: 'save_day', args: { date: day, problems: v.p }, key: {}, set: {}, seen: {}, title: `موانع ${dayName(day)}` }; LOCAL_CALL.save_day(op); queue(op); })); });
   el.querySelectorAll('[data-pjpdf]').forEach(b => b.onclick = () => {

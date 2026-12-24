@@ -340,6 +340,11 @@ namespace PileCompile
                 { "monthly_pours", series.Select(kv => new object[] { kv.Key / 100, kv.Key % 100, kv.Value }).ToList() },
                 { "recent", Db.Query("SELECT at, COALESCE(summary, action || ' ' || module) AS text FROM audit_log ORDER BY id DESC LIMIT 12").Select(r => { r["text"] = Jalali.ShamsiText(r["text"]); return r; }).ToList() },
                 { "present_per_day", points },
+                // same rule as the daily form (dailyFormHtml): everyone present eats, the basket crew only when ticked
+                { "meals", Db.Query(@"SELECT a.work_date AS date, COUNT(a.id) AS present,
+                    SUM(CASE WHEN a.lunch = 1 OR (COALESCE(c.name, '') <> 'خوشرو' AND COALESCE(c.workshop_label, '') <> 'سبد باف') THEN 1 ELSE 0 END) AS lunch
+                    FROM attendance a JOIN employee e ON e.id = a.employee_id LEFT JOIN contractor c ON c.id = e.contractor_id
+                    WHERE a.work_date BETWEEN ? AND ? AND a.status = 'present' GROUP BY a.work_date ORDER BY a.work_date DESC", start, end) },
                 { "top_piecework", Db.Query(@"SELECT e.first_name || ' ' || e.last_name AS name, e.job_title AS job, COUNT(DISTINCT p.work_date) AS n
                     FROM employee e JOIN piecework_entry p ON p.employee_id = e.id WHERE p.work_date BETWEEN ? AND ?
                     GROUP BY e.id ORDER BY n DESC LIMIT 6", start, end) },

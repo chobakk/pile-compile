@@ -56,7 +56,7 @@ ok(phone(('employee_more', dict(id=1, cert='77')), ('adv_save', dict(id=adv, key
          ('plan_save', dict(plan_daily_target='9', plan_baseline='-12', date='2026-03-25')), ('settings_save', dict(service_price='4321', repo='evil/repo')), ('machine_save', dict(id=mc, key='name', text='M1'))))
 assert '77' in json.loads(q("SELECT extra FROM employee WHERE id=1")[0][0]).values()
 r = q("SELECT employee_id, receipt, deducted_on IS NOT NULL FROM advance WHERE id=?", adv)[0]; eq(r, (other, 'R1', 1), 'advance')
-eq([json.loads(q("SELECT value FROM app_setting WHERE key=?", k)[0][0]) for k in ('plan_daily_target', 'plan_baseline', 'plan_baseline_date', 'service_price')], [9, -12, '2026-03-25', 4321], 'settings')
+eq([json.loads(str(q("SELECT value FROM app_setting WHERE key=?", k)[0][0])) for k in ('plan_daily_target', 'plan_baseline', 'plan_baseline_date', 'service_price')], [9, -12, '2026-03-25', 4321], 'settings')
 eq(q("SELECT value FROM app_setting WHERE key='update_repo'"), repo, 'update address')
 eq(q("SELECT name FROM machine WHERE id=?", mc), [('M1',)], 'machine')
 # gate pass: a wrong national id is corrected in place, but not to someone unknown; to the guest list and back

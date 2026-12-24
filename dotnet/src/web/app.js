@@ -1166,8 +1166,8 @@ const PAGES = {
       const row = (a, b, fa_, fb) => { const r = $(`<div class="split"></div>`); a.style.flex = fa_; b.style.flex = fb; r.append(a, b); return r; };
       const side = $(`<div class="col" style="gap:12px"></div>`); side.append(pie);
       const scroll = $(`<div class="col scrollpage"></div>`);
-      const money = card('هزینه و درآمد – ۶ ماه اخیر');
-      scroll.append(hero, bar, ks, row(chart, side, 3, 2), money, row(trend, top, 3, 2), piles);
+      const money = card('هزینه و درآمد – ۶ ماه اخیر'), meals = card('آمار روزانه غذا – در بازه');
+      scroll.append(hero, bar, ks, meals, row(chart, side, 3, 2), money, row(trend, top, 3, 2), piles);
       pg.append(scroll);
       const sel = bar.querySelector('select');
       const body = (c, html) => { c.querySelectorAll('.body').forEach(x => x.remove()); c.append($(`<div class="body">${html}</div>`)); };
@@ -1203,6 +1203,9 @@ const PAGES = {
           <div class="bars days">${pts.map(([dt, n]) => `<div class="bcol" title="${esc(fa(`${dt}: ${n} نفر`))}"><b class="v">${fa(n)}</b><div class="stack" style="height:${n / pmax * 100}%;background:var(--accent)"></div><small>${fa(String(dt).slice(-2))}</small></div>`).join('')}</div>` : '');
         const tmax = Math.max(1, ...d.top_piecework.map(r => r.n));
         body(top, d.top_piecework.map(r => `<div class="hbar"><span>${esc(r.name)} <small class="muted">${esc(r.job || '')}</small></span><b>${fa(r.n)} روز</b><div><i style="width:${r.n / tmax * 100}%"></i></div></div>`).join('') || '<span class="muted">در این بازه تولید پرسنل ثبت نشده</span>');
+        body(meals, d.meals.length ? `<div style="max-height:320px;overflow:auto"><table class="ptab"><thead><tr><th>تاریخ</th><th class="c">تعداد حضور</th><th class="c">تعداد ناهار</th></tr></thead>
+          <tbody>${d.meals.map(r => `<tr><td>${esc(fa(r.date))}</td><td class="c">${num(r.present)}</td><td class="c">${num(r.lunch)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td><b>جمع</b></td>${['present', 'lunch'].map(k => `<td class="c"><b>${num(d.meals.reduce((s, r) => s + r[k], 0))}</b></td>`).join('')}</tr></tfoot></table></div>` : '<span class="muted">در این بازه حضور و غیابی ثبت نشده</span>');
         const L = Object.entries(POUR_LABELS);
         // all-time piles and baskets per part and length (not the chosen range), up to the last daily report
         const AP = all.pours, AB = all.baskets, len = k => k.endsWith('_15') ? 15 : 12;

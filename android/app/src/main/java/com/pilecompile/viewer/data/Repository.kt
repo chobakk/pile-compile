@@ -76,6 +76,7 @@ object Repo {
         val transport: Double, val presentDays: Double, val workforce: Map<String, Double>, val active: Double,
         val monthly: List<Pair<String, Map<String, Double>>>, val perDay: List<Pair<LocalDate, Double>>,
         val top: List<Rec>, val recent: List<Rec>, val lastDay: LocalDate?, val lastDayPresent: Double,
+        val meals: List<Rec>,
     )
 
     fun dashboard(db: SQLiteDatabase, p: Period): Dash {
@@ -116,6 +117,11 @@ object Repo {
             recent = db.rows("SELECT at, COALESCE(summary, action || ' ' || module) AS text FROM audit_log ORDER BY id DESC LIMIT 12"),
             lastDay = lastDay,
             lastDayPresent = lastDay?.let { db.scalar("SELECT COUNT(id) FROM attendance WHERE work_date = ? AND status='present'", it.toString()).num() } ?: 0.0,
+            // same rule as the PC (Ops.cs meals): everyone present eats, the basket crew only when ticked
+            meals = db.rows("""SELECT a.work_date AS date, COUNT(a.id) AS present,
+                                 SUM(CASE WHEN a.lunch = 1 OR (COALESCE(c.name, '') <> 'خوشرو' AND COALESCE(c.workshop_label, '') <> 'سبد باف') THEN 1 ELSE 0 END) AS lunch
+                               FROM attendance a JOIN employee e ON e.id = a.employee_id LEFT JOIN contractor c ON c.id = e.contractor_id
+                               WHERE a.work_date BETWEEN ? AND ? AND a.status = 'present' GROUP BY a.work_date ORDER BY a.work_date DESC""", p.s, p.e),
         )
     }
 

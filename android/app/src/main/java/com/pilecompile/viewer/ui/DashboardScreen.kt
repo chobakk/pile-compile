@@ -3,7 +3,9 @@ package com.pilecompile.viewer.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.pilecompile.viewer.data.*
 import com.pilecompile.viewer.ui.components.*
@@ -57,6 +60,15 @@ fun DashboardScreen(version: Int) {
                 }
             }
         }
+        if (x.meals.isNotEmpty()) item {
+            Section("آمار روزانه غذا – در بازه") {
+                MealRow("تاریخ", "حضور", "ناهار", TextMuted)
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    x.meals.forEach { MealRow(Jalali.fromIso(it["date"] as String), it["present"].num().fa(), it["lunch"].num().fa()) }
+                }
+                MealRow("جمع", x.meals.sumOf { it["present"].num() }.fa(), x.meals.sumOf { it["lunch"].num() }.fa(), Accent)
+            }
+        }
         if (x.monthly.isNotEmpty()) item { Section("بتن‌ریزی ماهانه به تفکیک پارت و طول") { StackedBars(x.monthly, POURS) } }
         if (x.perDay.size > 1) item {
             Section("روند حضور – ۳۰ روز آخر بازه") {
@@ -96,4 +108,12 @@ fun DashboardScreen(version: Int) {
             }
         }
     }
+}
+
+@Composable
+private fun MealRow(day: String, present: String, lunch: String, color: Color = TextPrimary) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        listOf(day, present, lunch).forEach { Text(it, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodySmall) }
+    }
+    HorizontalDivider(color = CardBorder)
 }

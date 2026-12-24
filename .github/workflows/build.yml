@@ -292,7 +292,6 @@ jobs:
           $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\pdq.json", "$d\pdq-out.json") -PassThru
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
           if ((Get-Content "$d\pdq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].data.problems -ne 'rain') { throw 'phone problems not saved' }
-<<<<<<< HEAD
           # the PC reached the phone's own value first (headcount from attendance): not a clash; another value still is. Notes keep the quantities.
           $b = ((Get-Content "$d\c2.json" -Raw -Encoding UTF8 | ConvertFrom-Json).data | Where-Object { $_.name -eq 'Contractor B' }).id
           $calls = @(@('report_cell', @{ kind = 'basket'; contractor_id = $b; date = '2026-12-10'; key = 'headcount'; text = '7' }),
@@ -313,7 +312,6 @@ jobs:
           if ($st -ne 'ok,refused,ok') { throw "phone report / note ops: $st" }
           $row = @((Get-Content "$d\peq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].data | Where-Object { $_.group -eq 'stirrup' } | ForEach-Object { $_.rows } | Where-Object { $_.notes -eq 'pnote' })
           if ($row.Count -ne 1 -or $row[0].q_stirrup_8 -ne 5) { throw 'phone note not saved, or it changed the quantity' }
-=======
       - name: Meal count check (everyone present eats; the basket crew only when ticked)
         shell: powershell
         run: |
@@ -334,7 +332,6 @@ jobs:
           $m1 = $r[2].data.meals[0]; $m2 = $r[4].data.meals[0]; $m1, $m2 | Out-String
           if ($m1.date -ne '1405/09/29' -or $m1.present -ne 2 -or $m1.lunch -ne 1) { throw 'expected 2 present, 1 lunch before the tick' }
           if ($m2.present -ne 2 -or $m2.lunch -ne 2) { throw 'expected 2 lunches after the tick' }
->>>>>>> origin/main
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

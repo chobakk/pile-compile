@@ -54,7 +54,7 @@ namespace PileCompile
         // ---------------------------------------------------------------- employees
         public static readonly string[] Editable = { "national_id", "personnel_no", "first_name", "last_name", "father_name", "gender", "birth_date",
             "birth_place", "job_title", "contractor_id", "mobile", "education", "field_of_study", "marital_status", "children", "address", "postal_code",
-            "hire_date", "termination_date", "card_no", "iban", "insurance_no", "notes" };
+            "hire_date", "termination_date", "referrer", "card_no", "iban", "insurance_no", "notes" };
 
         static string Name(Row e) { return ((string)e["first_name"] + " " + (string)e["last_name"]).Trim(); }
 
@@ -99,14 +99,18 @@ namespace PileCompile
         }
 
         /// <summary>لیست هفتگی by hand: extra "weekly" true = on the list, false = off it, whatever «فعال» says.</summary>
-        public static void SetWeekly(long id, bool on)
+        public static void SetWeekly(long id, bool on) { SetExtra(id, new Row { { "weekly", on } }, on ? "افزودن به لیست هفتگی: " : "حذف از لیست هفتگی: "); }
+
+        /// <summary>Values of employee.extra; nothing is written when they are the same already.</summary>
+        public static void SetExtra(long id, Row set, string what)
         {
             var e = Db.Query("SELECT * FROM employee WHERE id=?", id)[0];
             var s = e["extra"] as string;
             var x = (s == null ? null : Api.Json.DeserializeObject(s) as Row) ?? new Row();
-            x["weekly"] = on;
+            if (set.All(kv => { object v; return (x.TryGetValue(kv.Key, out v) ? Convert.ToString(v) : "") == Convert.ToString(kv.Value) && (v != null || kv.Value == null); })) return;
+            foreach (var kv in set) x[kv.Key] = kv.Value;
             Db.Exec("UPDATE employee SET extra=?, updated_at=? WHERE id=?", Api.PyJson(x), Entry.Now, id);
-            Audit("update", "employees", "Employee", id, null, null, null, (on ? "افزودن به لیست هفتگی: " : "حذف از لیست هفتگی: ") + Name(e));
+            Audit("update", "employees", "Employee", id, null, null, null, what + Name(e));
         }
 
         public static long SaveContractor(Row data, long? id)
@@ -226,6 +230,51 @@ namespace PileCompile
                     Api.AddAudit("create", "prices", "Price", pid, null, null, null,
                                  "قیمت " + item["title"] + ": " + Py.Comma(price.Value) + " ریال از " + start + (stop.HasValue ? " تا " + Iso(stop.Value) : ""));
                 }
+                Db.Exec("COMMIT");
+            }
+            catch { Db.Exec("ROLLBACK"); throw; }
+        }
+
+        /// <summary>Correct or delete one existing period of a price or a base pay (1.9.78). A neighbour that touched it moves with it, so no day is left without a value.</summary>
+        public static void EditRate(string kind, long id, bool del, long value, string start, string end, string notes)
+        {
+            bool wage = kind == "wage";
+            string t = wage ? "wage_rate" : "price", col = wage ? "daily_wage" : "unit_price", own = wage ? "employee_id" : "work_item_id";
+            var r = Db.Query("SELECT * FROM " + t + " WHERE id=?", id).FirstOrDefault();
+            if (r == null) throw new ArgumentException("این بازه دیگر نیست؛ صفحه را تازه کنید");
+            var all = Db.Query("SELECT * FROM " + t + " WHERE " + own + "=? AND (effective_to IS NULL OR effective_to >= effective_from) ORDER BY effective_from, id", r[own]);
+            int i = all.FindIndex(x => Money.L(x["id"]) == id);
+            if (i < 0) throw new ArgumentException("این بازه دیگر نیست؛ صفحه را تازه کنید");
+            Row prev = i > 0 ? all[i - 1] : null, next = i + 1 < all.Count ? all[i + 1] : null;
+            var from = Day(r["effective_from"]);
+            bool joinPrev = prev != null && (prev["effective_to"] == null || Day(prev["effective_to"]) >= from.AddDays(-1));
+            bool joinNext = next != null && (r["effective_to"] == null || Day(r["effective_to"]) >= Day(next["effective_from"]).AddDays(-1));
+            if (del && all.Count == 1) throw new ArgumentException("این تنها مبلغ ثبت‌شده است؛ آن را ویرایش کنید");
+            if (!del)
+            {
+                if (start == null) throw new ArgumentException("تاریخ شروع را بنویسید");
+                if (end != null && string.CompareOrdinal(end, start) < 0) throw new ArgumentException("تاریخ پایان قبل از تاریخ شروع است");
+                if (prev != null && Day(start) <= (joinPrev ? Day(prev["effective_from"]) : Day(prev["effective_to"]))) throw new ArgumentException("تاریخ شروع روی بازه قبلی می‌افتد");
+                if (next != null && (end == null || (joinNext ? next["effective_to"] != null && Day(end) >= Day(next["effective_to"]) : Day(end) >= Day(next["effective_from"])))) throw new ArgumentException("تاریخ پایان روی بازه بعدی می‌افتد");
+            }
+            Db.Exec("BEGIN");
+            try
+            {
+                if (del)
+                {
+                    Db.Exec("UPDATE " + t + " SET effective_to=? WHERE id=?", Iso(from.AddDays(-1)), id);  // voided, as SetPrice does
+                    if (joinPrev) Db.Exec("UPDATE " + t + " SET effective_to=? WHERE id=?", r["effective_to"], prev["id"]);
+                    else if (joinNext) Db.Exec("UPDATE " + t + " SET effective_from=? WHERE id=?", r["effective_from"], next["id"]);
+                }
+                else
+                {
+                    Db.Exec("UPDATE " + t + " SET " + col + "=?, effective_from=?, effective_to=?, notes=? WHERE id=?", value, start, end, notes, id);
+                    if (joinPrev) Db.Exec("UPDATE " + t + " SET effective_to=? WHERE id=?", Iso(Day(start).AddDays(-1)), prev["id"]);
+                    if (joinNext) Db.Exec("UPDATE " + t + " SET effective_from=? WHERE id=?", Iso(Day(end).AddDays(1)), next["id"]);
+                }
+                var name = wage ? Db.Scalar("SELECT first_name || ' ' || last_name FROM employee WHERE id=?", r[own]) : Db.Scalar("SELECT title FROM work_item WHERE id=?", r[own]);
+                Api.AddAudit(del ? "delete" : "update", "prices", wage ? "WageRate" : "Price", id, null, null, null, (del ? "حذف " : "ویرایش ") + (wage ? "حقوق پایه " : "قیمت ") + name + ": " + Py.Comma(Money.L(r[col])) + " ریال از " + r["effective_from"]
+                             + (del ? "" : " → " + Py.Comma(value) + " ریال از " + start + (end == null ? "" : " تا " + end)));
                 Db.Exec("COMMIT");
             }
             catch { Db.Exec("ROLLBACK"); throw; }

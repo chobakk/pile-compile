@@ -332,6 +332,11 @@ jobs:
           $m1 = $r[2].data.meals[0]; $m2 = $r[4].data.meals[0]; $m1, $m2 | Out-String
           if ($m1.date -ne '1405/09/29' -or $m1.present -ne 2 -or $m1.lunch -ne 1) { throw 'expected 2 present, 1 lunch before the tick' }
           if ($m2.present -ne 2 -or $m2.lunch -ne 2) { throw 'expected 2 lunches after the tick' }
+      - name: Editable values check (1.9.78; moves, past prices, imported month, gate pass, sent as phone edits)
+        shell: powershell
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'pcnew'; $env:PILECOMPILE_HOME = Join-Path $d 'home'; $env:PILECOMPILE_SAVE_DIR = $d
+          python -X utf8 dotnet\tests\edit_values.py $d; if ($LASTEXITCODE) { throw 'editable values check failed' }
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

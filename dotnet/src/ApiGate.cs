@@ -128,6 +128,18 @@ namespace PileCompile
                 return nid2;
             }
             var k = S(a, "key");
+            if (k == "national_id")  // 1.9.78: a wrong code can be corrected in place
+            {
+                var to = GpNid(S(a, "text")); var kind = (string)Db.Scalar("SELECT kind FROM gp_pass WHERE id=?", id);
+                if (to == null) throw new ArgumentException("کد ملی را درست بنویسید");
+                if (Db.Scalar("SELECT 1 FROM gp_pass WHERE kind=? AND national_id=? AND id<>?", kind, to, id) != null) throw new ArgumentException("کد ملی " + to + " در همین فهرست هست");
+                var emp = Db.Scalar("SELECT id FROM employee WHERE national_id=?", to);
+                if (kind == "staff" && emp == null) throw new ArgumentException("کد ملی " + to + " در پرسنل نیست؛ اول در «پرسنل» ثبتش کنید");
+                var was = Db.Scalar("SELECT national_id FROM gp_pass WHERE id=?", id);
+                Db.Exec("UPDATE gp_pass SET national_id=?, employee_id=?, updated_at=? WHERE id=?", to, emp, now, id);
+                AddAudit("update", "gatepass", "GatePass", id, null, null, null, "گیت پاس: کد ملی " + was + " به " + to);
+                return GpRows("WHERE id=?", id)[0];
+            }
             if (!GpPersonCols.Contains(k) && !GpPassCols.Contains(k)) throw new ArgumentException("ستون نامعتبر");
             var text = T(S(a, "text"));
             object val = text;

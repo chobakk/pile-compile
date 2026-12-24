@@ -274,14 +274,16 @@ namespace PileCompile
 
         // ---------------------------------------------------------------- "call": a dated change with no "before" (prices, base pay)
         static readonly HashSet<string> Calls = new HashSet<string> { "price_set", "wage_set", "exit_back",
-            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag", "weekly_set", "st_save", "st_delete", "asset_save", "save_day", "gp_order" };  // 1.9.75: کنترل پروژه and درخواست گیت پاس  // 1.9.74: صورت وضعیت and اموال from the phone  // 1.9.69: لیست هفتگی  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
+            "set_payroll_input", "gp_doc_save", "gp_delete", "workplace_save", "piece_flag", "weekly_set", "st_save", "st_delete", "asset_save", "save_day", "gp_order",
+            "adv_save", "set_deducted", "gp_save", "gp_move", "report_move", "piece_move", "employee_more", "rate_edit", "machine_save", "plan_save", "settings_save", "receipt_delete" };  // 1.9.78: every entered value  // 1.9.75: کنترل پروژه and درخواست گیت پاس  // 1.9.74: صورت وضعیت and اموال from the phone  // 1.9.69: لیست هفتگی  // 1.9.35: برش «گروه» from the phone  // 1.9.27: payroll inputs, medical/class docs, «اطلاعات کارگاه»
         static object CallOp(string route, Row args)
         {
             if (route == null || !Calls.Contains(route)) return "این نوع تغییر را این نسخه برنامه نمی‌شناسد؛ برنامه رایانه را به‌روز کنید";
-            if (args.ContainsKey("employee_id") && args["employee_id"] != null && Money.L(args["employee_id"]) < 0)
+            if (route == "settings_save") args = args.Where(kv => kv.Key == "service_price").ToDictionary(kv => kv.Key, kv => kv.Value);  // never the update address
+            foreach (var k in new[] { "employee_id", "to_employee" }.Where(k => args.ContainsKey(k) && args[k] != null && Money.L(args[k]) < 0))
             {
-                args["employee_id"] = Emp(args["employee_id"]);
-                if (args["employee_id"] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
+                args[k] = Emp(args[k]);
+                if (args[k] == null) return "این پرسنل جدید روی رایانه اصلی ثبت نشده بود";
             }
             if (args.ContainsKey("id") && args["id"] != null && Money.L(args["id"]) < 0)
             {

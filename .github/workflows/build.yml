@@ -292,6 +292,26 @@ jobs:
           $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList @('--db', "$d\new.db", '--api-batch', "$d\pdq.json", "$d\pdq-out.json") -PassThru
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
           if ((Get-Content "$d\pdq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].data.problems -ne 'rain') { throw 'phone problems not saved' }
+          # the PC reached the phone's own value first (headcount from attendance): not a clash; another value still is. Notes keep the quantities.
+          $b = ((Get-Content "$d\c2.json" -Raw -Encoding UTF8 | ConvertFrom-Json).data | Where-Object { $_.name -eq 'Contractor B' }).id
+          $calls = @(@('report_cell', @{ kind = 'basket'; contractor_id = $b; date = '2026-12-10'; key = 'headcount'; text = '7' }),
+            @('piece_cell', @{ date = '2026-12-10'; employee_id = 1; key = 'q_stirrup_8'; text = '5' }))
+          [IO.File]::WriteAllText("$d\pe.json", (ConvertTo-Json $calls -Depth 5 -Compress))
+          $rk = @{ date = '2026-12-10'; contractor_id = $b }
+          $ops = @(@{ id = 'pe1'; kind = 'report'; key = $rk; set = @{ headcount = 7; notes = 'n' }; seen = @{ headcount = $null; notes = $null }; title = 'x' },
+            @{ id = 'pe2'; kind = 'report'; key = $rk; set = @{ headcount = 9 }; seen = @{ headcount = $null }; title = 'x' },
+            @{ id = 'pe3'; kind = 'piecenote'; key = @{ date = '2026-12-10'; employee_id = 1 }; set = @{ notes = 'pnote' }; seen = @{ notes = $null }; title = 'x' })
+          [IO.File]::WriteAllText("$d\peop.json", (ConvertTo-Json @{ device = 'ci'; who = 'ci'; ops = $ops } -Depth 6 -Compress))
+          [IO.File]::WriteAllText("$d\peq.json", '[["piece_month", {"month": "1405/9"}]]')
+          foreach ($a in @(@('--api-batch', "$d\pe.json", "$d\pe-out.json"), @('--phone-apply', "$d\peop.json", "$d\peop-out.json"), @('--api-batch', "$d\peq.json", "$d\peq-out.json"))) {
+            $p = Start-Process dotnet\dist\PileCompile.exe -ArgumentList (@('--db', "$d\new.db") + $a) -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'no exit' }
+          }
+          $o = Get-Content "$d\peop-out.json" -Raw -Encoding UTF8; $o
+          $st = @($o | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.id -like 'pe*' } | Sort-Object id | ForEach-Object { $_.status }) -join ','
+          if ($st -ne 'ok,refused,ok') { throw "phone report / note ops: $st" }
+          $row = @((Get-Content "$d\peq-out.json" -Raw -Encoding UTF8 | ConvertFrom-Json)[0].data | Where-Object { $_.group -eq 'stirrup' } | ForEach-Object { $_.rows } | Where-Object { $_.notes -eq 'pnote' })
+          if ($row.Count -ne 1 -or $row[0].q_stirrup_8 -ne 5) { throw 'phone note not saved, or it changed the quantity' }
       - name: Release
         if: github.event_name == 'workflow_dispatch' && inputs.release
         shell: powershell

@@ -29,6 +29,7 @@ namespace PileCompile
             put("rep_mandays", () => RepMandays(NoArgs));
             put("checks", () => ChecksRoute(NoArgs));
             put("logo_right", () => Entry.LogoDataUrl("right"));
+            // only phones older than 1.2.17 read these: newer ones work the day report out themselves
             for (int i = 0; i <= 45; i++)
             {
                 var d = DateTime.Today.AddDays(-i).ToString("yyyy-MM-dd");

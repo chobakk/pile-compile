@@ -32,6 +32,7 @@ const CUR = {
   att: k => { const r = q(`SELECT status, lunch FROM attendance WHERE employee_id = ? AND work_date LIKE ?`, [String(k.employee_id), k.date + '%'])[0];
               return { status: r ? r.status : null, lunch: r ? r.lunch : 0 }; },
   piece: k => Object.fromEntries(q(`SELECT work_item_id i, quantity n FROM piecework_entry WHERE employee_id = ? AND work_date LIKE ?`, [String(k.employee_id), k.date + '%']).map(r => ['q' + r.i, r.n])),
+  piecenote: k => q(`SELECT MAX(notes) notes FROM piecework_entry WHERE employee_id = ? AND work_date LIKE ?`, [String(k.employee_id), k.date + '%'])[0],
   report: k => {
     const r = q(`SELECT id, headcount, transport_count, notes, problems FROM daily_report WHERE contractor_id = ? AND report_date LIKE ?`, [String(k.contractor_id), k.date + '%'])[0];
     if (!r) return {};
@@ -55,12 +56,26 @@ const tableCols = {};
 function colsOf(t) { return tableCols[t] = tableCols[t] || q(`PRAGMA table_info(${t})`); }
 
 // ---------------------------------------------------------------- write one op into the phone copy
+const presentCount = (d, cid) => q(`SELECT count(*) n FROM attendance a JOIN employee e ON e.id = a.employee_id WHERE a.work_date LIKE ? AND a.status = 'present' AND e.contractor_id = ?`, [d + '%', String(cid)])[0].n;
+const servicesFor = n => Math.ceil((+n || 0) / 5) || null;
+/** Entry.SyncHeadcount of the PC: the day's «تعداد نفر» follows attendance until typed by hand. Without it the report op would be refused: the PC's number moved first. */
+function syncHeadcount(date, cid, before) {
+  const kind = KIND[String((q(`SELECT workshop_label l FROM contractor WHERE id = ?`, [String(cid)])[0] || {}).l || '').trim()];
+  if (!kind) return;
+  const k = { date, contractor_id: cid }, cur = CUR.report(k), now = presentCount(date, cid), had = +cur.headcount || 0;
+  if (had === now || (had && had !== before)) return;
+  const s = { headcount: now || null };
+  if (kind === 'basket' && (!+cur.transport || +cur.transport === servicesFor(had))) s.transport = servicesFor(now);
+  LOCAL.report(k, s);
+}
 const LOCAL = {
   att(k, s) {
     const a = [String(k.employee_id), k.date + '%'];
     if ('status' in s) {
+      const cid = (q(`SELECT contractor_id c FROM employee WHERE id = ?`, [String(k.employee_id)])[0] || {}).c, before = cid && presentCount(k.date, cid);
       if (s.status === 'present') x(`INSERT OR IGNORE INTO attendance(work_date, employee_id, status, notes, lunch, created_at, updated_at) VALUES(?, ?, 'present', NULL, 0, ?, ?)`, [k.date, k.employee_id, stampNow(), stampNow()]);
       else x(`DELETE FROM attendance WHERE employee_id = ? AND work_date LIKE ?`, a);
+      if (cid) syncHeadcount(k.date, cid, before);
     }
     if ('lunch' in s) x(`UPDATE attendance SET lunch = ? WHERE employee_id = ? AND work_date LIKE ?`, [s.lunch ? 1 : 0, ...a]);
   },
@@ -72,6 +87,7 @@ const LOCAL = {
       x(`INSERT OR IGNORE INTO piecework_entry(work_date, employee_id, work_item_id, quantity, notes, created_at, updated_at) VALUES(?, ?, ?, ?, NULL, ?, ?)`, [k.date, k.employee_id, +f.slice(1), +v, stampNow(), stampNow()]);
     }
   },
+  piecenote(k, s) { x(`UPDATE piecework_entry SET notes = ? WHERE employee_id = ? AND work_date LIKE ?`, [norm(s.notes) === null ? null : s.notes, String(k.employee_id), k.date + '%']); },
   report(k, s, o) {
     if (o && o.del) {  // «حذف گزارش» (1.2.2)
       const r = q(`SELECT id FROM daily_report WHERE contractor_id = ? AND report_date LIKE ?`, [String(k.contractor_id), k.date + '%'])[0];
@@ -277,18 +293,26 @@ const KIND = { 'سبد باف': 'basket', 'بتن ریز': 'concrete' };
 function reportForm(cid, cname, kind) {
   const k = { date: day, contractor_id: cid }, cur = CUR.report(k);
   const items = q(`SELECT id, title, unit FROM work_item WHERE active = 1 AND per_person = 0 AND "group" IN (?, 'consumption') ORDER BY sort, id`, [kind]);
-  const fields = [{ k: 'headcount', label: 'تعداد نفرات', type: 'num', value: cur.headcount },
-    ...(kind === 'basket' ? [{ k: 'transport', label: 'سرویس ایاب‌وذهاب', type: 'num', value: cur.transport }] : []),
+  const isNew = !Object.keys(cur).length, n0 = isNew ? presentCount(day, cid) || null : cur.headcount;  // a new report starts from attendance, as on the PC
+  const fields = [{ k: 'headcount', label: 'تعداد نفرات', type: 'num', value: n0 },
+    ...(kind === 'basket' ? [{ k: 'transport', label: 'سرویس ایاب‌وذهاب', type: 'num', value: isNew ? servicesFor(n0) : cur.transport }] : []),
     ...items.map(i => ({ k: 'l' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['l' + i.id] })),
     { k: 'problems', label: 'مشکلات', type: 'area', value: cur.problems }, { k: 'notes', label: 'توضیحات', type: 'area', value: cur.notes }];
   const del = Object.keys(cur).length ? { text: 'حذف گزارش', onClick: () => sure(`گزارش ${cname} – ${dayName(day)} با همه عددهایش حذف شود؟`, () => delReport(k, `حذف گزارش ${cname} ${dayName(day)}`)) } : null;
-  askWho(() => form(`گزارش ${cname} – ${dayName(day)}`, fields, v => edit('report', k, v, `گزارش ${cname} ${dayName(day)}`), del));
+  askWho(() => {
+    const f = form(`گزارش ${cname} – ${dayName(day)}`, fields, v => edit('report', k, v, `گزارش ${cname} ${dayName(day)}`), del);
+    const h = f.querySelector('[data-k=headcount]'), t = f.querySelector('[data-k=transport]');
+    if (t) h.oninput = () => { t.value = fa(servicesFor(en(h.value)) ?? ''); };
+  });
 }
 function pieceForm(empId) {
-  const items = q(`SELECT id, title, unit FROM work_item WHERE active = 1 AND per_person = 1 ORDER BY sort, id`);
+  const items = q(`SELECT id, title, unit, "group" grp FROM work_item WHERE active = 1 AND per_person = 1 ORDER BY sort, id`);
+  const FLAGS = [['solo', 'تکی'], ['day_wage', 'روز مزد']].filter(([c]) => colsOf('piecework_entry').some(z => z.name === c));
+  const groups = [...new Set(items.map(i => i.grp))];
   const emps = q(`SELECT e.id, e.first_name || ' ' || e.last_name name FROM employee e JOIN contractor c ON c.id = e.contractor_id AND (c.workshop_label = 'محمودیان' OR c.name = 'محمودیان') WHERE e.active = 1 ORDER BY e.last_name, e.first_name`);
   const open = id => {
-    const cur = id ? CUR.piece({ date: day, employee_id: id }) : {};
+    const cur = id ? CUR.piece({ date: day, employee_id: id }) : {}, note = id ? CUR.piecenote({ date: day, employee_id: id }).notes : null;
+    const flagOf = (e, g, c) => !!(q(`SELECT MAX(${c}) v FROM piecework_entry WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (SELECT id FROM work_item WHERE "group" = ?)`, [String(e), day + '%', g])[0] || {}).v;
     const name = (emps.find(e => e.id == id) || {}).name || '';
     // «گروه برش» (PC 1.9.37): tick the people he cut with that day; the group's برش money is shared only among them
     const hasCrew = colsOf('piecework_entry').some(c => c.name === 'crew');
@@ -298,13 +322,23 @@ function pieceForm(empId) {
     const crew0 = id ? crewOf(id) : null;
     const mates = cutters.filter(c => c.id != id && emps.some(e => e.id == c.id));
     const f = form(`تولید پرسنل – ${dayName(day)}`, [{ k: 'emp', label: 'پرسنل', type: 'select', value: id ?? '', options: [['— انتخاب کنید —', ''], ...emps.map(e => [e.name, e.id])] },
-      ...items.map(i => ({ k: 'q' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['q' + i.id] })),
+      ...groups.flatMap(g => [...items.filter(i => i.grp === g).map(i => ({ k: 'q' + i.id, label: `${i.title} (${i.unit})`, type: 'num', value: cur['q' + i.id] })),
+        ...FLAGS.map(([c, t]) => ({ k: `f|${g}|${c}`, label: `${PRICE_GROUPS[g]}: ${t}`, type: 'check', value: id && flagOf(id, g, c) }))]),
+      { k: 'notes', label: 'توضیحات', type: 'area', value: note },
       ...mates.map(m => ({ k: 'm' + m.id, label: `برش با هم: ${(emps.find(e => e.id == m.id) || {}).name}`, type: 'check', value: crew0 && m.crew == crew0 }))], v => {
         if (!v.emp) throw new Error('پرسنل را انتخاب کنید');
         const { emp, ...rest } = v;
         const vals = Object.fromEntries(Object.entries(rest).filter(([k]) => k[0] === 'q'));
         const pname = (emps.find(e => e.id == emp) || {}).name || name;
-        edit('piece', { date: day, employee_id: +emp }, vals, `تولید ${pname} ${dayName(day)}`);
+        const key = { date: day, employee_id: +emp }, has = g => items.some(i => i.grp === g && norm(vals['q' + i.id]));
+        if (norm(v.notes) && !groups.some(has)) throw new Error('اول عدد کار را وارد کنید، بعد توضیحات');
+        for (const g of groups) if (!has(g) && FLAGS.some(([c]) => v[`f|${g}|${c}`] && !flagOf(emp, g, c))) throw new Error(`${PRICE_GROUPS[g]}: اول عدد کار را وارد کنید، بعد تیک بزنید`);
+        edit('piece', key, vals, `تولید ${pname} ${dayName(day)}`);
+        if (groups.some(has)) edit('piecenote', key, { notes: v.notes }, `توضیحات تولید ${pname} ${dayName(day)}`);
+        for (const g of groups) for (const [c, t] of FLAGS) {
+          const on = !!v[`f|${g}|${c}`];
+          if (has(g) && on !== flagOf(emp, g, c)) pieceFlag({ date: day, employee_id: +emp, group: g, flag: c, on: on ? '1' : '' }, `${t} ${PRICE_GROUPS[g]} ${pname} ${dayName(day)}: ${on ? 'روشن' : 'خاموش'}`);
+        }
         if (!hasCrew) return;
         const own = crewOf(+emp), picked = mates.filter(m => m.id != emp && rest['m' + m.id]).map(m => m.id);
         const n = picked.length ? own || Math.max(0, ...cutters.map(c => c.crew || 0)) + 1 : null;
@@ -313,15 +347,15 @@ function pieceForm(empId) {
         if (!picked.length) want.set(+emp, null);
         for (const [e, c] of want) {
           if (same(c, crewOf(e))) continue;
-          x(`UPDATE piecework_entry SET crew = ? WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (${cutIn})`, [c, e, day + '%']);
           const nm = (emps.find(z => z.id == e) || {}).name || '';
-          queueCall('piece_flag', { date: day, employee_id: e, group: 'rebar_cut', flag: 'crew', on: c == null ? '' : String(c) }, `گروه برش ${nm} ${dayName(day)}: ${c == null ? '—' : fa(c)}`);
+          pieceFlag({ date: day, employee_id: e, group: 'rebar_cut', flag: 'crew', on: c == null ? '' : String(c) }, `گروه برش ${nm} ${dayName(day)}: ${c == null ? '—' : fa(c)}`);
         }
       }, id && Object.keys(cur).length ? { text: 'حذف', onClick: () => sure(`تولید ${name} در ${dayName(day)} حذف شود؟`, () => delPiece(id, name)) } : null);
     f.querySelector('[data-k=emp]').onchange = e => { f.remove(); open(e.target.value ? +e.target.value : null); };
   };
   askWho(() => open(empId));
 }
+function pieceFlag(args, title) { LOCAL_CALL.piece_flag({ args }); queueCall('piece_flag', args, title); }
 function empForm(id) {
   const cur = id != null ? CUR.emp({ id }) : { active: 1 };
   const cons = q(`SELECT id, name FROM contractor WHERE active = 1 ORDER BY id`);
@@ -765,7 +799,10 @@ function exportWeekly(kind) {
 
 // ---------------------------------------------------------------- 1.2.13 (PC 1.9.72-1.9.74): «صورت وضعیت», «فایل مالیاتی», «اموال»
 // ops are "call"s through the PC's own routes (st_save, st_delete, asset_save); key.tmp = the negative id of a row made on this phone
-const LOCAL_CALL = {};
+const LOCAL_CALL = {
+  piece_flag: ({ args: a }) => x(`UPDATE piecework_entry SET ${{ crew: 'crew', solo: 'solo', day_wage: 'day_wage' }[a.flag]} = ? WHERE employee_id = ? AND work_date LIKE ? AND work_item_id IN (SELECT id FROM work_item WHERE "group" = ?)`,
+    [a.flag === 'crew' ? +a.on || null : a.on ? 1 : 0, a.employee_id, a.date + '%', a.group]),
+};
 const hasT = t => q(`SELECT 1 x FROM sqlite_master WHERE name = ?`, [t]).length > 0;
 const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
 const stTotal = ls => ls.reduce((a, l) => a + (+l.quantity || 0) * (l.weight == null || l.weight === '' ? 1 : +l.weight) * (+l.unit_price || 0), 0);

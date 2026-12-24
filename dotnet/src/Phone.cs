@@ -103,7 +103,7 @@ namespace PileCompile
                 {
                     object was; seen.TryGetValue(f, out was);
                     object now; cur.TryGetValue(f, out now);
-                    if (!Same(was, now)) return "روی رایانه اصلی تغییر کرده بود (" + Label(f) + ": " + Show(now) + ")";
+                    if (!Same(was, now) && !Same(set[f], now)) return "روی رایانه اصلی تغییر کرده بود (" + Label(f) + ": " + Show(now) + ")";
                 }
             switch (kind)
             {
@@ -119,6 +119,13 @@ namespace PileCompile
                 {
                     var notes = Db.Scalar("SELECT notes FROM piecework_entry WHERE work_date=? AND employee_id=? AND notes IS NOT NULL LIMIT 1", key["date"], key["employee_id"]);
                     Call("piece_save", new Row { { "date", key["date"] }, { "employee_id", key["employee_id"] }, { "q", set.ToDictionary(kv => kv.Key.Substring(1), kv => kv.Value) }, { "notes", notes } });
+                    return null;
+                }
+                case "piecenote":  // «توضیحات» of تولید پرسنل from the phone (1.9.77)
+                {
+                    var qty = Current("piece", key).ToDictionary(kv => kv.Key.Substring(1), kv => kv.Value);
+                    if (qty.Count == 0) return "تولید این نفر روی رایانه اصلی ثبت نشده است";
+                    Call("piece_save", new Row { { "date", key["date"] }, { "employee_id", key["employee_id"] }, { "q", qty }, { "notes", set["notes"] } });
                     return null;
                 }
                 case "report":
@@ -347,6 +354,8 @@ namespace PileCompile
                 case "piece":
                     return Db.Query("SELECT work_item_id, quantity FROM piecework_entry WHERE work_date=? AND employee_id=?", key["date"], key["employee_id"])
                              .ToDictionary(p => "q" + p["work_item_id"], p => p["quantity"]);
+                case "piecenote":
+                    return new Row { { "notes", Db.Scalar("SELECT MAX(notes) FROM piecework_entry WHERE work_date=? AND employee_id=?", key["date"], key["employee_id"]) } };
                 case "report":
                 {
                     var r = Db.Query("SELECT id, headcount, transport_count, notes, problems FROM daily_report WHERE report_date=? AND contractor_id=?", key["date"], key["contractor_id"]).FirstOrDefault();

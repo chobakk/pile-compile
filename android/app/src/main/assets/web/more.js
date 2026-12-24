@@ -81,17 +81,56 @@ function morePage() {
     <p class="msg">فقط روی رایانه: بیمه تأمین اجتماعی (لیست، پرداخت، افراد، لیست‌های ماهانه و دیسکت؛ دیتابیس برنامه بیمه فقط روی رایانه بیمه است)، ورود از اکسل، پشتیبان‌گیری و انتقال، حذف بازه، کارگاه جدید و تنظیمات.</p>`;
   return `<div class="actions"><button data-more="">‹ بازگشت</button><b style="align-self:center">${MORE.find(z => z[0] === moreTab)[1]}</b></div>` + MOREP[moreTab]();
 }
+// Entry.DayReport of the PC, worked out from the copy so an edit made here shows at once (1.2.17). Same rows as WorkRows / StaffRows there; tap = what a tap edits.
+const WORK_ROWS = [['basket', 'بافت کیج'], ['pour', 'بتن ریزی']].flatMap(([c, t]) => ['p1_12', 'p1_15', 'p2_12', 'p2_15'].map(z => [`${c}_${z}`, `${t} پارت ${z[1]} - ${z.slice(3)} متری`]));
+const STAFF_ROWS = [['آرماتور بند', 'basket'], ['قالب بند و بتن ریز', 'concrete'], ['جوشکار', null, ['جوشکار']], ['خاموت زن', null, ['خاموت']], ['فورمن', null, ['فورمن']], ['بویلر من', null, ['بویلر']],
+  ['برش کار', null, ['برش']], ['اداری و مالی', null, ['اداری', 'مالی', 'منشی']], ['مدیریت', null, ['مدیریت', 'سرپرست']], ['ایمنی', null, ['ایمنی', 'ايمني']]];
+function kindContractors() {  // the last contractor of each kind, as on the PC
+  const o = {}; q(`SELECT id, name, trim(coalesce(workshop_label, '')) lbl FROM contractor ORDER BY id`).forEach(c => { if (KIND[c.lbl]) o[KIND[c.lbl]] = c; }); return o;
+}
+function dayReport(d) {
+  const next = addDays(d, 1), sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const set = (k, dflt) => { const r = q(`SELECT value v FROM app_setting WHERE key = ?`, [k])[0]; if (!r || r.v == null) return dflt; try { return JSON.parse(r.v); } catch (e) { return r.v; } };
+  const plan = { plan_daily_target: +set('plan_daily_target', 40), plan_baseline: +set('plan_baseline', -576), plan_baseline_date: set('plan_baseline_date', '2026-09-23') };
+  const before = {}, now = {};
+  q(`SELECT w.code, r.report_date >= ? t, sum(l.quantity) n FROM daily_report_line l JOIN daily_report r ON r.id = l.report_id JOIN work_item w ON w.id = l.work_item_id WHERE r.report_date < ? GROUP BY 1, 2`, [d, next])
+    .forEach(r => (r.t ? now : before)[r.code] = r.n);
+  const work = WORK_ROWS.map(([c, label]) => ({ label, before: before[c] || 0, today: now[c] || 0, total: (before[c] || 0) + (now[c] || 0), unit: 'عدد', tap: c.startsWith('pour') ? 'concrete' : 'basket' }));
+  for (let i = 0; i < 4; i++) work[i].stock = work[i].total - work[i + 4].total;
+  const kinds = kindContractors(), kindIds = Object.values(kinds).map(c => c.id);
+  const heads = Object.fromEntries(q(`SELECT contractor_id c, headcount n FROM daily_report WHERE report_date LIKE ?`, [d + '%']).map(r => [r.c, r.n]));
+  const emps = q(`SELECT e.contractor_id cid, coalesce(e.job_title, '') job, EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id = e.id AND a.work_date LIKE ? AND a.status = 'present') p FROM employee e WHERE e.active = 1`, [d + '%'])
+    .filter(e => !kindIds.includes(e.cid));
+  const staff = STAFF_ROWS.map(([role, kind, words]) => {
+    if (kind) { const n = (kinds[kind] && heads[kinds[kind].id]) || 0; return { role, total: n, present: n, tap: kind }; }
+    const w = emps.filter(e => words.some(z => e.job.includes(z)));
+    return { role, total: w.length, present: w.filter(e => e.p).length, tap: 'att' };
+  });
+  const saved = {};
+  q(`SELECT machines m FROM project_day WHERE day < ? AND machines IS NOT NULL ORDER BY day`, [next]).forEach(r => Object.assign(saved, JSON.parse(r.m)));
+  const machines = q(`SELECT * FROM machine WHERE active = 1 ORDER BY sort, id`).map(m => {
+    const active = +(saved[m.id] ?? m.default_active);
+    return { id: m.id, name: m.name, unit: m.unit, active, ready: m.kind === 'equipment' ? Math.max(m.total - active, 0) : null };
+  });
+  const pours = q(`SELECT substr(r.report_date, 1, 10) d, sum(l.quantity) n FROM daily_report r JOIN daily_report_line l ON l.report_id = r.id JOIN work_item w ON w.id = l.work_item_id
+                   WHERE w."group" = 'concrete' AND r.report_date >= ? AND r.report_date < ? GROUP BY 1`, [plan.plan_baseline_date, next]).filter(r => r.n);
+  const t = (pours.find(r => r.d === d) || {}).n || 0, pb = sum(work.slice(4).map(w => w.before)), pt = sum(work.slice(4).map(w => w.today));
+  return { day: d, dayJ: toJal(d), work, staff, machines, staff_total: sum(staff.map(r => r.total)), staff_present: sum(staff.map(r => r.present)),
+    pours_before: pb, pours_today: pt, pours_total: pb + pt, dev_today: t ? t - plan.plan_daily_target : 0, dev_all: plan.plan_baseline + sum(pours.map(r => r.n - plan.plan_daily_target)),
+    worked: pt !== 0, problems: (q(`SELECT problems p FROM project_day WHERE day = ?`, [d])[0] || {}).p, plan, baseJ: toJal(plan.plan_baseline_date) };
+}
 const MOREP = {
-  project() {  // ProjectDayRoute: the day's report from the PC (view project_day|ISO, the last 45 days)
-    const r = view(`project_day|${day}`);
-    if (!r) return dayBar() + (view('payroll_months') ? '<div class="card"><div class="m">گزارش این روز روی گوشی نیست (فقط ۴۵ روز آخر)</div></div>' : NOVIEW);
+  project() {
+    const r = dayReport(day);
     const k = (t, v, s) => `<div class="kpi"><span>${t}</span><b>${num(v)}</b><small>${s || ''}</small></div>`;
     return dayBar() + `<div class="kpis">${k('تولید شمع تا دیروز', r.pours_before)}${k('تولید شمع امروز', r.pours_today, r.worked ? 'روز کاری' : 'تعطیل')}${k('مجموع', r.pours_total)}
-      ${k('اختلاف امروز برنامه', r.dev_today, 'برنامه روزانه ' + fa(r.plan.plan_daily_target))}</div>
+      ${k('اختلاف امروز برنامه', r.dev_today, 'برنامه روزانه ' + fa(r.plan.plan_daily_target))}
+      ${k('اختلاف کلی برنامه', r.dev_all, 'از ' + fa(r.baseJ))}</div>
+      <p class="msg">برای ویرایش روی هر ردیف بزنید: کارهای اجرایی و تعداد نفرات، حضور، ماشین‌آلات و موانع</p>
       <div class="actions"><button data-pjpdf="0">PDF این روز</button><button data-pjpdf="1">PDF کل ماه</button></div>
-      <div class="card">${grid([['label', 'کار های اجرایی'], ['before', 'تا دیروز', 'n'], ['today', 'امروز', 'n'], ['total', 'مجموع', 'n'], ['unit', 'واحد'], ['stock', 'کیج آماده', 'n']], r.work)}</div>
-      <div class="card">${grid([['role', 'نیروی انسانی'], ['total', 'تعداد کلی', 'n', 1], ['present', 'حضور', 'n', 1]], r.staff)}</div>
-      <div class="card"><h2>ماشین آلات (برای «فعال» روی ردیف بزنید)</h2>${grid([['name', 'ماشین'], ['active', 'فعال', 'n'], ['ready', 'آماده به کار', 'n'], ['unit', 'واحد']], r.machines, m => m.id)}</div>
+      <div class="card">${grid([['label', 'کار های اجرایی'], ['before', 'تا دیروز', 'n'], ['today', 'امروز', 'n'], ['total', 'مجموع', 'n'], ['unit', 'واحد'], ['stock', 'کیج آماده', 'n']], r.work, w => w.tap)}</div>
+      <div class="card">${grid([['role', 'نیروی انسانی'], ['total', 'تعداد کلی', 'n', 1], ['present', 'حضور', 'n', 1]], r.staff, s => s.tap)}</div>
+      <div class="card"><h2>ماشین آلات</h2>${grid([['name', 'ماشین'], ['active', 'فعال', 'n'], ['ready', 'آماده به کار', 'n'], ['unit', 'واحد']], r.machines, m => m.id)}</div>
       <div class="card"><h2 class="hbar"><span>موانع و مشکلات</span><button data-pjprob>ویرایش</button></h2><div>${esc(r.problems || '—').replace(/\n/g, '<br>')}</div></div>`;
   },
   dailyform() {  // DailyForm + dailyFormHtml: printed from the day's attendance
@@ -232,12 +271,14 @@ function dayPdf(list, name) {
       <td style="${B}width:22%;height:100px;vertical-align:top;text-align:center;background:${light}"><b>امضاء سرپرست اجرائی (کاروان)</b></td><td style="${B}width:22%;vertical-align:top;text-align:center;background:${light}"><b>امضاء سرپرست اجرائی کارفرما</b></td></tr></table></div>`).join(''), true);
 }
 
-// ---- phone edits of these pages: «call»s through the PC's own routes (Phone.Calls); the copy's view is patched until the PC sends the new one
+// ---- phone edits of these pages: «call»s through the PC's own routes (Phone.Calls); written into the copy too
 LOCAL_CALL.save_day = o => {
-  const a = o.args, iso = a.date.includes('-') ? a.date : toIso(en(a.date)), r = view(`project_day|${iso}`); if (!r) return;
-  if (a.machine_id != null) r.machines.forEach(m => { if (m.id === +a.machine_id) { m.active = +en(a.text) || 0; } });
-  else r.problems = a.problems;
-  x(`UPDATE phone_view SET v = ? WHERE k = ?`, [JSON.stringify(r), `project_day|${iso}`]);
+  const a = o.args, iso = a.date.includes('-') ? a.date : toIso(en(a.date));
+  x(`INSERT OR IGNORE INTO project_day(day, created_at, updated_at) VALUES(?, ?, ?)`, [iso, stampNow(), stampNow()]);
+  if (a.machine_id == null) return x(`UPDATE project_day SET problems = ? WHERE day = ?`, [norm(a.problems) === null ? null : a.problems.trim(), iso]);
+  const m = JSON.parse(q(`SELECT machines m FROM project_day WHERE day = ?`, [iso])[0].m || '{}');
+  m[a.machine_id] = +en(a.text) || 0;
+  x(`UPDATE project_day SET machines = ? WHERE day = ?`, [JSON.stringify(m), iso]);
 };
 LOCAL_CALL.gp_order = o => o.args.rows.forEach(r => x(`UPDATE gp_pass SET start_date = ?, days = ? WHERE id = ?`, [r.start_date, r.days, r.id]));
 
@@ -246,7 +287,11 @@ function bindMore(el) {
   el.querySelectorAll('[data-paysub]').forEach(b => b.onclick = () => { paySub = b.dataset.paysub; draw(); });
   el.querySelectorAll('tr[data-tap]').forEach(r => r.onclick = () => {
     if (page === 'fin' && finTab === 'pay') { const { y, m } = payMonth(), p = q(`SELECT id FROM payroll_record WHERE employee_id = ? AND year = ? AND month = ?`, [r.dataset.tap, String(y), String(m)])[0]; if (p) payForm(p.id); }
-    if (page === 'more' && moreTab === 'project') { const mm = view(`project_day|${day}`).machines.find(z => String(z.id) === r.dataset.tap);
+    if (page === 'more' && moreTab === 'project') {
+      const tap = r.dataset.tap, c = kindContractors()[tap];
+      if (tap === 'att') { back.push(page); page = 'att'; draw(); return scrollTo(0, 0); }
+      if (tap === 'basket' || tap === 'concrete') return c ? reportForm(c.id, c.name, tap) : alertMsg('پیمانکار این بخش تعریف نشده');
+      const mm = dayReport(day).machines.find(z => String(z.id) === r.dataset.tap);
       askWho(() => form(mm.name, [{ k: 'n', label: 'تعداد فعال', type: 'num', value: mm.active }], v => {
         const op = { kind: 'call', route: 'save_day', args: { date: day, machine_id: mm.id, text: String(v.n ?? 0) }, key: {}, set: {}, seen: {}, title: `${mm.name} ${dayName(day)}: ${fa(v.n ?? 0)}` };
         LOCAL_CALL.save_day(op); queue(op); })); }
@@ -255,13 +300,17 @@ function bindMore(el) {
   on('[data-paypdf]', () => { const { y, m } = payMonth(); gridPdf(`کارکرد و حقوق پرسنل – ${monthName(day)}`, PAY_COLS, view(`payroll|${y}/${m}`).staff); });
   on('[data-pdpdf]', () => { const d = payDayView(); gridPdf(`پرداخت حقوق ${fa(pdFrom)} تا ${fa(pdTo)}`, payDayCols(d.result), d.result.rows); });
   ['pdfrom', 'pdto'].forEach(i => { const s = el.querySelector('#' + i); if (s) s.onchange = () => { pdFrom = $('#pdfrom').value; pdTo = $('#pdto').value; draw(); }; });
-  on('[data-pjprob]', () => { const r = view(`project_day|${day}`); askWho(() => form('موانع و مشکلات ' + dayName(day), [{ k: 'p', label: 'موانع و مشکلات', type: 'area', value: r.problems || '' }], v => {
+  on('[data-pjprob]', () => { const r = dayReport(day); askWho(() => form('موانع و مشکلات ' + dayName(day), [{ k: 'p', label: 'موانع و مشکلات', type: 'area', value: r.problems || '' }], v => {
     const op = { kind: 'call', route: 'save_day', args: { date: day, problems: v.p }, key: {}, set: {}, seen: {}, title: `موانع ${dayName(day)}` }; LOCAL_CALL.save_day(op); queue(op); })); });
   el.querySelectorAll('[data-pjpdf]').forEach(b => b.onclick = () => {
     const month = b.dataset.pjpdf === '1', mk = monthKey(day);
-    const days = month ? q(`SELECT k FROM phone_view WHERE k LIKE 'project_day|%' ORDER BY k`).map(r => r.k.slice(12)).filter(d => monthKey(d) === mk && d <= today()) : [day];
+    let days = [day];
+    if (month) {  // the whole month, stopping at today (ProjectDays)
+      let d = addDays(day, 1 - +toJal(day).split('/')[2]);
+      for (days = [d]; (d = addDays(d, 1)) <= today() && monthKey(d) === mk;) days.push(d);
+    }
     const j = toJal(day).split('/');
-    dayPdf(days.map(d => view(`project_day|${d}`)).filter(Boolean), month ? `گزارش روزانه عملکرد ${MONTHS[+j[1] - 1]} ماه ${j[0]}` : `گزارش روزانه ${j.join('-')}`);
+    dayPdf(days.map(dayReport), month ? `گزارش روزانه عملکرد ${MONTHS[+j[1] - 1]} ماه ${j[0]}` : `گزارش روزانه ${j.join('-')}`);
   });
   on('[data-dfpdf]', () => dailyPdf(dailyData(day)));
   on('#sgo', () => { srch = { who: $('#swho').value, from: $('#sfrom').value, to: $('#sto').value }; try { draw(); } catch (e) { alertMsg(e.message); } });

@@ -6,9 +6,12 @@ package com.pilecompile.viewer;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.view.WindowInsets;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import androidx.core.content.FileProvider;
@@ -19,6 +22,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -53,7 +57,16 @@ public class EditActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "A");
-        setContentView(web);
+        FrameLayout box = new FrameLayout(this);  // a WebView ignores its own padding
+        box.setBackgroundColor(0xFF1E1E1C);  // same as the page's header and tab bar
+        box.addView(web);
+        // Android 15+ draws apps under the status bar, the navigation buttons and the keyboard: keep the page between them
+        if (Build.VERSION.SDK_INT >= 35) box.setOnApplyWindowInsetsListener((v, in) -> {
+            Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        setContentView(box);
         web.loadUrl("file:///android_asset/web/index.html");
     }
 

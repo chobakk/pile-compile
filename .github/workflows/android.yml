@@ -39,7 +39,7 @@ jobs:
           echo "installing ${pkg:-platforms;android-$sdk}"; "$sm" --list 2>/dev/null | grep -oE "platforms;android-[0-9.A-Za-z-]+" | sort -uV | tail -5
           yes | "$sm" "${pkg:-platforms;android-$sdk}" > /dev/null
       - name: Build
-        run: chmod +x gradlew && ./gradlew assembleRelease --console=plain --no-daemon
+        run: chmod +x gradlew && ./gradlew assembleRelease testDebugUnitTest --tests '*EditInsetsTest' --console=plain --no-daemon
       - name: Name
         id: v
         run: |

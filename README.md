@@ -66,4 +66,4 @@ build.bat      اجرای تست‌ها و ساخت dist\PileCompile.exe
   - `app/ui`: صفحه‌ها
   - `migrations`: Alembic
   - `tests`: pytest
-- **مستندات:** تصمیم‌ها و سؤال‌های باز در `docs/`. آنچه از فایل‌های اکسل فهمیده شد در `docs/findings-from-excel.md` است.
+- **مستندات:** تصمیم‌ها و سؤال‌های باز در `docs/`.

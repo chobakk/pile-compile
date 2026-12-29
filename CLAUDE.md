@@ -29,10 +29,8 @@ Reply in English unless asked for Persian.
 This repo is public. Company data, logins and machine paths stay out of it (see `.gitignore`).
 
 ## Who I am
-Mostafa Davoodi, Planning & Project Control, ODCC (Oil Design and Construction Co.), ARUP Phase 2-2 project.
-I build in-house tools for progress reporting: SQL Server database (PPC_Progress), Power BI dashboards,
-weekly/monthly PowerPoint reports, and Windows apps (C# / web UI) bundled as "ARUP Universal".
-See `docs/claude/memory-digest.md` for the projects I work on.
+Mostafa Davoodi, planning and project control. I build in-house tools for progress reporting: SQL Server,
+Power BI, PowerPoint reports and Windows apps (C# / web UI).
 
 ## Always
 - Reply in English unless asked for Persian in the current chat. Messages mix Persian, English and
